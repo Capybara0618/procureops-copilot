@@ -85,6 +85,7 @@ class RetrievalService:
         reranker_model: str = "BAAI/bge-reranker-base",
         reranker_device: str = "cpu",
         reranker_enabled: bool = True,
+        reranker_max_length: int = 384,
     ) -> None:
         self.repository = repository
         self.embedding_service = embedding_service
@@ -93,6 +94,7 @@ class RetrievalService:
             model_name=reranker_model,
             device=reranker_device,
             enabled=reranker_enabled,
+            max_length=reranker_max_length,
         )
         self.bm25_k1 = 1.2
         self.bm25_b = 0.75
@@ -203,7 +205,7 @@ class RetrievalService:
             document_hints=document_hints,
         )
         load_chunks_ms = round((perf_counter() - load_started) * 1000, 2)
-        rerank_k = int((plan or {}).get("rerank_k", max(top_k * 3, 10)))
+        rerank_k = int((plan or {}).get("rerank_k", max(top_k * 3, 12)))
         candidate_limit = max(min(rerank_k, top_k * 4), top_k + 4, 8)
 
         bm25_started = perf_counter()
@@ -234,7 +236,12 @@ class RetrievalService:
 
         rerank_started = perf_counter()
         if task_mode == "procurement_fit_review":
-            reranked = self._select_procurement_rrf_chunks(merged, bm25_candidates=bm25_candidates, top_k=top_k)
+            reranked = self._select_procurement_rrf_chunks(
+                merged,
+                bm25_candidates=bm25_candidates,
+                top_k=top_k,
+                document_hints=document_hints,
+            )
             rerank_debug = {
                 "rerank_strategy": "bm25_anchor_rrf_for_procurement",
                 "rerank_input_count": len(merged),
@@ -251,7 +258,7 @@ class RetrievalService:
                 merged,
                 bm25_candidates=bm25_candidates,
                 query_variants=variants,
-                top_k=max(top_k * 3, 12),
+                top_k=max(rerank_k, top_k),
             )
             reranked, rerank_debug = self.reranker.rerank(
                 query=query,
@@ -653,11 +660,30 @@ class RetrievalService:
         *,
         bm25_candidates: list[RetrievedChunk],
         top_k: int,
+        document_hints: list[str] | None = None,
     ) -> list[RetrievedChunk]:
         if not merged_candidates:
             return []
         if not bm25_candidates:
             return _select_top_chunks(merged_candidates, top_k=top_k)
+
+        hints = [hint.lower() for hint in (document_hints or []) if hint.strip()]
+        if hints:
+            rescored: list[RetrievedChunk] = []
+            for chunk in merged_candidates:
+                searchable = f"{chunk.document_title} {chunk.heading} {chunk.content}".lower()
+                hint_hits = sum(1 for hint in hints if hint in searchable)
+                hint_bonus = min(0.05 * hint_hits, 0.12)
+                if hint_bonus <= 0:
+                    rescored.append(chunk)
+                    continue
+                boosted = copy.deepcopy(chunk)
+                boosted.score = round(float(boosted.score) + hint_bonus, 6)
+                boosted.score_breakdown["procurement_hint_bonus"] = round(hint_bonus, 6)
+                boosted.score_breakdown["fusion"] = boosted.score
+                rescored.append(boosted)
+            rescored.sort(key=lambda item: item.score, reverse=True)
+            return _select_top_chunks(rescored, top_k=top_k)
 
         anchor_count = min(2, top_k, len(bm25_candidates))
         anchored = _select_top_chunks(bm25_candidates, top_k=anchor_count)
@@ -681,6 +707,12 @@ class RetrievalService:
             "memory_misses": self._retrieval_cache_misses,
             "redis": redis_stats,
         }
+
+    def prewarm_reranker(self) -> dict[str, object]:
+        prewarm = getattr(self.reranker, "prewarm", None)
+        if prewarm is None:
+            return {"enabled": False, "loaded": False, "reason": "reranker_prewarm_unavailable"}
+        return dict(prewarm())
 
     def _build_retrieval_cache_key(
         self,

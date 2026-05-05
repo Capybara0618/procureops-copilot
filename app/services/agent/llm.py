@@ -23,6 +23,9 @@ class LLMClient(LLMProvider):
     def build_retrieval_plan(self, query: str, task_mode: str, top_k: int) -> dict[str, object]:
         defaults = self._task_defaults(task_mode)
         query_variants = self._derive_query_variants(query=query, task_mode=task_mode)
+        document_hints = list(defaults["document_hints"])
+        if task_mode == "procurement_fit_review":
+            document_hints.extend(self._derive_procurement_document_hints(query))
         return {
             "task_mode": task_mode,
             "intent": task_mode,
@@ -31,13 +34,15 @@ class LLMClient(LLMProvider):
             "allow_multi_doc": task_mode == "legal_contract_review",
             "query_variants": query_variants,
             "source_type_hints": defaults["source_type_hints"],
-            "document_hints": defaults["document_hints"],
+            "document_hints": list(dict.fromkeys(document_hints)),
             "domain_labels": defaults["domain_labels"],
         }
 
     def _derive_query_variants(self, *, query: str, task_mode: str) -> list[str]:
         if task_mode == "legal_contract_review":
             return self._build_legal_query_variants(query)
+        if task_mode == "procurement_fit_review":
+            return self._build_procurement_query_variants(query)
         return []
 
     @staticmethod
@@ -95,6 +100,45 @@ class LLMClient(LLMProvider):
         elif topics:
             variants.append(" ".join(topics[:3]))
         return list(dict.fromkeys(item[:180] for item in variants if item.strip()))
+
+    @staticmethod
+    def _build_procurement_query_variants(query: str) -> list[str]:
+        normalized = " ".join(str(query).split())
+        if not normalized:
+            return []
+
+        variants: list[str] = []
+        if any(term in normalized for term in ("报价", "预算", "超过", "批的钱", "金额", "谁确认")):
+            variants.append("预算例外 超预算审批 采购审批矩阵 审批层级 重新议价")
+        if any(term in normalized for term in ("客户", "员工", "业务记录", "用户工单", "联系方式", "资料", "数据")):
+            variants.append("数据处理 隐私材料 安全评审 数据存储 数据流 安全事件通知")
+        if any(term in normalized for term in ("接口", "账号", "内部系统", "内部流程", "接入", "权限")):
+            variants.append("系统接入 接口权限 安全评审 架构图 数据流说明")
+        if any(term in normalized for term in ("截图", "转发", "二手", "来源", "主体", "官网", "线索")):
+            variants.append("供应商主体核验 可追溯公开来源 供应商背景核验 正式产品资料")
+        if any(term in normalized for term in ("通用", "泛", "表单", "任务流", "协作", "专业场景", "匹配")):
+            variants.append("服务能力 业务适配 外包服务类供应商筛选 产品能力说明")
+        if any(term in normalized for term in ("完整", "低风险", "常规", "不接", "不看")):
+            variants.append("供应商准入 基础准入材料 小额SaaS 快速引入")
+        return list(dict.fromkeys(variants))[:4]
+
+    @staticmethod
+    def _derive_procurement_document_hints(query: str) -> list[str]:
+        normalized = " ".join(str(query).split())
+        hints: list[str] = []
+        if any(term in normalized for term in ("报价", "预算", "超过", "批的钱", "金额", "谁确认")):
+            hints.extend(["预算例外处理说明", "采购审批矩阵"])
+        if any(term in normalized for term in ("客户", "员工", "业务记录", "用户工单", "联系方式", "资料", "数据")):
+            hints.extend(["安全评审操作流程", "第三方数据处理补充说明"])
+        if any(term in normalized for term in ("接口", "账号", "内部系统", "内部流程", "接入", "权限")):
+            hints.extend(["系统接入类采购补充要求", "安全评审操作流程"])
+        if any(term in normalized for term in ("截图", "转发", "二手", "来源", "主体", "官网", "线索")):
+            hints.extend(["供应商背景核验清单", "供应商准入办法"])
+        if any(term in normalized for term in ("通用", "泛", "表单", "任务流", "协作", "专业场景", "匹配")):
+            hints.extend(["外包与服务类供应商筛选要点", "供应商准入办法"])
+        if any(term in normalized for term in ("完整", "低风险", "常规", "不接", "不看")):
+            hints.extend(["供应商准入办法", "小额SaaS快速引入指引"])
+        return list(dict.fromkeys(hints))
 
     def extract_supplier_profile(
         self,

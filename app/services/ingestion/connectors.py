@@ -5,9 +5,14 @@ import io
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from urllib.request import Request, urlopen
 
 from bs4 import BeautifulSoup
+
+
+OCR_ASSET_DIR = Path(__file__).resolve().parent / "assets"
+PPOCR_KEYS_PATH = OCR_ASSET_DIR / "ppocr_keys_v1.txt"
 
 
 @dataclass
@@ -19,6 +24,8 @@ class SourceSection:
 
 
 class DocumentParser:
+    _ocr_engine: Any | None = None
+
     def detect_source_type(self, name: str, remote_url: str | None = None) -> str:
         if remote_url:
             return "html"
@@ -48,6 +55,28 @@ class DocumentParser:
         text = data.decode("utf-8", errors="ignore")
         return source_type, self._split_markdown_like(name, text)
 
+    def parse_bytes_to_markdown(self, *, name: str, data: bytes, remote_url: str | None = None) -> tuple[str, str]:
+        source_type, sections = self.parse_bytes(name=name, data=data, remote_url=remote_url)
+        markdown = self.sections_to_markdown(title=Path(name).stem or name, sections=sections)
+        return source_type, markdown
+
+    def sections_to_markdown(self, *, title: str, sections: list[SourceSection]) -> str:
+        lines = [f"# {title.strip() or 'Document'}"]
+        current_heading = ""
+        for section in sections:
+            heading = (section.heading or "").strip()
+            if heading and heading != current_heading and not heading.startswith("Page "):
+                lines.extend(["", f"## {heading}"])
+                current_heading = heading
+            location = (section.location or "").strip()
+            if location:
+                lines.extend(["", f"<!-- source: {location} -->"])
+            content = section.content.strip()
+            if content:
+                lines.extend(["", content])
+        markdown = "\n".join(lines).strip()
+        return markdown if markdown != lines[0] else ""
+
     def _fetch_remote_text(self, url: str) -> str:
         request = Request(url, headers={"User-Agent": "KnowledgeOpsCopilot/0.1"})
         with urlopen(request, timeout=8) as response:
@@ -71,9 +100,57 @@ class DocumentParser:
         sections: list[SourceSection] = []
         for index, page in enumerate(reader.pages, start=1):
             text = page.extract_text() or ""
+            if not text.strip():
+                text = self._ocr_pdf_page(data, page_index=index - 1)
             if text.strip():
                 sections.extend(self._split_markdown_like(f"Page {index}", text, location_prefix=f"page {index}"))
         return sections
+
+    def _ocr_pdf_page(self, data: bytes, *, page_index: int, zoom: float = 2.0) -> str:
+        try:
+            import fitz
+            import numpy as np
+        except ImportError as exc:
+            raise RuntimeError("PyMuPDF and numpy are required to OCR scanned PDF pages.") from exc
+
+        document = None
+        try:
+            document = fitz.open(stream=data, filetype="pdf")
+            page = document.load_page(page_index)
+            pixmap = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
+            image = np.frombuffer(pixmap.samples, dtype=np.uint8).reshape(pixmap.height, pixmap.width, pixmap.n)
+        finally:
+            if document is not None:
+                document.close()
+
+        result, _elapsed = self._get_ocr_engine()(image)
+        if not result:
+            return ""
+        lines: list[tuple[float, float, str]] = []
+        for item in result:
+            if not item or len(item) < 2:
+                continue
+            box, text = item[0], str(item[1]).strip()
+            confidence = float(item[2]) if len(item) > 2 else 0.0
+            if not text or confidence < 0.35:
+                continue
+            xs = [float(point[0]) for point in box] if box else [0.0]
+            ys = [float(point[1]) for point in box] if box else [0.0]
+            lines.append((min(ys), min(xs), text))
+        lines.sort(key=lambda item: (round(item[0] / 12), item[1]))
+        return "\n".join(text for _y, _x, text in lines)
+
+    @classmethod
+    def _get_ocr_engine(cls):
+        if cls._ocr_engine is not None:
+            return cls._ocr_engine
+        try:
+            from rapidocr_onnxruntime import RapidOCR
+        except ImportError as exc:
+            raise RuntimeError("rapidocr-onnxruntime is required to OCR scanned PDF pages.") from exc
+        kwargs = {"rec_rec_keys_path": str(PPOCR_KEYS_PATH)} if PPOCR_KEYS_PATH.exists() else {}
+        cls._ocr_engine = RapidOCR(**kwargs)
+        return cls._ocr_engine
 
     def _parse_docx(self, data: bytes) -> list[SourceSection]:
         try:

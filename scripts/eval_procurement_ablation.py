@@ -261,6 +261,7 @@ def _retrieve_for_strategy(
             merged,
             bm25_candidates=bm25_candidates,
             top_k=top_k,
+            document_hints=document_hints,
         )
         rerank_debug = {"rerank_strategy": "bm25_anchor_rrf", "cross_encoder_active": False}
     elif strategy == "hybrid_rrf_rerank":

@@ -21,6 +21,8 @@ class Settings:
     reranker_model: str
     reranker_device: str
     reranker_enabled: bool
+    reranker_prewarm: bool
+    reranker_max_length: int
     default_top_k: int
     redis_url: str
     redis_key_prefix: str
@@ -35,6 +37,13 @@ def build_settings(**overrides: object) -> Settings:
     if not storage_dir.is_absolute():
         storage_dir = BASE_DIR / storage_dir
 
+    reranker_enabled_value = overrides.get("reranker_enabled")
+    if reranker_enabled_value is None:
+        reranker_enabled_value = os.getenv("RERANKER_ENABLED", "true")
+    reranker_prewarm_value = overrides.get("reranker_prewarm")
+    if reranker_prewarm_value is None:
+        reranker_prewarm_value = os.getenv("RERANKER_PREWARM", "true")
+
     return Settings(
         app_name=str(overrides.get("app_name") or os.getenv("APP_NAME", "KnowledgeOps Copilot")),
         database_url=str(
@@ -47,9 +56,10 @@ def build_settings(**overrides: object) -> Settings:
         embedding_model=str(overrides.get("embedding_model") or os.getenv("EMBEDDING_MODEL", "")),
         embedding_device=str(overrides.get("embedding_device") or os.getenv("EMBEDDING_DEVICE", "cpu")),
         reranker_model=str(overrides.get("reranker_model") or os.getenv("RERANKER_MODEL", "BAAI/bge-reranker-base")),
-        reranker_device=str(overrides.get("reranker_device") or os.getenv("RERANKER_DEVICE", "cpu")),
-        reranker_enabled=str(overrides.get("reranker_enabled") or os.getenv("RERANKER_ENABLED", "true")).lower()
-        in {"1", "true", "yes", "on"},
+        reranker_device=str(overrides.get("reranker_device") or os.getenv("RERANKER_DEVICE", "auto")),
+        reranker_enabled=str(reranker_enabled_value).lower() in {"1", "true", "yes", "on"},
+        reranker_prewarm=str(reranker_prewarm_value).lower() in {"1", "true", "yes", "on"},
+        reranker_max_length=int(overrides.get("reranker_max_length") or os.getenv("RERANKER_MAX_LENGTH", "384")),
         default_top_k=int(overrides.get("default_top_k") or os.getenv("DEFAULT_TOP_K", "5")),
         redis_url=str(overrides.get("redis_url") or os.getenv("REDIS_URL", "")),
         redis_key_prefix=str(

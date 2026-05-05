@@ -1,6 +1,6 @@
 ﻿import React, { useEffect, useMemo, useRef, useState } from "https://esm.sh/react@18.3.1";
 
-import { apiGet, apiPatch, apiPost } from "./api.js";
+import { apiGet, apiPatch, apiPost, openEventStream } from "./api.js";
 import { PROJECT_REVIEW_PRESETS, PROJECT_STAGE_ORDER, displayLabel, stageText, toneOf } from "./config.js";
 
 function formatCurrency(amount, currency) {
@@ -51,7 +51,56 @@ function adminProjectPriority(item) {
 
 function isSupportedLegalContractFile(file) {
   const name = (file?.name || "").toLowerCase();
-  return name.endsWith(".md") || name.endsWith(".markdown") || name.endsWith(".docx") || name.endsWith(".pdf");
+  return name.endsWith(".pdf");
+}
+
+function legalUploadStageLabel(task) {
+  const stage = task?.stage || task?.status || "uploaded";
+  const labels = {
+    uploaded: "等待后台任务",
+    indexing: "解析中",
+    ocr: "中文 OCR",
+    parsed: "Markdown 已生成",
+    chunked: "切分完成",
+    embedding: "索引向量",
+    indexed: "完成",
+    failed: "失败",
+  };
+  return labels[stage] || displayLabel(stage);
+}
+
+function estimateLegalUploadProgress(task) {
+  const progress = task?.progress || {};
+  const current = Number(progress.current || 0);
+  const total = Number(progress.total || 0);
+  if (total > 0 && current >= 0) {
+    return Math.max(8, Math.min(100, Math.round((current / total) * 100)));
+  }
+  const stage = task?.stage || task?.status || "uploaded";
+  const fallback = {
+    uploaded: 10,
+    indexing: 22,
+    ocr: 34,
+    parsed: 52,
+    chunked: 68,
+    embedding: 82,
+    indexed: 100,
+    failed: 100,
+  };
+  return fallback[stage] || 18;
+}
+
+function taskFromUploadPayload(payload, fallback = {}) {
+  const task = payload?.task || payload || {};
+  return {
+    ...fallback,
+    id: task.id || payload?.indexing_task_id || fallback.id || "",
+    status: task.status || payload?.indexing_status || fallback.status || "",
+    stage: payload?.stage || task.status || payload?.indexing_status || fallback.stage || "",
+    message: payload?.message || fallback.message || "",
+    progress: payload?.progress || fallback.progress || {},
+    duplicate: Boolean(payload?.indexing_duplicate || fallback.duplicate),
+  };
 }
 
 function projectStageProgressIndex(stage) {
@@ -232,9 +281,12 @@ export function ProjectsPage({
   const [procurementFeedback, setProcurementFeedback] = useState("");
   const [legalContractFiles, setLegalContractFiles] = useState({});
   const [legalUploadFeedback, setLegalUploadFeedback] = useState({});
+  const [legalUploadTasks, setLegalUploadTasks] = useState({});
   const [uploadingLegalArtifactId, setUploadingLegalArtifactId] = useState("");
   const [legalArtifactPreviews, setLegalArtifactPreviews] = useState({});
   const [loadingLegalPreviewId, setLoadingLegalPreviewId] = useState("");
+  const legalTaskStreamsRef = useRef({});
+  const legalTaskPollTimersRef = useRef({});
   const [createForm, setCreateForm] = useState({
     title: "",
     requester_name: "",
@@ -265,10 +317,14 @@ export function ProjectsPage({
     selectedProjectIdRef.current = selectedProjectId;
   }, [selectedProjectId]);
 
+  useEffect(() => () => closeAllLegalTaskWatchers(), []);
+
   useEffect(() => {
+    closeAllLegalTaskWatchers();
     setProcurementFeedback("");
     setLegalContractFiles({});
     setLegalUploadFeedback({});
+    setLegalUploadTasks({});
     setUploadingLegalArtifactId("");
     setLegalArtifactPreviews({});
     setLoadingLegalPreviewId("");
@@ -1205,6 +1261,118 @@ export function ProjectsPage({
     }
   }
 
+  function closeLegalTaskWatcher(key) {
+    const stream = legalTaskStreamsRef.current[key];
+    if (stream) {
+      stream.close();
+      delete legalTaskStreamsRef.current[key];
+    }
+    const timer = legalTaskPollTimersRef.current[key];
+    if (timer) {
+      window.clearTimeout(timer);
+      delete legalTaskPollTimersRef.current[key];
+    }
+  }
+
+  function closeAllLegalTaskWatchers() {
+    Object.keys(legalTaskStreamsRef.current).forEach(closeLegalTaskWatcher);
+    Object.keys(legalTaskPollTimersRef.current).forEach(closeLegalTaskWatcher);
+  }
+
+  async function finishLegalUploadTask(artifactId, status) {
+    await refreshAll({ silent: true });
+    if (projectDetail?.id) {
+      await loadProject(projectDetail.id);
+    }
+    if (status === "indexed") {
+      await fetchLegalArtifactPreview(artifactId);
+    }
+  }
+
+  function applyLegalUploadTaskPayload(artifactId, payload) {
+    const nextTask = taskFromUploadPayload(payload, legalUploadTasks[artifactId] || {});
+    setLegalUploadTasks((current) => ({
+      ...current,
+      [artifactId]: taskFromUploadPayload(payload, current[artifactId] || {}),
+    }));
+    const status = nextTask.status || nextTask.stage;
+    const eventName = payload?.event || "";
+    const shouldFinish =
+      eventName === "artifact_ready" ||
+      eventName === "artifact_failed" ||
+      (eventName === "task_poll" && (status === "indexed" || status === "failed"));
+    if (shouldFinish) {
+      closeLegalTaskWatcher(`${artifactId}:${nextTask.id}`);
+      const artifactTitle = projectArtifactTitle(projectDetail?.artifacts?.find((item) => item.id === artifactId));
+      setLegalUploadFeedback((current) => ({
+        ...current,
+        [artifactId]:
+          status === "indexed"
+            ? `${artifactTitle}解析并索引完成，可以查看合同内容。`
+            : nextTask.message || "合同 OCR/索引失败，请重新上传清晰的 PDF。",
+      }));
+      finishLegalUploadTask(artifactId, status);
+    }
+  }
+
+  async function pollLegalUploadTask(artifactId, taskId) {
+    const key = `${artifactId}:${taskId}`;
+    if (!projectDetail?.id || !taskId) return;
+    try {
+      const task = await apiGet(`/projects/${projectDetail.id}/artifacts/${artifactId}/upload-tasks/${taskId}`);
+      applyLegalUploadTaskPayload(artifactId, {
+        event: "task_poll",
+        message: task.status === "indexed" ? "合同解析并索引完成。" : task.status === "failed" ? task.last_error || "合同 OCR/索引失败。" : "后台正在处理合同。",
+        stage: task.status,
+        task,
+        progress: {},
+      });
+      if (!["indexed", "failed"].includes(task.status)) {
+        legalTaskPollTimersRef.current[key] = window.setTimeout(() => pollLegalUploadTask(artifactId, taskId), 1800);
+      }
+    } catch (err) {
+      legalTaskPollTimersRef.current[key] = window.setTimeout(() => pollLegalUploadTask(artifactId, taskId), 3000);
+    }
+  }
+
+  function watchLegalUploadTask(artifactId, taskId) {
+    if (!projectDetail?.id || !artifactId || !taskId) return;
+    const key = `${artifactId}:${taskId}`;
+    if (legalTaskStreamsRef.current[key] || legalTaskPollTimersRef.current[key]) return;
+    const events = openEventStream(`/projects/${projectDetail.id}/artifacts/${artifactId}/upload-tasks/${taskId}/stream`);
+    legalTaskStreamsRef.current[key] = events;
+    events.addEventListener("task", (event) => {
+      try {
+        applyLegalUploadTaskPayload(artifactId, JSON.parse(event.data));
+      } catch (err) {
+        setError(err.message);
+      }
+    });
+    events.onerror = () => {
+      closeLegalTaskWatcher(key);
+      pollLegalUploadTask(artifactId, taskId);
+    };
+  }
+
+  function renderLegalUploadProgress(artifact) {
+    const task = legalUploadTasks[artifact?.id];
+    if (!task?.id || (task.status === "indexed" && artifactIsReady(artifact?.status))) return null;
+    const progressValue = estimateLegalUploadProgress(task);
+    const isFailed = task.status === "failed" || task.stage === "failed";
+    return html`
+      <div className=${`legal-upload-progress ${isFailed ? "failed" : ""}`}>
+        <div className="legal-upload-progress-meta">
+          <span>${legalUploadStageLabel(task)}</span>
+          <span>${progressValue}%</span>
+        </div>
+        <div className="legal-upload-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${progressValue}>
+          <span className="legal-upload-progress-fill" style=${{ width: `${progressValue}%` }}></span>
+        </div>
+        ${task.message ? html`<div className="subtle">${task.message}</div>` : null}
+      </div>
+    `;
+  }
+
   async function uploadLegalArtifact(artifact, fileOverride = null) {
     if (!projectDetail?.id || !artifact?.id) return;
     const file = fileOverride || legalContractFiles[artifact.id];
@@ -1213,7 +1381,7 @@ export function ProjectsPage({
       return;
     }
     if (!isSupportedLegalContractFile(file)) {
-      window.alert("当前法务合同上传支持 .md、.docx 和 .pdf 格式。");
+      window.alert("当前法务合同上传只支持 PDF 格式。");
       return;
     }
     try {
@@ -1225,22 +1393,33 @@ export function ProjectsPage({
         method: "POST",
         body: formData,
       });
-      if (!artifactIsReady(uploadedArtifact?.status)) {
-        throw new Error(`${projectArtifactTitle(artifact)}上传后状态未更新成功。`);
-      }
       setLegalContractFiles((current) => {
         const next = { ...current };
         delete next[artifact.id];
         return next;
       });
+      const uploadTask = taskFromUploadPayload(uploadedArtifact, {
+        message: "PDF 已上传，后台正在进行中文 OCR/Markdown 解析和索引。",
+      });
+      if (uploadTask.id) {
+        setLegalUploadTasks((current) => ({ ...current, [artifact.id]: uploadTask }));
+      }
+      const isReady = artifactIsReady(uploadedArtifact?.status) || uploadTask.status === "indexed";
       setLegalUploadFeedback((current) => ({
         ...current,
-        [artifact.id]: `${projectArtifactTitle(artifact)}上传成功：${file.name}`,
+        [artifact.id]: isReady
+          ? `${projectArtifactTitle(artifact)}解析并索引完成，可以查看合同内容。`
+          : `${projectArtifactTitle(artifact)}已提交后台 OCR/索引：${file.name}`,
       }));
       await refreshAll({ silent: true });
       await loadProject(projectDetail.id);
-      await fetchLegalArtifactPreview(artifact.id);
-      window.alert(`${projectArtifactTitle(artifact)}上传成功。`);
+      if (isReady) {
+        await fetchLegalArtifactPreview(artifact.id);
+        window.alert(`${projectArtifactTitle(artifact)}上传成功。`);
+      } else {
+        watchLegalUploadTask(artifact.id, uploadTask.id);
+        window.alert(`${projectArtifactTitle(artifact)}已上传，正在后台 OCR/索引。`);
+      }
     } catch (err) {
       setError(err.message);
       window.alert(`上传失败：${err.message}`);
@@ -1276,7 +1455,7 @@ export function ProjectsPage({
       return next;
     });
     if (!isSupportedLegalContractFile(file)) {
-      window.alert("当前法务合同上传支持 .md、.docx 和 .pdf 格式。");
+      window.alert("当前法务合同上传只支持 PDF 格式。");
       setLegalContractFiles((current) => {
         const next = { ...current };
         delete next[artifact.id];
@@ -2315,7 +2494,7 @@ export function ProjectsPage({
                             <div className="section-title-row">
                               <div>
                                 <h4>1. 上传两份采购合同</h4>
-                                <div className="subtle">法务页面只保留最核心的合同上传区：我方采购合同和对方修改后的采购合同。支持上传 PDF / DOCX / Markdown，成功后即可进入自动审查。</div>
+                                <div className="subtle">法务页面只保留最核心的合同上传区：我方采购合同和对方修改后的采购合同。上传 PDF 后系统会自动解析为 Markdown 文本，再进入自动审查。</div>
                               </div>
                             </div>
                             <div className="stack-list" style=${{ marginTop: "16px" }}>
@@ -2347,7 +2526,7 @@ export function ProjectsPage({
                                               <input
                                                 className="field"
                                                 type="file"
-                                                accept=".md,.markdown,.docx,.pdf"
+                                                accept=".pdf,application/pdf"
                                                 disabled=${!canEditLegalContracts}
                                                 onChange=${(event) => handleLegalContractSelection(ourContractArtifact, event)}
                                               />
@@ -2356,6 +2535,7 @@ export function ProjectsPage({
                                         ${uploadingLegalArtifactId === ourContractArtifact.id
                                           ? html`<div className="inline-alert info">正在上传，请稍候...</div>`
                                           : null}
+                                        ${renderLegalUploadProgress(ourContractArtifact)}
                                         ${(legalUploadFeedback[ourContractArtifact.id] || (ourContractArtifact.document_id && artifactIsReady(ourContractArtifact.status)))
                                           ? html`
                                               <div className="inline-alert success">
@@ -2372,7 +2552,7 @@ export function ProjectsPage({
                                                   onClick=${() => uploadLegalArtifact(ourContractArtifact)}
                                                   disabled=${uploadingLegalArtifactId === ourContractArtifact.id}
                                                 >
-                                                  上传文件
+                                                  提交后台解析
                                                 </button>
                                               `
                                             : null}
@@ -2421,7 +2601,7 @@ ${legalArtifactPreviews[ourContractArtifact.id].text_content}
                                               <input
                                                 className="field"
                                                 type="file"
-                                                accept=".md,.markdown,.docx,.pdf"
+                                                accept=".pdf,application/pdf"
                                                 disabled=${!canEditLegalContracts}
                                                 onChange=${(event) => handleLegalContractSelection(counterpartyContractArtifact, event)}
                                               />
@@ -2430,6 +2610,7 @@ ${legalArtifactPreviews[ourContractArtifact.id].text_content}
                                         ${uploadingLegalArtifactId === counterpartyContractArtifact.id
                                           ? html`<div className="inline-alert info">正在上传，请稍候...</div>`
                                           : null}
+                                        ${renderLegalUploadProgress(counterpartyContractArtifact)}
                                         ${(legalUploadFeedback[counterpartyContractArtifact.id] || (counterpartyContractArtifact.document_id && artifactIsReady(counterpartyContractArtifact.status)))
                                           ? html`
                                               <div className="inline-alert success">
@@ -2446,7 +2627,7 @@ ${legalArtifactPreviews[ourContractArtifact.id].text_content}
                                                   onClick=${() => uploadLegalArtifact(counterpartyContractArtifact)}
                                                   disabled=${uploadingLegalArtifactId === counterpartyContractArtifact.id}
                                                 >
-                                                  上传文件
+                                                  提交后台解析
                                                 </button>
                                               `
                                             : null}

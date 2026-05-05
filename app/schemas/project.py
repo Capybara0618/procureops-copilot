@@ -343,6 +343,9 @@ class ProjectArtifactRead(BaseModel):
     required: bool
     status: str
     notes: str
+    indexing_task_id: str = ""
+    indexing_status: str = ""
+    indexing_duplicate: bool = False
     created_at: datetime
     updated_at: datetime
 

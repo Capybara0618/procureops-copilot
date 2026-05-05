@@ -271,6 +271,7 @@ class ProjectService:
         base_storage_dir = Path(storage_dir) if storage_dir is not None else Path("data/uploads")
         self.procurement_material_dir = base_storage_dir / "procurement_materials"
         self.procurement_material_dir.mkdir(parents=True, exist_ok=True)
+        self.document_parser = DocumentParser()
 
     def create_project(self, db: Session, payload: ProjectCreate, *, created_by_user_id: str = "") -> ProjectDetailRead:
         project = self.repository.create_project(

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "https://esm.sh/react@18.3.1
 import { createRoot } from "https://esm.sh/react-dom@18.3.1/client";
 import htm from "https://esm.sh/htm@3.1.1";
 
-const MODULE_VERSION = "20260419a";
+const MODULE_VERSION = "20260426b";
 
 import {
   apiGet,
@@ -53,6 +53,10 @@ function LoginPage({ html, accounts, onLogin }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    if (window.lucide) window.lucide.createIcons();
+  }, [loading, accounts]);
+
   async function submit(event) {
     event.preventDefault();
     try {
@@ -67,12 +71,22 @@ function LoginPage({ html, accounts, onLogin }) {
   }
 
   return html`
-    <div className="center-panel" style=${{ maxWidth: "960px" }}>
-      <h2>登录采购协同平台</h2>
-      <p className="muted">不同角色登录后只会看到自己应该处理的页面和项目数据。演示账号的用户名和密码相同。</p>
-      <div className="knowledge-layout" style=${{ marginTop: "20px" }}>
-        <section className="panel">
+    <div className="login-shell">
+      <section className="login-hero">
+        <div className="eyebrow">ProcureOps Copilot</div>
+        <h2>采购审查与流程协同平台</h2>
+        <p>按角色进入对应工作台，集中处理采购申请、供应商准入、合同红线审查、审批推进与归档留痕。</p>
+        <div className="login-proof-grid">
+          <div><strong>5</strong><span>个协作角色</span></div>
+          <div><strong>AI</strong><span>辅助审查</span></div>
+          <div><strong>Trace</strong><span>全程可追溯</span></div>
+        </div>
+      </section>
+
+      <div className="knowledge-layout login-card-grid" style=${{ marginTop: "20px" }}>
+        <section className="panel login-panel">
           <h3>账号登录</h3>
+          <p className="muted">演示账号的用户名和密码相同。</p>
           <form className="stack-list" onSubmit=${submit}>
             <div>
               <label className="label">用户名</label>
@@ -84,25 +98,30 @@ function LoginPage({ html, accounts, onLogin }) {
             </div>
             ${error ? html`<div className="error">${error}</div>` : null}
             <div className="button-row">
-              <button className="btn primary" type="submit" disabled=${loading}>${loading ? "登录中..." : "登录"}</button>
+              <button className="btn primary" type="submit" disabled=${loading}>
+                <i data-lucide=${loading ? "loader-circle" : "log-in"}></i>
+                ${loading ? "登录中..." : "进入工作台"}
+              </button>
             </div>
           </form>
         </section>
 
-        <section className="panel">
+        <section className="panel login-panel">
           <h3>演示账号</h3>
+          <p className="muted">点击任一角色即可带入账号。</p>
           <div className="stack-list">
             ${(accounts || DEMO_ACCOUNTS).map(
               (account) => html`
                 <button
                   key=${account.username}
-                  className="project-list-item"
+                  className="project-list-item account-picker"
                   onClick=${() => setForm({ username: account.username, password: account.password || account.username })}
                 >
                   <div className="activity-main">
                     <strong>${account.label || account.display_name}</strong>
                     <div className="subtle">${account.username} / ${account.password || account.username}</div>
                   </div>
+                  <i data-lucide="arrow-right"></i>
                 </button>
               `,
             )}

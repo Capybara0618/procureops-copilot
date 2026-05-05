@@ -16,10 +16,15 @@ class Citation(BaseModel):
 
 class ToolCallRead(BaseModel):
     tool_name: str
+    canonical_tool_name: str = ""
+    tool_type: str = ""
+    domain: str = ""
     purpose: str = ""
     status: str = "success"
     input_summary: str = ""
     output_summary: str = ""
+    input_args: dict[str, object] = Field(default_factory=dict)
+    output: dict[str, object] = Field(default_factory=dict)
 
 
 class TraceStepRead(BaseModel):

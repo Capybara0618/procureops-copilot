@@ -7,7 +7,7 @@ from typing import Callable
 from sqlalchemy.orm import Session
 
 from app.services.agent.llm import LLMClient
-from app.services.agent.tools import build_tool_call, build_tool_registry
+from app.services.agent.tools import build_tool_call, build_tool_registry, get_tool_catalog, resolve_tool_invocation
 from app.services.agent.types import AgentState
 from app.services.retrieval.service import RetrievalService
 
@@ -49,9 +49,9 @@ except ImportError:
 
 
 TASK_TOOL_DEFAULTS = {
-    "knowledge_qa": ["knowledge_search"],
-    "procurement_fit_review": ["retrieve_procurement_knowledge"],
-    "legal_contract_review": ["retrieve_legal_redlines", "compare_legal_clauses"],
+    "knowledge_qa": ["search_knowledge"],
+    "procurement_fit_review": ["search_knowledge"],
+    "legal_contract_review": ["search_knowledge", "compare_evidence"],
 }
 
 
@@ -108,20 +108,33 @@ class KnowledgeGraphBuilder:
         if requested_tools:
             tool_sequence = requested_tools
         else:
-            tool_sequence = list(TASK_TOOL_DEFAULTS.get(task_mode, ["knowledge_search"]))
-            if retrieval_plan.get("allow_multi_doc") and "evidence_compare" not in tool_sequence and task_mode == "knowledge_qa":
-                tool_sequence.append("evidence_compare")
+            tool_sequence = list(TASK_TOOL_DEFAULTS.get(task_mode, ["search_knowledge"]))
+            if retrieval_plan.get("allow_multi_doc") and "compare_evidence" not in tool_sequence and task_mode == "knowledge_qa":
+                tool_sequence.append("compare_evidence")
         state["retrieval_plan"] = retrieval_plan
         state["tool_sequence"] = tool_sequence
+        state["tool_catalog"] = get_tool_catalog()
         return state
 
     def tool_executor(self, state: AgentState, db: Session) -> AgentState:
         tool_calls = list(state.get("tool_calls", []))
+        resolved_tool_sequence: list[dict[str, object]] = []
         for tool_name in list(state.get("tool_sequence", [])):
             if not tool_name:
                 continue
-            tool = self.tool_registry.get(tool_name)
-            if tool is None:
+            invocation = resolve_tool_invocation(
+                tool_name=tool_name,
+                task_mode=str(state.get("task_mode", "knowledge_qa")),
+                retrieval_plan=dict(state.get("retrieval_plan", {})),
+            )
+            if invocation is None:
+                resolved_tool_sequence.append(
+                    {
+                        "requested_name": tool_name,
+                        "canonical_name": "",
+                        "status": "error",
+                    }
+                )
                 tool_calls.append(
                     build_tool_call(
                         tool_name=tool_name,
@@ -132,7 +145,36 @@ class KnowledgeGraphBuilder:
                     )
                 )
                 continue
+
+            call_input_args = self._build_call_input_args(invocation.canonical_name, invocation.input_args, state)
+            resolved_tool_sequence.append(
+                {
+                    "requested_name": invocation.requested_name,
+                    "canonical_name": invocation.canonical_name,
+                    "domain": invocation.domain,
+                    "tool_type": invocation.spec.tool_type,
+                    "status": "ready",
+                }
+            )
+            tool = self.tool_registry.get(invocation.canonical_name)
+            if tool is None:
+                tool_calls.append(
+                    build_tool_call(
+                        tool_name=tool_name,
+                        canonical_tool_name=invocation.canonical_name,
+                        tool_type=invocation.spec.tool_type,
+                        domain=invocation.domain,
+                        purpose="未注册工具",
+                        status="error",
+                        input_summary=f"task_mode={state.get('task_mode', '')}",
+                        output_summary="未找到对应工具实现。",
+                        input_args=call_input_args,
+                    )
+                )
+                continue
+
             execution = tool.execute(
+                invocation=invocation,
                 state=state,
                 db=db,
                 retrieval_service=self.retrieval_service,
@@ -140,14 +182,20 @@ class KnowledgeGraphBuilder:
             state.update(execution.state_updates)
             tool_calls.append(
                 build_tool_call(
-                    tool_name=tool_name,
-                    purpose=tool.purpose,
+                    tool_name=invocation.requested_name,
+                    canonical_tool_name=invocation.canonical_name,
+                    tool_type=invocation.spec.tool_type,
+                    domain=invocation.domain,
+                    purpose=invocation.spec.purpose,
                     status="success",
-                    input_summary=self._summarize_tool_input(tool_name, state),
+                    input_summary=self._summarize_tool_input(invocation.canonical_name, state),
                     output_summary=execution.output_summary,
+                    input_args=call_input_args,
+                    output=execution.output,
                 )
             )
         state["tool_calls"] = tool_calls
+        state["resolved_tool_sequence"] = resolved_tool_sequence
         return state
 
     def answer_composer(self, state: AgentState) -> AgentState:
@@ -179,6 +227,8 @@ class KnowledgeGraphBuilder:
             "task_mode": state.get("task_mode", "knowledge_qa"),
             "intent": state.get("task_mode", "knowledge_qa"),
             "tool_sequence": list(state.get("tool_sequence", [])),
+            "resolved_tool_sequence": list(state.get("resolved_tool_sequence", [])),
+            "tool_catalog": list(state.get("tool_catalog", [])),
             "tool_calls": [tool_call.model_dump() for tool_call in list(state.get("tool_calls", []))],
             "retrieval_plan": state.get("retrieval_plan", {}),
             "retrieval": state.get("retrieval_debug", {}),
@@ -201,6 +251,7 @@ class KnowledgeGraphBuilder:
                 {
                     "task_mode": state.get("task_mode"),
                     "tool_sequence": list(state.get("tool_sequence", [])),
+                    "resolved_tool_catalog_size": len(list(state.get("tool_catalog", []))),
                 },
                 ensure_ascii=False,
             )
@@ -210,6 +261,7 @@ class KnowledgeGraphBuilder:
                 {
                     "tool_count": len(state.get("tool_calls", [])),
                     "citation_count": len(state.get("citations", [])),
+                    "resolved_tool_sequence": list(state.get("resolved_tool_sequence", [])),
                     "retrieval": retrieval_debug,
                 },
                 ensure_ascii=False,
@@ -220,9 +272,23 @@ class KnowledgeGraphBuilder:
 
     @staticmethod
     def _summarize_tool_input(tool_name: str, state: AgentState) -> str:
-        if tool_name in {"knowledge_search", "retrieve_procurement_knowledge", "retrieve_legal_redlines"}:
+        if tool_name == "search_knowledge":
             plan = state.get("retrieval_plan", {})
             return f"query={state.get('query', '')[:80]} top_k={plan.get('top_k')}"
-        if tool_name in {"evidence_compare", "compare_procurement_evidence", "compare_legal_clauses"}:
+        if tool_name == "compare_evidence":
             return f"documents={len(list(state.get('retrieved_chunks', []))[:3])}"
         return state.get("query", "")[:80]
+
+    @staticmethod
+    def _build_call_input_args(
+        tool_name: str,
+        input_args: dict[str, object],
+        state: AgentState,
+    ) -> dict[str, object]:
+        args = dict(input_args)
+        if tool_name == "search_knowledge":
+            args["query"] = state.get("query", "")
+        if tool_name == "compare_evidence":
+            retrieved = list(state.get("retrieved_chunks", []))
+            args["document_ids"] = list(dict.fromkeys(chunk.document_id for chunk in retrieved[:3]))
+        return args

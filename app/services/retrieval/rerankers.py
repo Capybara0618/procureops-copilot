@@ -85,12 +85,23 @@ class HeuristicReranker:
 class CrossEncoderReranker:
     _MODEL_CACHE: dict[tuple[str, str], object] = {}
 
-    def __init__(self, *, model_name: str, device: str = "cpu", enabled: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        model_name: str,
+        device: str = "cpu",
+        enabled: bool = True,
+        max_length: int = 384,
+    ) -> None:
         self.model_name = model_name
-        self.device = device
+        self.requested_device = device
+        self.device = self._resolve_device(device)
         self.enabled = enabled
+        self.max_length = max_length
         self._model = None
         self._load_error = ""
+        self._load_attempted = False
+        self._resolved_model_name = ""
 
     def rerank(
         self,
@@ -109,6 +120,7 @@ class CrossEncoderReranker:
                 "rerank_output_count": 0,
                 "cross_encoder_enabled": self.enabled,
                 "cross_encoder_model": self.model_name,
+                "cross_encoder_device": self.device,
                 "cross_encoder_active": False,
                 "cross_encoder_reason": "no_candidates",
             }
@@ -124,6 +136,7 @@ class CrossEncoderReranker:
                 "document_hints": document_hints,
                 "cross_encoder_enabled": self.enabled,
                 "cross_encoder_model": self.model_name,
+                "cross_encoder_device": self.device,
                 "cross_encoder_active": False,
                 "cross_encoder_reason": self._load_error or "unavailable",
             }
@@ -144,6 +157,7 @@ class CrossEncoderReranker:
                 "document_hints": document_hints,
                 "cross_encoder_enabled": self.enabled,
                 "cross_encoder_model": self.model_name,
+                "cross_encoder_device": self.device,
                 "cross_encoder_active": False,
                 "cross_encoder_reason": self._load_error,
             }
@@ -183,6 +197,7 @@ class CrossEncoderReranker:
             "document_hints": document_hints,
             "cross_encoder_enabled": self.enabled,
             "cross_encoder_model": self.model_name,
+            "cross_encoder_device": self.device,
             "cross_encoder_active": True,
             "cross_encoder_reason": "",
             "rerank_query": rerank_query,
@@ -199,8 +214,17 @@ class CrossEncoderReranker:
         if cached is not None:
             self._model = cached
             return self._model
-        model_path = Path(self.model_name)
-        local_files_only = not model_path.exists()
+        if self._load_attempted:
+            return None
+
+        self._load_attempted = True
+        resolved_model_name = self._resolve_local_snapshot(self.model_name)
+        self._resolved_model_name = resolved_model_name
+        model_path = Path(resolved_model_name)
+        local_files_only = model_path.exists()
+        if not local_files_only and resolved_model_name == self.model_name:
+            self._load_error = f"local_cross_encoder_snapshot_not_found: {self.model_name}"
+            return None
         try:
             from sentence_transformers import CrossEncoder
         except Exception as exc:
@@ -208,16 +232,76 @@ class CrossEncoderReranker:
             return None
         try:
             self._model = CrossEncoder(
-                self.model_name,
+                resolved_model_name,
                 device=self.device,
                 trust_remote_code=True,
                 local_files_only=local_files_only,
+                max_length=self.max_length,
             )
             self._MODEL_CACHE[cache_key] = self._model
         except Exception as exc:
             self._load_error = f"local_cross_encoder_unavailable: {exc}"
             self._model = None
         return self._model
+
+    def prewarm(self) -> dict[str, object]:
+        model = self._load_model()
+        return {
+            "enabled": self.enabled,
+            "loaded": model is not None,
+            "model": self.model_name,
+            "resolved_model": self._resolved_model_name or self.model_name,
+            "requested_device": self.requested_device,
+            "device": self.device,
+            "max_length": self.max_length,
+            "reason": self._load_error,
+        }
+
+    @staticmethod
+    def _resolve_local_snapshot(model_name: str) -> str:
+        model_path = Path(model_name)
+        if model_path.exists():
+            return str(model_path)
+        if "/" not in model_name:
+            return model_name
+
+        cache_root = Path.home() / ".cache" / "huggingface" / "hub" / f"models--{model_name.replace('/', '--')}"
+        refs_main = cache_root / "refs" / "main"
+        revision = refs_main.read_text(encoding="utf-8").strip() if refs_main.exists() else ""
+        candidates: list[Path] = []
+        if revision:
+            candidates.append(cache_root / "snapshots" / revision)
+        snapshots_dir = cache_root / "snapshots"
+        if snapshots_dir.exists():
+            candidates.extend(
+                sorted(
+                    (path for path in snapshots_dir.iterdir() if path.is_dir()),
+                    key=lambda path: path.stat().st_mtime,
+                    reverse=True,
+                )
+            )
+
+        required_files = {"config.json", "tokenizer_config.json"}
+        weight_files = {"model.safetensors", "pytorch_model.bin"}
+        for candidate in candidates:
+            names = {path.name for path in candidate.iterdir()} if candidate.exists() else set()
+            if required_files.issubset(names) and names.intersection(weight_files):
+                return str(candidate)
+        return model_name
+
+    @staticmethod
+    def _resolve_device(device: str) -> str:
+        requested = (device or "auto").strip().lower()
+        if requested not in {"auto", "cuda"}:
+            return device
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                return "cuda"
+        except Exception:
+            pass
+        return "cpu"
 
     @staticmethod
     def _build_pair_text(chunk: "RetrievedChunk") -> str:

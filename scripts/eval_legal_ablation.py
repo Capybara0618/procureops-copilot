@@ -1199,6 +1199,60 @@ def evaluate_pipeline(client: TestClient, headers: dict[str, dict[str, str]], *,
     }
 
 
+def _primary_rank(case_result: dict[str, object]) -> int | None:
+    primary_titles = {str(title) for title in case_result.get("primary_titles", [])}
+    for index, title in enumerate(case_result.get("kb_titles", []), start=1):
+        if str(title) in primary_titles:
+            return index
+    return None
+
+
+def _rerank_promotion_metrics(pipelines: dict[str, dict[str, object]]) -> dict[str, object]:
+    rrf_cases = {
+        str(item["case"]): item
+        for item in pipelines.get("hybrid_rrf", {}).get("cases", [])
+    }
+    rerank_cases = {
+        str(item["case"]): item
+        for item in pipelines.get("hybrid_rrf_rerank", {}).get("cases", [])
+    }
+    comparable_names = sorted(set(rrf_cases) & set(rerank_cases))
+
+    rrf_not_first_but_found = 0
+    promoted_to_first = 0
+    improved_rank = 0
+    worsened_rank = 0
+    unchanged_rank = 0
+
+    for name in comparable_names:
+        rrf_rank = _primary_rank(rrf_cases[name])
+        rerank_rank = _primary_rank(rerank_cases[name])
+        if rrf_rank is not None and rrf_rank != 1:
+            rrf_not_first_but_found += 1
+            if rerank_rank == 1:
+                promoted_to_first += 1
+        if rrf_rank is None or rerank_rank is None:
+            continue
+        if rerank_rank < rrf_rank:
+            improved_rank += 1
+        elif rerank_rank > rrf_rank:
+            worsened_rank += 1
+        else:
+            unchanged_rank += 1
+
+    denominator = max(rrf_not_first_but_found, 1)
+    return {
+        "comparison": "hybrid_rrf -> hybrid_rrf_rerank",
+        "case_count": len(comparable_names),
+        "rrf_not_first_but_found": rrf_not_first_but_found,
+        "promoted_to_first": promoted_to_first,
+        "promotion_rate": round(promoted_to_first / denominator, 4),
+        "improved_rank": improved_rank,
+        "worsened_rank": worsened_rank,
+        "unchanged_rank": unchanged_rank,
+    }
+
+
 def main() -> None:
     benchmark_cases = LEGAL_BENCHMARK_CASES
     runtime_dir = create_runtime_dir()
@@ -1228,6 +1282,7 @@ def main() -> None:
         "embedding_backend": embedding_backend,
         "embedding_dimension": embedding_dim,
         "pipelines": pipelines,
+        "rerank_promotion": _rerank_promotion_metrics(pipelines),
     }
     result_path = runtime_dir / "legal_ablation_result.json"
     result_path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -1240,6 +1295,7 @@ def main() -> None:
         "embedding_backend": embedding_backend,
         "embedding_dimension": embedding_dim,
         "result_file": str(result_path.resolve()),
+        "rerank_promotion": result["rerank_promotion"],
         "pipelines": {
             name: {
                 key: pipeline[key]

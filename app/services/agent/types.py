@@ -17,6 +17,8 @@ class AgentState(TypedDict):
     requested_tools: list[str]
     retrieval_plan: NotRequired[dict[str, object]]
     tool_sequence: NotRequired[list[str]]
+    resolved_tool_sequence: NotRequired[list[dict[str, object]]]
+    tool_catalog: NotRequired[list[dict[str, object]]]
     tool_calls: NotRequired[list[ToolCallRead]]
     citations: NotRequired[list[Citation]]
     compressed_context: NotRequired[str]

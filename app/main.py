@@ -52,6 +52,7 @@ def create_container(settings: Settings) -> AppContainer:
         reranker_model=settings.reranker_model,
         reranker_device=settings.reranker_device,
         reranker_enabled=settings.reranker_enabled,
+        reranker_max_length=settings.reranker_max_length,
     )
     ingestion_service = IngestionService(
         settings=settings,
@@ -110,6 +111,9 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             container.evaluation_service.seed_default_cases(db)
         finally:
             db.close()
+
+        if settings.reranker_enabled and settings.reranker_prewarm:
+            container.retrieval_service.prewarm_reranker()
 
         yield
 

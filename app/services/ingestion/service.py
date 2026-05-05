@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import BASE_DIR, Settings
 from app.core.security import expand_role_scope, normalize_roles
-from app.models.entities import IndexingTaskStatus
+from app.models.entities import IndexingTaskStatus, ProjectArtifact
 from app.repositories.document_repository import DocumentRepository
 from app.schemas.knowledge import (
     DeleteKnowledgeSourcesResponse,
@@ -123,13 +123,12 @@ class IngestionService:
                 task=self._to_task_payload(refreshed_task),
             )
 
+            final_source_path = task.source_path or task.remote_url
             if task.remote_url:
                 data = b""
                 source_type, sections = self.parser.parse_bytes(name=task.source_name, data=data, remote_url=task.remote_url)
             else:
-                path = Path(task.source_path)
-                data = path.read_bytes()
-                source_type, sections = self.parser.parse_bytes(name=task.source_name, data=data, remote_url=None)
+                source_type, sections, final_source_path = self._parse_local_task_source(task_id=task_id, task=task)
             self._publish_task_event(
                 task_id,
                 event="task_progress",
@@ -167,7 +166,7 @@ class IngestionService:
                 document_id=task.document_id,
                 chunks=chunks,
                 source_type=source_type,
-                source_path=task.source_path or task.remote_url,
+                source_path=final_source_path,
                 allowed_roles=task.allowed_roles,
                 tags=task.tags,
             )
@@ -207,6 +206,43 @@ class IngestionService:
                     stage="failed",
                     message=f"索引失败：{exc}",
                     task=self._to_task_payload(failed_task),
+                )
+        finally:
+            db.close()
+
+    def run_project_artifact_indexing_task(self, task_id: str, project_id: str, artifact_id: str) -> None:
+        self.run_indexing_task(task_id)
+        db = self.session_factory()
+        try:
+            task = self.repository.get_indexing_task(db, task_id)
+            artifact = db.get(ProjectArtifact, artifact_id)
+            if task is None or artifact is None or artifact.project_id != project_id:
+                return
+            if artifact.document_id and artifact.document_id != task.document_id:
+                return
+            if task.status == IndexingTaskStatus.indexed.value:
+                artifact.status = "provided"
+                artifact.document_id = task.document_id
+                artifact.notes = self._build_project_artifact_note(artifact, task.source_name, completed=True)
+                db.commit()
+                self._publish_task_event(
+                    task_id,
+                    event="artifact_ready",
+                    stage="indexed",
+                    message="合同 OCR/索引完成，可以开始法务审查。",
+                    task=self._to_task_payload(task),
+                    progress={"current": task.chunk_count, "total": task.chunk_count, "unit": "chunks"},
+                )
+            elif task.status == IndexingTaskStatus.failed.value:
+                artifact.status = "uploaded"
+                artifact.notes = self._build_project_artifact_note(artifact, task.source_name, completed=False, error=task.last_error)
+                db.commit()
+                self._publish_task_event(
+                    task_id,
+                    event="artifact_failed",
+                    stage="failed",
+                    message="合同 OCR/索引失败，请重新上传清晰的 PDF。",
+                    task=self._to_task_payload(task),
                 )
         finally:
             db.close()
@@ -363,6 +399,42 @@ class IngestionService:
                 path.unlink()
             except OSError:
                 return
+
+    def _parse_local_task_source(self, *, task_id: str, task) -> tuple[str, list, str]:
+        path = Path(task.source_path)
+        data = path.read_bytes()
+        tag_set = {tag.strip() for tag in (task.tags or "").split(",") if tag.strip()}
+        if task.source_type == "pdf" and "source_pdf" in tag_set:
+            self._publish_task_event(
+                task_id,
+                event="task_progress",
+                stage="ocr",
+                message="正在解析 PDF；如页面没有可复制文本，将自动启用中文 OCR。",
+                task=self._to_task_payload(task),
+                progress={"current": 1, "total": 4, "unit": "stage"},
+            )
+            source_type, markdown_text = self.parser.parse_bytes_to_markdown(name=task.source_name, data=data)
+            if source_type != "pdf" or not markdown_text.strip():
+                raise ValueError("Uploaded PDF could not be parsed into usable Markdown text.")
+            markdown_path = path.with_name(f"{path.stem}_parsed.md")
+            markdown_path.write_text(markdown_text, encoding="utf-8")
+            markdown_name = f"{path.stem}_parsed.md"
+            parsed_type, sections = self.parser.parse_bytes(name=markdown_name, data=markdown_text.encode("utf-8"))
+            return parsed_type, sections, str(markdown_path)
+
+        source_type, sections = self.parser.parse_bytes(name=task.source_name, data=data, remote_url=None)
+        return source_type, sections, str(path)
+
+    @staticmethod
+    def _build_project_artifact_note(artifact: ProjectArtifact, source_name: str, *, completed: bool, error: str = "") -> str:
+        if completed:
+            if artifact.artifact_type == "our_procurement_contract":
+                return f"已上传 PDF：{source_name}，并完成 OCR/Markdown 解析和索引，可作为法务对比基准。"
+            if artifact.artifact_type == "counterparty_redline_contract":
+                return f"已上传 PDF：{source_name}，并完成 OCR/Markdown 解析和索引，可用于红线对比。"
+            return f"已上传 PDF：{source_name}，并完成 OCR/Markdown 解析和索引。"
+        suffix = f"失败原因：{error}" if error else "请重新上传清晰的 PDF。"
+        return f"已上传 PDF：{source_name}，后台 OCR/索引未完成。{suffix}"
 
     def _publish_task_event(
         self,

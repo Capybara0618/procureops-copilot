@@ -3,6 +3,38 @@ from __future__ import annotations
 from sqlalchemy import delete
 
 
+def make_pdf_bytes(text: str) -> bytes:
+    def escape_pdf(value: str) -> str:
+        return value.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    lines = [line for line in text.splitlines() if line.strip()] or [text]
+    text_ops = " ".join(f"({escape_pdf(line)}) Tj T*" for line in lines)
+    stream = f"BT /F1 12 Tf 14 TL 72 720 Td {text_ops} ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+        f"<< /Length {len(stream.encode('latin-1'))} >>\nstream\n{stream}\nendstream".encode("latin-1"),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    payload = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for index, obj in enumerate(objects, start=1):
+        offsets.append(len(payload))
+        payload.extend(f"{index} 0 obj\n".encode("ascii"))
+        payload.extend(obj)
+        payload.extend(b"\nendobj\n")
+    xref_offset = len(payload)
+    payload.extend(f"xref\n0 {len(objects) + 1}\n".encode("ascii"))
+    payload.extend(b"0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        payload.extend(f"{offset:010d} 00000 n \n".encode("ascii"))
+    payload.extend(
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n".encode("ascii")
+    )
+    return bytes(payload)
+
+
 def create_project(client, headers, **overrides):
     payload = {
         "title": "AlphaDesk SaaS Procurement",
@@ -218,16 +250,34 @@ def test_multi_vendor_review_and_legal_return_to_procurement(client, auth_header
     redline_contract = next(
         artifact for artifact in legal_artifacts if artifact["artifact_type"] == "counterparty_redline_contract"
     )
-    first_upload = client.post(
+    markdown_upload = client.post(
         f"/projects/{project_id}/artifacts/{our_contract['id']}/upload",
         headers=legal_headers,
         files={"file": ("our-procurement-contract.md", b"# Our Contract\n\nLiability cap is 12 months.\n", "text/markdown")},
     )
+    assert markdown_upload.status_code == 400
+    assert ".pdf" in markdown_upload.text
+
+    first_upload = client.post(
+        f"/projects/{project_id}/artifacts/{our_contract['id']}/upload",
+        headers=legal_headers,
+        files={"file": ("our-procurement-contract.pdf", make_pdf_bytes("Our Contract\nLiability cap is 12 months."), "application/pdf")},
+    )
     assert first_upload.status_code == 200, first_upload.text
     first_upload_payload = first_upload.json()
-    assert first_upload_payload["status"] == "provided"
+    assert first_upload_payload["status"] in {"uploaded", "provided"}
     assert first_upload_payload["document_id"]
-    assert "our-procurement-contract.md" in first_upload_payload["notes"]
+    assert first_upload_payload["indexing_task_id"]
+    first_task = client.get(
+        f"/projects/{project_id}/artifacts/{our_contract['id']}/upload-tasks/{first_upload_payload['indexing_task_id']}",
+        headers=legal_headers,
+    )
+    assert first_task.status_code == 200, first_task.text
+    assert first_task.json()["status"] == "indexed"
+    assert "our-procurement-contract.pdf" in first_upload_payload["notes"]
+    project = get_project(client, legal_headers, project_id)
+    our_contract = next(artifact for artifact in project["artifacts"] if artifact["id"] == our_contract["id"])
+    assert our_contract["status"] == "provided"
     preview_response = client.get(
         f"/projects/{project_id}/artifacts/{our_contract['id']}/preview",
         headers=legal_headers,
@@ -248,17 +298,27 @@ def test_multi_vendor_review_and_legal_return_to_procurement(client, auth_header
         headers=legal_headers,
         files={
             "file": (
-                "counterparty-redline-contract.md",
-                b"# Counterparty Redline\n\nLiability cap is limited to 3 months and audit rights are removed.\n",
-                "text/markdown",
+                "counterparty-redline-contract.pdf",
+                make_pdf_bytes("Counterparty Redline\nLiability cap is limited to 3 months and audit rights are removed."),
+                "application/pdf",
             )
         },
     )
     assert second_upload.status_code == 200, second_upload.text
     second_upload_payload = second_upload.json()
-    assert second_upload_payload["status"] == "provided"
+    assert second_upload_payload["status"] in {"uploaded", "provided"}
     assert second_upload_payload["document_id"]
-    assert "counterparty-redline-contract.md" in second_upload_payload["notes"]
+    assert second_upload_payload["indexing_task_id"]
+    second_task = client.get(
+        f"/projects/{project_id}/artifacts/{redline_contract['id']}/upload-tasks/{second_upload_payload['indexing_task_id']}",
+        headers=legal_headers,
+    )
+    assert second_task.status_code == 200, second_task.text
+    assert second_task.json()["status"] == "indexed"
+    assert "counterparty-redline-contract.pdf" in second_upload_payload["notes"]
+    project = get_project(client, legal_headers, project_id)
+    redline_contract = next(artifact for artifact in project["artifacts"] if artifact["id"] == redline_contract["id"])
+    assert redline_contract["status"] == "provided"
     redline_preview = client.get(
         f"/projects/{project_id}/artifacts/{redline_contract['id']}/preview",
         headers=legal_headers,
@@ -372,7 +432,7 @@ def test_legal_detail_self_heals_missing_contract_artifacts(client, auth_headers
     upload_response = client.post(
         f"/projects/{project_id}/artifacts/{healed_our_contract['id']}/upload",
         headers=legal_headers,
-        files={"file": ("healed-our-contract.md", b"# Healed Contract\n\nThis upload should succeed.\n", "text/markdown")},
+        files={"file": ("healed-our-contract.pdf", make_pdf_bytes("Healed Contract\nThis upload should succeed."), "application/pdf")},
     )
     assert upload_response.status_code == 200, upload_response.text
 
@@ -426,7 +486,7 @@ def test_legal_handoff_prefers_uploaded_contract_over_legacy_missing_artifact(cl
     upload_response = client.post(
         f"/projects/{project_id}/artifacts/{our_contract['id']}/upload",
         headers=legal_headers,
-        files={"file": ("our-procurement-contract.md", b"# Our Contract\n\nUploaded latest contract.\n", "text/markdown")},
+        files={"file": ("our-procurement-contract.pdf", make_pdf_bytes("Our Contract\nUploaded latest contract."), "application/pdf")},
     )
     assert upload_response.status_code == 200, upload_response.text
 

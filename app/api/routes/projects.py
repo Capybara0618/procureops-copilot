@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import asyncio
+import json
 from pathlib import Path
+from queue import Empty, Queue
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_current_user, get_db, get_ingestion_service, get_project_service
+from app.api.dependencies import get_auth_service, get_current_user, get_db, get_ingestion_service, get_project_service
 from app.schemas.auth import UserProfileRead
+from app.schemas.knowledge import IndexingTaskRead
 from app.schemas.project import (
     ProcurementAgentExtractResult,
     ProcurementAgentRunResult,
@@ -42,11 +47,38 @@ from app.schemas.project import (
     VendorSelectRequest,
 )
 from app.services.ingestion.service import IngestionService
+from app.services.auth_service import AuthService
 from app.services.project_service import ProjectService
 
 
 router = APIRouter(prefix="/projects", tags=["projects"])
-LEGAL_CONTRACT_UPLOAD_SUFFIXES = {".md", ".markdown", ".docx", ".pdf"}
+LEGAL_CONTRACT_UPLOAD_SUFFIXES = {".pdf"}
+
+
+def _format_sse(event: str, payload: dict[str, object]) -> str:
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _require_project_artifact_task(
+    db: Session,
+    *,
+    project_service: ProjectService,
+    ingestion_service: IngestionService,
+    project_id: str,
+    artifact_id: str,
+    task_id: str,
+    current_user: UserProfileRead,
+) -> IndexingTaskRead:
+    project_service.get_project_detail_for_user(db, project_id, current_user)
+    artifact = project_service.repository.get_artifact(db, artifact_id)
+    if artifact is None or artifact.project_id != project_id:
+        raise HTTPException(status_code=404, detail="Project artifact not found.")
+    task = ingestion_service.get_task(db, task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Indexing task not found.")
+    if artifact.document_id and task.document_id != artifact.document_id:
+        raise HTTPException(status_code=404, detail="Indexing task not found for this artifact.")
+    return task
 
 
 @router.get("", response_model=list[ProjectSummaryRead])
@@ -237,6 +269,7 @@ def update_task(
 
 @router.post("/{project_id}/artifacts/{artifact_id}/upload", response_model=ProjectArtifactRead)
 async def upload_project_artifact(
+    background_tasks: BackgroundTasks,
     project_id: str,
     artifact_id: str,
     file: UploadFile = File(...),
@@ -255,7 +288,7 @@ async def upload_project_artifact(
         original_name = Path(file.filename or "contract.bin").name
         suffix = Path(original_name).suffix.lower()
         if suffix not in LEGAL_CONTRACT_UPLOAD_SUFFIXES:
-            raise ValueError("Legal contract upload currently supports only .md, .docx and .pdf files.")
+            raise ValueError("Legal contract upload currently supports only .pdf files.")
         file_bytes = await file.read()
         if not file_bytes:
             raise ValueError("Uploaded file is empty.")
@@ -264,37 +297,128 @@ async def upload_project_artifact(
         stored_path = ingestion_service.persist_upload(stored_name, file_bytes)
         source = ingestion_service.submit_ingestion(
             db,
-            name=f"[{project_id[:8]}] {artifact.title}{suffix}",
+            name=f"[{project_id[:8]}] {artifact.title}.pdf",
             data=file_bytes,
             allowed_roles="manager,procurement,legal,admin",
-            tags=f"project_artifact,{project_id},{artifact.artifact_type},legal_contract",
+            tags=f"project_artifact,{project_id},{artifact.artifact_type},legal_contract,source_pdf",
             source_path=stored_path,
         )
         db.commit()
-        if not source.duplicate:
-            ingestion_service.run_indexing_task(source.task_id)
 
-        artifact_note = (
-            f"已上传文件：{original_name}。请以此版本作为法务对比基准。"
-            if artifact.artifact_type == "our_procurement_contract"
-            else f"已上传文件：{original_name}。系统将把该版本与我方采购合同逐条对比。"
-            if artifact.artifact_type == "counterparty_redline_contract"
-            else f"已上传文件：{original_name}。"
-        )
-        return project_service.update_artifact(
+        if artifact.artifact_type == "our_procurement_contract":
+            artifact_note = f"已上传 PDF：{original_name}，后台正在进行中文 OCR/Markdown 解析和索引。"
+        elif artifact.artifact_type == "counterparty_redline_contract":
+            artifact_note = f"已上传 PDF：{original_name}，后台正在进行中文 OCR/Markdown 解析和索引，完成后可与我方合同对比。"
+        else:
+            artifact_note = f"已上传 PDF：{original_name}，后台正在进行中文 OCR/Markdown 解析和索引。"
+
+        upload_status = "provided" if source.duplicate else "uploaded"
+        artifact_read = project_service.update_artifact(
             db,
             project_id,
             artifact_id,
             ProjectArtifactUpdate(
-                status="provided",
+                status=upload_status,
                 document_id=source.source.id,
                 notes=artifact_note,
             ),
+        )
+        if not source.duplicate:
+            background_tasks.add_task(
+                ingestion_service.run_project_artifact_indexing_task,
+                source.task_id,
+                project_id,
+                artifact_id,
+            )
+        return artifact_read.model_copy(
+            update={
+                "indexing_task_id": source.task_id,
+                "indexing_status": "indexed" if source.duplicate else "uploaded",
+                "indexing_duplicate": source.duplicate,
+            }
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/{project_id}/artifacts/{artifact_id}/upload-tasks/{task_id}", response_model=IndexingTaskRead)
+def get_project_artifact_upload_task(
+    project_id: str,
+    artifact_id: str,
+    task_id: str,
+    db: Session = Depends(get_db),
+    project_service: ProjectService = Depends(get_project_service),
+    ingestion_service: IngestionService = Depends(get_ingestion_service),
+    current_user: UserProfileRead = Depends(get_current_user),
+) -> IndexingTaskRead:
+    return _require_project_artifact_task(
+        db,
+        project_service=project_service,
+        ingestion_service=ingestion_service,
+        project_id=project_id,
+        artifact_id=artifact_id,
+        task_id=task_id,
+        current_user=current_user,
+    )
+
+
+@router.get("/{project_id}/artifacts/{artifact_id}/upload-tasks/{task_id}/stream")
+async def stream_project_artifact_upload_task(
+    project_id: str,
+    artifact_id: str,
+    task_id: str,
+    token: str = Query(default=""),
+    db: Session = Depends(get_db),
+    project_service: ProjectService = Depends(get_project_service),
+    ingestion_service: IngestionService = Depends(get_ingestion_service),
+    auth_service: AuthService = Depends(get_auth_service),
+) -> StreamingResponse:
+    if not token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Please sign in first.")
+    current_user = auth_service.get_user_by_token(db, token)
+    task = _require_project_artifact_task(
+        db,
+        project_service=project_service,
+        ingestion_service=ingestion_service,
+        project_id=project_id,
+        artifact_id=artifact_id,
+        task_id=task_id,
+        current_user=current_user,
+    )
+
+    async def event_generator():
+        subscriber: Queue[dict[str, object]] = ingestion_service.subscribe_task_events(task_id)
+        try:
+            yield _format_sse(
+                "task",
+                {
+                    "event": "task_snapshot",
+                    "message": "已连接合同解析任务进度。",
+                    "stage": task.status,
+                    "task": task.model_dump(mode="json"),
+                    "progress": {},
+                },
+            )
+            while True:
+                try:
+                    payload = await asyncio.to_thread(subscriber.get, True, 15.0)
+                except Empty:
+                    yield ": ping\n\n"
+                    continue
+                yield _format_sse("task", payload)
+                if payload.get("event") in {"artifact_ready", "artifact_failed"}:
+                    break
+        finally:
+            ingestion_service.unsubscribe_task_events(task_id, subscriber)
+
+    headers = {
+        "Cache-Control": "no-cache",
+        "Connection": "keep-alive",
+        "X-Accel-Buffering": "no",
+    }
+    return StreamingResponse(event_generator(), media_type="text/event-stream", headers=headers)
 
 
 @router.get("/{project_id}/artifacts/{artifact_id}/preview", response_model=ProjectArtifactPreviewRead)
