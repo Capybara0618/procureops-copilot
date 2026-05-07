@@ -45,6 +45,11 @@ class KnowledgeOpsAgentService:
         self.chat_repository.add_message(db, session_id=session.id, role="user", content=request.query, trace_id=trace_id)
 
         workflow = KnowledgeGraphBuilder(llm_client=self.llm_client, retrieval_service=self.retrieval_service).build(db)
+        retrieval_context = (
+            request.retrieval_context.model_dump(exclude_none=True)
+            if request.retrieval_context is not None
+            else None
+        )
         state = workflow.invoke(
             {
                 "query": request.query,
@@ -53,6 +58,7 @@ class KnowledgeOpsAgentService:
                 "top_k": request.top_k,
                 "task_mode": request.task_mode,
                 "requested_tools": list(request.tool_sequence or []),
+                "retrieval_context": retrieval_context or {},
                 "history": [{"role": msg.role, "content": msg.content} for msg in history_messages[-6:]],
                 "trace_id": trace_id,
                 "trace_steps": [],

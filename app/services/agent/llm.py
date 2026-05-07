@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import re
 
 import httpx
@@ -20,12 +19,25 @@ class LLMClient(LLMProvider):
         self.api_key = api_key
         self.model = model
 
-    def build_retrieval_plan(self, query: str, task_mode: str, top_k: int) -> dict[str, object]:
+    def build_retrieval_plan(
+        self,
+        query: str,
+        task_mode: str,
+        top_k: int,
+        retrieval_context: dict[str, object] | None = None,
+    ) -> dict[str, object]:
         defaults = self._task_defaults(task_mode)
-        query_variants = self._derive_query_variants(query=query, task_mode=task_mode)
+        context = retrieval_context or {}
+        query_variants = self._derive_context_query_variants(context, task_mode)
+        if not query_variants:
+            query_variants = self._derive_query_variants(query=query, task_mode=task_mode)
         document_hints = list(defaults["document_hints"])
+        document_hints.extend(str(item) for item in context.get("document_hints", []) if str(item).strip())
+        source_type_hints = list(defaults["source_type_hints"])
+        source_type_hints.extend(str(item) for item in context.get("source_type_hints", []) if str(item).strip())
         if task_mode == "procurement_fit_review":
             document_hints.extend(self._derive_procurement_document_hints(query))
+        ranking_query = query_variants[0] if query_variants else query
         return {
             "task_mode": task_mode,
             "intent": task_mode,
@@ -33,10 +45,72 @@ class LLMClient(LLMProvider):
             "rerank_k": max(top_k * 3, 10),
             "allow_multi_doc": task_mode == "legal_contract_review",
             "query_variants": query_variants,
-            "source_type_hints": defaults["source_type_hints"],
+            "source_type_hints": list(dict.fromkeys(source_type_hints)),
             "document_hints": list(dict.fromkeys(document_hints)),
             "domain_labels": defaults["domain_labels"],
+            "retrieval_context": context,
+            "ranking_query": ranking_query,
         }
+
+    @staticmethod
+    def _derive_context_query_variants(context: dict[str, object], task_mode: str) -> list[str]:
+        if not context:
+            return []
+
+        explicit = LLMClient._context_list(context, "query_variants")
+        if explicit:
+            return list(dict.fromkeys(item[:180] for item in explicit if item.strip()))[:8]
+
+        focus_terms = LLMClient._context_list(context, "focus_terms")
+        risk_signals = LLMClient._context_list(context, "risk_signals")
+        missing_materials = LLMClient._context_list(context, "missing_fields") or LLMClient._context_list(context, "missing_materials")
+        business_context = LLMClient._context_list(context, "business_context")
+        clause_differences = LLMClient._context_list(context, "clause_differences")
+        clause_descriptions = LLMClient._context_list(context, "clause_descriptions")
+        contract_snippets = LLMClient._context_list(context, "contract_snippets")
+        project = context.get("project") if isinstance(context.get("project"), dict) else {}
+        supplier = context.get("supplier") if isinstance(context.get("supplier"), dict) else {}
+
+        variants: list[str] = []
+        if task_mode == "legal_contract_review":
+            variants.append(" ".join([*business_context[:2], *clause_descriptions[:2], *focus_terms[:2]]))
+            variants.append(" ".join([*clause_differences[:4], *focus_terms[:3]]))
+            variants.append(" ".join([*clause_descriptions[:3], *contract_snippets[:2]]))
+            variants.append(" ".join([*focus_terms[:5], "合同红线", "标准模板要求"]))
+        else:
+            project_terms = [
+                str(project.get("category", "")).strip(),
+                str(project.get("data_scope", "")).strip(),
+                str(project.get("summary", "")).strip(),
+            ]
+            supplier_baseline_terms = [
+                str(supplier.get("service_model", "")).strip(),
+                str(supplier.get("profile_summary", "")).strip(),
+            ]
+            supplier_usage_terms = [
+                str(supplier.get("usage_context", "")).strip(),
+                str(supplier.get("data_processing_description", "")).strip(),
+                str(supplier.get("integration_description", "")).strip(),
+                str(supplier.get("security_compliance_description", "")).strip(),
+            ]
+            variants.append(" ".join([*project_terms[:3], *supplier_baseline_terms, "供应商准入", "采购制度依据"]))
+            variants.append(" ".join([*risk_signals[:5], *focus_terms[:8]]))
+            if missing_materials:
+                variants.append(" ".join([*missing_materials[:4], "供应商信息完整性", "必填字段", "信息补充要求"]))
+            else:
+                variants.append(" ".join([*supplier_usage_terms, *business_context[:2], *focus_terms[:6]]))
+
+        cleaned = [re.sub(r"\s+", " ", item).strip() for item in variants]
+        return list(dict.fromkeys(item[:180] for item in cleaned if item.strip()))[:3]
+
+    @staticmethod
+    def _context_list(context: dict[str, object], key: str) -> list[str]:
+        value = context.get(key, [])
+        if isinstance(value, str):
+            return [value.strip()] if value.strip() else []
+        if not isinstance(value, list):
+            return []
+        return [str(item).strip() for item in value if str(item).strip()]
 
     def _derive_query_variants(self, *, query: str, task_mode: str) -> list[str]:
         if task_mode == "legal_contract_review":
@@ -140,52 +214,6 @@ class LLMClient(LLMProvider):
             hints.extend(["供应商准入办法", "小额SaaS快速引入指引"])
         return list(dict.fromkeys(hints))
 
-    def extract_supplier_profile(
-        self,
-        *,
-        project_context: dict[str, str],
-        combined_text: str,
-        material_names: list[str],
-    ) -> dict[str, object] | None:
-        if not self.api_key:
-            return None
-
-        source_text = combined_text.strip()
-        if not source_text:
-            return None
-
-        system_prompt = (
-            "You extract supplier onboarding information for procurement review. "
-            "Return only valid JSON. Do not add markdown fences."
-        )
-        user_prompt = (
-            "Read the supplier materials and produce a structured summary for procurement review.\n"
-            "Project context:\n"
-            f"- title: {project_context.get('title', '')}\n"
-            f"- category: {project_context.get('category', '')}\n"
-            f"- data_scope: {project_context.get('data_scope', '')}\n"
-            f"- department: {project_context.get('department', '')}\n"
-            f"- material_names: {', '.join(material_names[:8])}\n\n"
-            "Return a JSON object with these keys:\n"
-            "vendor_name, company_summary, products_services, data_involvement, "
-            "security_signals, compliance_signals, legal_signals, source_urls, missing_materials, "
-            "recommended_focus, confidence.\n\n"
-            "Supplier materials:\n"
-            f"{source_text[:16000]}"
-        )
-
-        try:
-            content = self._chat_json(system_prompt=system_prompt, user_prompt=user_prompt)
-        except Exception:
-            return None
-        if not content:
-            return None
-        try:
-            payload = json.loads(content)
-        except json.JSONDecodeError:
-            return None
-        return payload if isinstance(payload, dict) else None
-
     def compose_answer(
         self,
         *,
@@ -214,7 +242,7 @@ class LLMClient(LLMProvider):
             return self._compose_legal_review_answer(query, comparison_view, retrieved_chunks)
         if task_mode == "procurement_fit_review":
             return self._compose_procurement_fit_answer(query, retrieved_chunks)
-        return self._compose_qa_answer(retrieved_chunks, bool(history))
+        return self._compose_procurement_fit_answer(query, retrieved_chunks)
 
     def verify_citations(self, answer: str, citations: list[Citation]) -> tuple[float, str, dict[str, object]]:
         if not citations:
@@ -329,16 +357,6 @@ class LLMClient(LLMProvider):
         ]
         return "\n".join(lines), 0.81, "answer"
 
-    def _compose_qa_answer(self, retrieved_chunks: list[RetrievedChunk], has_history: bool) -> tuple[str, float, str]:
-        primary = retrieved_chunks[0]
-        answer = self._first_sentence(primary.content)
-        if len(retrieved_chunks) > 1:
-            answer = f"{answer} 另外，{retrieved_chunks[1].document_title} 中也有可交叉印证的依据。"
-        if has_history:
-            answer = f"{answer} 这个回答也结合了当前会话中的上下文。"
-        answer = f"{answer} 请以最新版制度和模板为准。"
-        return answer, 0.79, "answer"
-
     @staticmethod
     def _task_defaults(task_mode: str) -> dict[str, list[str]]:
         if task_mode == "procurement_fit_review":
@@ -353,11 +371,7 @@ class LLMClient(LLMProvider):
                 "document_hints": ["法务核心", "合同边界", "模板要求", "风险处理", "审查说明"],
                 "domain_labels": ["legal", "contract_review"],
             }
-        return {
-            "source_type_hints": ["faq_csv", "markdown", "text"],
-            "document_hints": ["常见问答", "制度", "流程", "清单"],
-            "domain_labels": ["knowledge_qa"],
-        }
+        return LLMClient._task_defaults("procurement_fit_review")
 
     @staticmethod
     def _has_conflict(citations: list[Citation]) -> bool:

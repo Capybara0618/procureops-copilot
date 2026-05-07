@@ -22,7 +22,6 @@ export function OverviewPage({
   projects,
   setPage,
   openProjectWorkspace,
-  setDraftQuestion,
 }) {
   const safeSources = Array.isArray(sources) ? sources : [];
   const safeTasks = Array.isArray(tasks) ? tasks : [];
@@ -360,17 +359,16 @@ export function OverviewPage({
               : null}
             ${currentUser?.role !== "business"
               ? html`
-                  <button
-                    className="btn ghost"
-                    onClick=${() => {
-                      setDraftQuestion(DEMO_QUESTIONS[1]);
-                      setPage("assistant");
-                    }}
-                  >
-                    <i data-lucide="git-compare-arrows" style=${{ width: "15px", height: "15px" }}></i>
-                    \u76f4\u63a5\u8bd5\u7528\u5bf9\u6bd4\u5ba1\u67e5
-                  </button>
-                `
+                <button
+                  className="btn ghost"
+                  onClick=${() => {
+                      setPage("projects");
+                  }}
+                >
+                  <i data-lucide="git-compare-arrows" style=${{ width: "15px", height: "15px" }}></i>
+                    \u6253\u5f00\u9879\u76ee\u5ba1\u67e5
+                </button>
+              `
               : null}
           </div>
           <div className="hero-foot">
@@ -473,10 +471,7 @@ export function OverviewPage({
                   <button
                     key=${item}
                     className="question-item"
-                    onClick=${() => {
-                      setDraftQuestion(item);
-                      setPage("assistant");
-                    }}
+                    onClick=${() => setPage("projects")}
                   >
                     ${item}
                   </button>

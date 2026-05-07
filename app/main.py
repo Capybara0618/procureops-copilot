@@ -39,6 +39,7 @@ def create_container(settings: Settings) -> AppContainer:
     embedding_service = EmbeddingService(
         model_name=settings.embedding_model,
         device=settings.embedding_device,
+        fallback_dimensions=settings.embedding_dimensions,
     )
     document_repository = DocumentRepository()
     retrieval_service = RetrievalService(
@@ -103,7 +104,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         settings.storage_dir.mkdir(parents=True, exist_ok=True)
         app.state.container = container
-        init_db(container.session_factory)
+        init_db(container.session_factory, embedding_dimensions=settings.embedding_dimensions)
 
         db = container.session_factory()
         try:

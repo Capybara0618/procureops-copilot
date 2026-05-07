@@ -7,15 +7,13 @@ from app.services.retrieval.service import RetrievedChunk
 
 
 class LLMProvider(Protocol):
-    def build_retrieval_plan(self, query: str, task_mode: str, top_k: int) -> dict[str, object]: ...
-
-    def extract_supplier_profile(
+    def build_retrieval_plan(
         self,
-        *,
-        project_context: dict[str, str],
-        combined_text: str,
-        material_names: list[str],
-    ) -> dict[str, object] | None: ...
+        query: str,
+        task_mode: str,
+        top_k: int,
+        retrieval_context: dict[str, object] | None = None,
+    ) -> dict[str, object]: ...
 
     def compose_answer(
         self,

@@ -11,85 +11,100 @@ Requires-Dist: langgraph>=0.2.0
 Requires-Dist: psycopg[binary]>=3.2.0
 Requires-Dist: pydantic>=2.8.0
 Requires-Dist: pypdf>=5.0.0
+Requires-Dist: pymupdf>=1.24.0
 Requires-Dist: redis>=5.2.0
+Requires-Dist: rapidocr-onnxruntime>=1.4.0
+Requires-Dist: onnxruntime<1.23; python_version < "3.11"
 Requires-Dist: sentence-transformers>=3.0.0
 Requires-Dist: python-docx>=1.1.0
 Requires-Dist: python-multipart>=0.0.9
 Requires-Dist: sqlalchemy>=2.0.0
-Requires-Dist: streamlit>=1.42.0
 Requires-Dist: uvicorn[standard]>=0.30.0
 Provides-Extra: dev
 Requires-Dist: pytest>=8.0.0; extra == "dev"
 
 # KnowledgeOps Copilot
 
-KnowledgeOps Copilot 是一个可审计的 `RAG + Agent` 智能知识平台，目标不是做一个普通聊天机器人，而是做一个更像真实 AI 应用的完整系统。它面向实习求职场景设计，把文档接入、混合检索、Agent 编排、引用校验、反馈闭环和离线评测串成同一条完整链路。
+KnowledgeOps Copilot 是一个面向企业知识运营场景的 `RAG + Agent` 平台。它不是单纯的聊天机器人，而是把知识接入、混合检索、Agent 编排、引用校验、权限控制、Trace 审计、反馈闭环和离线评测串成一条完整业务链路。
 
-## 项目能展示什么
+项目面向实习和初级后端/AI 应用岗位展示，重点体现“能把 AI 能力落到真实业务系统里”的工程能力。
 
-- 面向企业知识场景的文档接入，支持 PDF、DOCX、Markdown、FAQ CSV 和网页文本
-- 混合检索能力，包括关键词匹配、向量式表示、重排和上下文压缩
-- 一个包含 5 个节点的 Agent 工作流：`Intent Router`、`Retrieval Planner`、`Tool Executor`、`Answer Composer`、`Citation Verifier`
-- 带引用、置信度、`trace_id` 和角色权限控制的可审计回答
-- 面向管理和分析的可观测能力：知识源管理、检索追踪、离线评测、反馈收集
-- 一个可直接拿来演示的 Streamlit 控制台
+## 项目亮点
+
+- 文档接入：支持 Markdown、CSV FAQ、PDF、DOCX 和网页文本解析
+- 检索链路：支持关键词召回、确定性 embedding、重排、上下文压缩和缓存
+- Agent 工作流：包含 `Intent Router`、`Retrieval Planner`、`Tool Executor`、`Answer Composer`、`Citation Verifier`
+- 可审计回答：每次问答返回引用、置信度、`trace_id` 和节点执行轨迹
+- 业务权限：内置业务、经理、采购、法务、管理员等角色视角
+- 评测闭环：支持离线评测、失败样本标记、反馈收集和审计复盘
+- 本地可跑：没有外部模型 API Key 时，也能用 fallback 模型演示主流程
 
 ## 技术栈
 
-- 后端：FastAPI、SQLAlchemy
-- Agent 编排：LangGraph，带本地 fallback runner
-- 存储：默认使用 PostgreSQL，驱动为 `psycopg`
-- 检索：混合检索 + 确定性 embedding
-- 前端：Streamlit
+- 后端：FastAPI、SQLAlchemy、Pydantic
+- 数据库：PostgreSQL，开发和测试环境也支持 SQLite fallback
+- 检索：混合检索、确定性 embedding、可选 reranker、Redis 检索缓存
+- Agent：LangGraph，带本地 fallback runner
+- 前端：FastAPI 静态挂载的原生 Web 控制台，入口为 `/app/`
+- 测试：pytest，覆盖知识接入、检索、权限、问答、采购流程和评测
 
 ## 快速开始
 
-先准备一个本地 PostgreSQL 数据库，并创建 `knowledgeops` 数据库。最简单的方式是直接用 Docker 启动：
+启动依赖服务：
 
 ```bash
-docker compose up -d postgres
+docker compose up -d postgres redis
 ```
 
-然后配置环境变量：
-
-```env
-DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/knowledgeops
-```
-
-再安装依赖并启动：
+创建虚拟环境并安装依赖：
 
 ```bash
 python -m venv .venv
 .venv\Scripts\activate
 pip install -e .[dev]
-uvicorn app.main:app --reload
-streamlit run frontend/app.py
 ```
 
-测试环境请单独准备 PostgreSQL，并配置：
+准备环境变量。可以复制 `.env.example`，也可以直接在当前 shell 设置：
 
 ```env
-TEST_DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/knowledgeops_test
+DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/knowledgeops
+REDIS_URL=redis://localhost:6379/0
 ```
 
-## 小白学习入口
+启动应用：
 
-如果你是从零开始学习这个项目，建议先看这里：
+```bash
+uvicorn app.main:app --reload
+```
 
-- [learning-path.md](D:/Code/RAG+Agent项目/docs/learning-path.md)
+打开浏览器访问：
 
-推荐顺序：
+- 后端健康检查：`http://localhost:8000/health`
+- Web 控制台：`http://localhost:8000/app/`
+- OpenAPI 文档：`http://localhost:8000/docs`
 
-1. 先看本 README 和 [architecture.md](D:/Code/RAG+Agent项目/docs/architecture.md)，理解项目故事和总流程
-2. 再看 [main.py](D:/Code/RAG+Agent项目/app/main.py)，理解系统是怎么组装起来的
-3. 然后顺着一次请求追 [chat.py](D:/Code/RAG+Agent项目/app/api/routes/chat.py)、[service.py](D:/Code/RAG+Agent项目/app/services/agent/service.py)、[workflow.py](D:/Code/RAG+Agent项目/app/services/agent/workflow.py)
-4. 再看检索模块 [service.py](D:/Code/RAG+Agent项目/app/services/retrieval/service.py)
-5. 最后看知识接入模块 [service.py](D:/Code/RAG+Agent项目/app/services/ingestion/service.py)
+## 测试
 
-第一阶段的学习目标很简单：先能清楚讲明白“一次请求从哪里来、经过哪里、最后返回什么”，再去追更细的实现细节。
+本地完整测试：
 
-## 核心 API 端点
+```bash
+.venv\Scripts\python.exe -m pytest -q
+```
 
+测试夹具会自动准备临时数据库和样例知识数据，不依赖外部模型 API。
+
+## 推荐演示流程
+
+1. 使用管理员账号登录 Web 控制台。
+2. 在知识库页面上传 `data/` 下的采购和法务样例文档。
+3. 用采购、法务或管理员角色进入审查助手，提一个对比类问题，例如：“对比标准 MSA 和供应商红线版本，哪些条款需要升级给法务复核？”
+4. 打开返回结果中的 `trace_id`，展示检索证据、Agent 节点和引用校验过程。
+5. 运行一次离线评测，讲清楚召回、引用覆盖和失败样本如何帮助后续迭代。
+
+## 核心 API
+
+- `POST /auth/login`
+- `GET /auth/me`
 - `POST /knowledge/upload`
 - `POST /knowledge/reindex`
 - `GET /knowledge/sources`
@@ -99,21 +114,32 @@ TEST_DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/knowledg
 - `GET /trace/{trace_id}`
 - `POST /eval/run`
 - `GET /eval/runs/{run_id}`
+- `GET /projects`
 
-## 推荐演示流程
+## 阅读顺序
 
-1. 先上传 `data/` 目录下的样例知识文件
-2. 提一个对比类问题，例如“onboarding requirements 和 remote access policy 有什么区别？”
-3. 在管理页打开返回的 `trace_id`，展示检索和引用校验的过程
-4. 跑一次离线评测，讲解召回率、引用覆盖率和失败样本
+如果是第一次看这个项目，建议按下面顺序：
 
-## 简历可用表述
+1. [docs/architecture.md](docs/architecture.md)：先理解整体链路。
+2. [app/main.py](app/main.py)：看应用如何组装依赖、路由和生命周期。
+3. [app/api/routes/chat.py](app/api/routes/chat.py)：从一次问答请求进入。
+4. [app/services/agent/service.py](app/services/agent/service.py)：看 Agent 服务如何组织一次回答。
+5. [app/services/agent/workflow.py](app/services/agent/workflow.py)：看工作流节点。
+6. [app/services/retrieval/service.py](app/services/retrieval/service.py)：看检索、重排、缓存和上下文压缩。
+7. [app/services/ingestion/service.py](app/services/ingestion/service.py)：看知识接入和索引。
+8. [docs/development.md](docs/development.md)：看本地开发、测试和后续工程化路线。
 
-- 构建了一个面向企业知识场景的 `RAG + Agent` 智能平台，覆盖文档接入、混合检索、引用式回答、角色权限控制和离线评测
-- 设计并实现了一个 5 阶段 `LangGraph` 工作流，用于任务路由、检索规划、工具执行、答案生成和引用校验
-- 实现了带 `trace_id` 的可追踪 AI 回答机制，并支持检索观测、用户反馈收集和失败样本分析
+## 简历表述
 
-## 说明
+- 构建了一个面向企业采购和法务知识审查场景的 `RAG + Agent` 平台，覆盖文档接入、混合检索、引用式回答、角色权限控制、Trace 审计和离线评测。
+- 设计并实现了 5 阶段 Agent 工作流，用于任务路由、检索规划、工具执行、答案生成和引用校验。
+- 实现了可本地演示的 fallback LLM 与 fallback embedding，降低环境依赖，同时保留 OpenAI 兼容模型和 reranker 的扩展入口。
+- 建立了覆盖核心业务链路的 pytest 测试集，支持知识接入、权限、问答、项目流程和评测模块的回归验证。
 
-- 项目默认内置了确定性本地 fallback 模型，因此即使没有外部 API Key，也可以演示主流程
-- 如果想把它进一步升级成更强的求职项目，可以继续接入 OpenAI 兼容模型接口、引入 pgvector，并连接真实企业知识源
+## 生产化改进方向
+
+- 使用 Alembic 管理数据库迁移，替代运行时补列逻辑。
+- 将大型业务服务拆分为采购流程、供应商、合同审查、归档、AI 审查等独立模块。
+- 将 demo 账号和 SHA256 密码方案替换为生产级认证，例如 bcrypt/argon2、token 过期和刷新机制。
+- 引入 CI，自动执行 lint、type check、pytest 和最小端到端 smoke test。
+- 接入真实 embedding 模型、pgvector 检索和线上可观测系统。

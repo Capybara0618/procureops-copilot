@@ -32,7 +32,7 @@ def test_legal_task_filters_out_uploaded_project_contracts():
     assert [item.document_title for item in filtered] == ["法务核心-合同审查红线指引.md"]
 
 
-def test_non_legal_tasks_keep_original_candidate_pool():
+def test_procurement_tasks_keep_original_candidate_pool():
     records = [
         _record(title="法务核心-合同审查红线指引.md", tags="baseline,legal"),
         _record(title="[p1] 我方采购合同.md", tags="project_artifact,p1,our_procurement_contract,legal_contract"),
@@ -40,7 +40,7 @@ def test_non_legal_tasks_keep_original_candidate_pool():
 
     filtered = RetrievalService._filter_accessible_chunks_for_task(
         records,
-        task_mode="knowledge_qa",
+        task_mode="procurement_fit_review",
         document_hints=["法务核心"],
     )
 

@@ -63,6 +63,7 @@ knowledgeops_copilot.egg-info/SOURCES.txt
 knowledgeops_copilot.egg-info/dependency_links.txt
 knowledgeops_copilot.egg-info/requires.txt
 knowledgeops_copilot.egg-info/top_level.txt
+tests/test_agent_tools.py
 tests/test_chat_flow.py
 tests/test_chunking.py
 tests/test_evaluation.py
@@ -71,6 +72,7 @@ tests/test_legal_contract_compare.py
 tests/test_legal_retrieval_compact.py
 tests/test_legal_retrieval_filter.py
 tests/test_legal_review_structured.py
+tests/test_pdf_ocr_parser.py
 tests/test_permissions.py
 tests/test_project_flow.py
 tests/test_realtime_and_cache.py

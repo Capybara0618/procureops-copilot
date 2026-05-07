@@ -11,6 +11,7 @@ def test_query_returns_citations_trace_and_debug_summary(client, auth_headers):
         json={
             "query": "供应商准入前必须收集哪些基础材料？",
             "top_k": 5,
+            "task_mode": "procurement_fit_review",
         },
     )
     assert response.status_code == 200
@@ -26,9 +27,9 @@ def test_query_returns_citations_trace_and_debug_summary(client, auth_headers):
     trace = client.get(f"/trace/{payload['trace_id']}", headers=admin_headers)
     assert trace.status_code == 200
     trace_payload = trace.json()
-    assert len(trace_payload["steps"]) == 4
-    assert trace_payload["debug_summary"]["task_mode"] == "knowledge_qa"
-    assert trace_payload["debug_summary"]["intent"] == "knowledge_qa"
+    assert len(trace_payload["steps"]) == 5
+    assert trace_payload["debug_summary"]["task_mode"] == "procurement_fit_review"
+    assert trace_payload["debug_summary"]["intent"] == "procurement_fit_review"
 
 
 def test_business_cannot_use_internal_assistant_and_non_admin_cannot_search_trace(client, auth_headers):
@@ -38,9 +39,75 @@ def test_business_cannot_use_internal_assistant_and_non_admin_cannot_search_trac
     query_response = client.post(
         "/chat/query",
         headers=business_headers,
-        json={"query": "哪些情况必须升级法务审批？", "top_k": 5},
+        json={"query": "哪些情况必须升级法务审批？", "top_k": 5, "task_mode": "procurement_fit_review"},
     )
     assert query_response.status_code == 403
 
     trace_search = client.get("/trace/search", headers=procurement_headers, params={"failed_only": True})
     assert trace_search.status_code == 403
+
+
+def test_low_citation_coverage_triggers_evidence_retry(client, auth_headers, monkeypatch):
+    from app.api.dependencies import get_container
+    from app.schemas.common import Citation
+    from app.services.retrieval.service import RetrievedChunk
+
+    procurement_headers = auth_headers("procurement")
+    container = client.app.dependency_overrides.get(get_container, lambda: client.app.state.container)()
+    retrieval_service = container.retrieval_service
+    calls = {"count": 0}
+
+    def fake_retrieve(db, *, query, user_role, top_k, plan=None):
+        calls["count"] += 1
+        content = "无关短句" if calls["count"] == 1 else "供应商主体信息、公开来源、产品服务说明、商务材料和联系人信息是准入必备材料。"
+        return [
+            RetrievedChunk(
+                chunk_id=f"c{calls['count']}",
+                document_id="d1",
+                document_title="采购核心-供应商准入办法.md",
+                source_type="markdown",
+                location="sec-1",
+                content=content,
+                heading="基础准入材料",
+                score=1.0,
+                score_breakdown={"bm25": 1.0},
+            )
+        ], {"call": calls["count"], "plan_top_k": (plan or {}).get("top_k")}
+
+    monkeypatch.setattr(retrieval_service, "retrieve", fake_retrieve)
+    monkeypatch.setattr(
+        retrieval_service,
+        "to_citations",
+        lambda chunks: []
+        if calls["count"] == 1
+        else [
+            Citation(
+                document_id=chunk.document_id,
+                document_title=chunk.document_title,
+                location=chunk.location,
+                snippet=chunk.content,
+                score=chunk.score,
+            )
+            for chunk in chunks
+        ],
+    )
+
+    response = client.post(
+        "/chat/query",
+        headers=procurement_headers,
+        json={
+            "query": "供应商准入前必须收集哪些基础材料？",
+            "top_k": 2,
+            "task_mode": "procurement_fit_review",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    retry_debug = payload["debug_summary"]["evidence_retry"]
+    assert calls["count"] == 2
+    assert retry_debug["triggered"] is True, payload["debug_summary"]
+    assert retry_debug["reason"] == "no_citations"
+    assert retry_debug["retry_plan"]["top_k"] > 2
+    assert payload["debug_summary"]["retrieval"]["call"] == 2
+    assert any("#retry1" in item["tool_name"] for item in payload["tool_calls"])

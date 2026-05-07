@@ -49,7 +49,6 @@ except ImportError:
 
 
 TASK_TOOL_DEFAULTS = {
-    "knowledge_qa": ["search_knowledge"],
     "procurement_fit_review": ["search_knowledge"],
     "legal_contract_review": ["search_knowledge", "compare_evidence"],
 }
@@ -66,11 +65,13 @@ class KnowledgeGraphBuilder:
         graph.add_node("tool_selector", self._wrap("任务模式选择", lambda state: self.tool_selector(state)))
         graph.add_node("tool_executor", self._wrap("工具执行", lambda state: self.tool_executor(state, db)))
         graph.add_node("answer_composer", self._wrap("答案生成", lambda state: self.answer_composer(state)))
+        graph.add_node("evidence_retry", self._wrap("证据重检索", lambda state: self.evidence_retry(state, db)))
         graph.add_node("citation_verifier", self._wrap("引用校验", lambda state: self.citation_verifier(state)))
         graph.set_entry_point("tool_selector")
         graph.add_edge("tool_selector", "tool_executor")
         graph.add_edge("tool_executor", "answer_composer")
-        graph.add_edge("answer_composer", "citation_verifier")
+        graph.add_edge("answer_composer", "evidence_retry")
+        graph.add_edge("evidence_retry", "citation_verifier")
         graph.add_edge("citation_verifier", END)
         return graph.compile()
 
@@ -84,6 +85,11 @@ class KnowledgeGraphBuilder:
                 new_state = state.copy()
                 new_state["next_action"] = "clarify"
                 new_state["final_answer"] = f"工作流在“{node_name}”阶段发生降级：{exc}"
+                if node_name == "证据重检索":
+                    new_state["evidence_retry_debug"] = {
+                        "triggered": False,
+                        "error": str(exc),
+                    }
                 success = False
             latency_ms = round((time.perf_counter() - started) * 1000, 2)
             trace_steps = list(new_state.get("trace_steps", []))
@@ -102,15 +108,18 @@ class KnowledgeGraphBuilder:
         return runner
 
     def tool_selector(self, state: AgentState) -> AgentState:
-        task_mode = state.get("task_mode", "knowledge_qa")
-        retrieval_plan = self.llm_client.build_retrieval_plan(state["query"], task_mode, state["top_k"])
+        task_mode = state.get("task_mode", "procurement_fit_review")
+        retrieval_plan = self.llm_client.build_retrieval_plan(
+            state["query"],
+            task_mode,
+            state["top_k"],
+            dict(state.get("retrieval_context", {})),
+        )
         requested_tools = [tool_name for tool_name in list(state.get("requested_tools", [])) if tool_name]
         if requested_tools:
             tool_sequence = requested_tools
         else:
             tool_sequence = list(TASK_TOOL_DEFAULTS.get(task_mode, ["search_knowledge"]))
-            if retrieval_plan.get("allow_multi_doc") and "compare_evidence" not in tool_sequence and task_mode == "knowledge_qa":
-                tool_sequence.append("compare_evidence")
         state["retrieval_plan"] = retrieval_plan
         state["tool_sequence"] = tool_sequence
         state["tool_catalog"] = get_tool_catalog()
@@ -124,7 +133,7 @@ class KnowledgeGraphBuilder:
                 continue
             invocation = resolve_tool_invocation(
                 tool_name=tool_name,
-                task_mode=str(state.get("task_mode", "knowledge_qa")),
+                task_mode=str(state.get("task_mode", "procurement_fit_review")),
                 retrieval_plan=dict(state.get("retrieval_plan", {})),
             )
             if invocation is None:
@@ -180,9 +189,10 @@ class KnowledgeGraphBuilder:
                 retrieval_service=self.retrieval_service,
             )
             state.update(execution.state_updates)
+            retry_round = int(state.get("evidence_retry_round", 0) or 0)
             tool_calls.append(
                 build_tool_call(
-                    tool_name=invocation.requested_name,
+                    tool_name=invocation.requested_name if retry_round <= 0 else f"{invocation.requested_name}#retry{retry_round}",
                     canonical_tool_name=invocation.canonical_name,
                     tool_type=invocation.spec.tool_type,
                     domain=invocation.domain,
@@ -201,7 +211,7 @@ class KnowledgeGraphBuilder:
     def answer_composer(self, state: AgentState) -> AgentState:
         answer, confidence, next_action = self.llm_client.compose_answer(
             query=state["query"],
-            task_mode=state.get("task_mode", "knowledge_qa"),
+            task_mode=state.get("task_mode", "procurement_fit_review"),
             citations=list(state.get("citations", [])),
             retrieved_chunks=list(state.get("retrieved_chunks", [])),
             comparison_view=state.get("comparison_view"),
@@ -210,6 +220,57 @@ class KnowledgeGraphBuilder:
         state["draft_answer"] = answer
         state["confidence"] = confidence
         state["next_action"] = next_action
+        return state
+
+    def evidence_retry(self, state: AgentState, db: Session) -> AgentState:
+        if int(state.get("evidence_retry_round", 0) or 0) > 0:
+            return state
+
+        answer = str(state.get("draft_answer", ""))
+        citations = list(state.get("citations", []))
+        verified_confidence, verified_action, verification_debug = self.llm_client.verify_citations(answer, citations)
+        retry_reason = self._evidence_retry_reason(citations, verification_debug, verified_action)
+        if not retry_reason:
+            state["pre_retry_verification_debug"] = verification_debug
+            return state
+
+        state = dict(state)
+        previous_plan = dict(state.get("retrieval_plan", {}))
+        retry_plan = self._build_retry_plan(state, retry_reason=retry_reason, previous_plan=previous_plan)
+        previous_debug = dict(state.get("retrieval_debug", {}))
+        previous_citation_count = len(citations)
+        previous_tool_calls = list(state.get("tool_calls", []))
+        previous_tool_count = len(previous_tool_calls)
+
+        state["evidence_retry_round"] = 1
+        state["tool_call_history"] = previous_tool_calls
+        state["retrieval_plan"] = retry_plan
+        state["tool_calls"] = []
+        state["resolved_tool_sequence"] = []
+        state.pop("retrieved_chunks", None)
+        state.pop("citations", None)
+        state.pop("compressed_context", None)
+        state.pop("retrieval_debug", None)
+        state.pop("comparison_view", None)
+
+        state = self.tool_executor(state, db)
+        state = self.answer_composer(state)
+
+        retry_tool_calls = list(state.get("tool_calls", []))
+        state["tool_calls"] = list(state.get("tool_call_history", [])) + retry_tool_calls
+        state.pop("tool_call_history", None)
+        state["evidence_retry_debug"] = {
+            "triggered": True,
+            "reason": retry_reason,
+            "previous_verification": verification_debug,
+            "previous_confidence": verified_confidence,
+            "previous_action": verified_action,
+            "previous_citation_count": previous_citation_count,
+            "previous_tool_count": previous_tool_count,
+            "previous_retrieval": previous_debug,
+            "retry_plan": retry_plan,
+            "retry_citation_count": len(list(state.get("citations", []))),
+        }
         return state
 
     def citation_verifier(self, state: AgentState) -> AgentState:
@@ -223,9 +284,17 @@ class KnowledgeGraphBuilder:
                 answer = f"{answer}\n\n说明：当前引用到的多份资料存在潜在冲突，建议进一步确认适用的制度版本或部门范围。"
         state["verification_debug"] = verification_debug
         state["final_answer"] = answer
+        evidence_retry_debug = state.get("evidence_retry_debug")
+        if not evidence_retry_debug and dict(state.get("retrieval_plan", {})).get("retry_round"):
+            evidence_retry_debug = {
+                "triggered": True,
+                "reason": dict(state.get("retrieval_plan", {})).get("retry_reason", "unknown"),
+                "retry_plan": state.get("retrieval_plan", {}),
+                "retry_citation_count": len(citations),
+            }
         state["debug_summary"] = {
-            "task_mode": state.get("task_mode", "knowledge_qa"),
-            "intent": state.get("task_mode", "knowledge_qa"),
+            "task_mode": state.get("task_mode", "procurement_fit_review"),
+            "intent": state.get("task_mode", "procurement_fit_review"),
             "tool_sequence": list(state.get("tool_sequence", [])),
             "resolved_tool_sequence": list(state.get("resolved_tool_sequence", [])),
             "tool_catalog": list(state.get("tool_catalog", [])),
@@ -234,6 +303,7 @@ class KnowledgeGraphBuilder:
             "retrieval": state.get("retrieval_debug", {}),
             "comparison_view": state.get("comparison_view", {}),
             "verification": verification_debug,
+            "evidence_retry": evidence_retry_debug or {"triggered": False},
         }
         return state
 
@@ -268,6 +338,8 @@ class KnowledgeGraphBuilder:
             )
         if node_name == "答案生成":
             return f"next_action={state.get('next_action', '')} confidence={state.get('confidence', 0.0)}"
+        if node_name == "证据重检索":
+            return json.dumps(state.get("evidence_retry_debug", {"triggered": False}), ensure_ascii=False)
         return json.dumps(state.get("verification_debug", {}), ensure_ascii=False)
 
     @staticmethod
@@ -292,3 +364,51 @@ class KnowledgeGraphBuilder:
             retrieved = list(state.get("retrieved_chunks", []))
             args["document_ids"] = list(dict.fromkeys(chunk.document_id for chunk in retrieved[:3]))
         return args
+
+    @staticmethod
+    def _evidence_retry_reason(
+        citations: list[object],
+        verification_debug: dict[str, object],
+        verified_action: str,
+    ) -> str:
+        if not citations:
+            return "no_citations"
+        if verification_debug.get("has_conflict"):
+            return "conflicting_evidence"
+        coverage_ratio = float(verification_debug.get("coverage_ratio", 0.0) or 0.0)
+        if coverage_ratio < 0.18 or verified_action != "answer":
+            return "low_citation_coverage"
+        return ""
+
+    @staticmethod
+    def _build_retry_plan(
+        state: AgentState,
+        *,
+        retry_reason: str,
+        previous_plan: dict[str, object],
+    ) -> dict[str, object]:
+        retry_plan = dict(previous_plan)
+        top_k = int(retry_plan.get("top_k") or state.get("top_k", 5) or 5)
+        rerank_k = int(retry_plan.get("rerank_k") or max(top_k * 3, 10))
+        retry_plan["top_k"] = min(max(top_k + 2, top_k * 2), 10)
+        retry_plan["rerank_k"] = min(max(rerank_k + 6, retry_plan["top_k"] * 3), 30)
+        retry_plan["retry_reason"] = retry_reason
+        retry_plan["retry_round"] = 1
+
+        query = str(state.get("query", ""))
+        query_variants = [str(item) for item in retry_plan.get("query_variants", []) if str(item).strip()]
+        fallback_variants = [
+            query,
+            f"{query} 必备材料 制度依据 风险 升级条件",
+            f"{query} 引用依据 审查清单 红线 条款",
+        ]
+        retry_plan["query_variants"] = list(dict.fromkeys([*query_variants, *fallback_variants]))[:8]
+
+        document_hints = [str(item) for item in retry_plan.get("document_hints", []) if str(item).strip()]
+        task_mode = str(state.get("task_mode", "procurement_fit_review"))
+        if task_mode == "legal_contract_review":
+            document_hints.extend(["法务核心", "合同审查红线", "标准主服务协议", "供应商回传红线"])
+        else:
+            document_hints.extend(["采购核心", "供应商准入", "采购审批矩阵", "安全评审", "常见问答"])
+        retry_plan["document_hints"] = list(dict.fromkeys(document_hints))[:10]
+        return retry_plan

@@ -149,6 +149,9 @@ class ProjectRepository:
         handles_company_data: bool,
         requires_system_integration: bool,
         quoted_amount: float,
+        data_processing_description: str = "",
+        integration_description: str = "",
+        security_compliance_description: str = "",
     ) -> VendorCandidate:
         candidate = VendorCandidate(
             project_id=project_id,
@@ -162,6 +165,9 @@ class ProjectRepository:
             procurement_notes=procurement_notes,
             handles_company_data=handles_company_data,
             requires_system_integration=requires_system_integration,
+            data_processing_description=data_processing_description,
+            integration_description=integration_description,
+            security_compliance_description=security_compliance_description,
             quoted_amount=quoted_amount,
         )
         db.add(candidate)

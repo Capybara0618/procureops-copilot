@@ -42,6 +42,9 @@ RUNTIME_COLUMN_PATCHES: dict[str, dict[str, str]] = {
         "handles_company_data": "BOOLEAN DEFAULT FALSE",
         "requires_system_integration": "BOOLEAN DEFAULT FALSE",
         "quoted_amount": "FLOAT DEFAULT 0",
+        "data_processing_description": "TEXT DEFAULT ''",
+        "integration_description": "TEXT DEFAULT ''",
+        "security_compliance_description": "TEXT DEFAULT ''",
     },
     "project_risks": {
         "linked_vendor_id": "VARCHAR(36) DEFAULT ''",
@@ -78,10 +81,10 @@ RUNTIME_COLUMN_PATCHES: dict[str, dict[str, str]] = {
 }
 
 
-def init_db(session_factory: sessionmaker) -> None:
+def init_db(session_factory: sessionmaker, *, embedding_dimensions: int = 512) -> None:
     engine = session_factory.kw["bind"]
     Base.metadata.create_all(bind=engine)
-    _ensure_pgvector_runtime(engine)
+    _ensure_pgvector_runtime(engine, embedding_dimensions=embedding_dimensions)
     _ensure_runtime_columns(engine)
     _normalize_legacy_procurement_stages(engine)
     _ensure_pgvector_index(engine)
@@ -101,10 +104,11 @@ def _ensure_runtime_columns(engine) -> None:
                 connection.exec_driver_sql(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {definition}")
 
 
-def _ensure_pgvector_runtime(engine) -> None:
+def _ensure_pgvector_runtime(engine, *, embedding_dimensions: int) -> None:
     if engine.dialect.name != "postgresql":
         return
 
+    dimension = max(int(embedding_dimensions or 512), 1)
     with engine.begin() as connection:
         connection.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS vector")
         chunk_columns = {
@@ -118,14 +122,33 @@ def _ensure_pgvector_runtime(engine) -> None:
             ).mappings()
         }
         if "embedding_vector" not in chunk_columns:
-            connection.exec_driver_sql("ALTER TABLE chunks ADD COLUMN embedding_vector vector(48)")
+            connection.exec_driver_sql(f"ALTER TABLE chunks ADD COLUMN embedding_vector vector({dimension})")
+        else:
+            vector_type = connection.exec_driver_sql(
+                """
+                SELECT format_type(a.atttypid, a.atttypmod) AS column_type
+                FROM pg_attribute a
+                JOIN pg_class c ON a.attrelid = c.oid
+                WHERE c.relname = 'chunks'
+                  AND a.attname = 'embedding_vector'
+                  AND NOT a.attisdropped
+                """
+            ).scalar()
+            if vector_type != f"vector({dimension})":
+                connection.exec_driver_sql("DROP INDEX IF EXISTS idx_chunks_embedding_vector_hnsw")
+                connection.exec_driver_sql(
+                    f"ALTER TABLE chunks ALTER COLUMN embedding_vector TYPE vector({dimension}) USING NULL"
+                )
+                connection.exec_driver_sql("UPDATE chunks SET embedding_vector = NULL, embedding_json = '[]'")
         connection.exec_driver_sql(
-            """
+            f"""
             UPDATE chunks
             SET embedding_vector = CAST(embedding_json AS vector)
             WHERE embedding_vector IS NULL
               AND embedding_json IS NOT NULL
               AND embedding_json <> '[]'
+              AND jsonb_typeof(embedding_json::jsonb) = 'array'
+              AND jsonb_array_length(embedding_json::jsonb) = {dimension}
             """
         )
 

@@ -9,7 +9,7 @@ class EvalCaseCreate(BaseModel):
     question: str
     expected_answer: str = ""
     expected_document_title: str = ""
-    task_type: str = "qa"
+    task_type: str = "procurement_fit_review"
     required_role: str = "manager"
     knowledge_domain: str = "general"
 

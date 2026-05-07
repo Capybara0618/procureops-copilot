@@ -309,6 +309,9 @@ export function ProjectsPage({
     procurement_notes: "",
     handles_company_data: false,
     requires_system_integration: false,
+    data_processing_description: "",
+    integration_description: "",
+    security_compliance_description: "",
     quoted_amount: "",
   });
   const selectedProjectIdRef = useRef(selectedProjectId);
@@ -504,9 +507,17 @@ export function ProjectsPage({
       source_url: draft?.source_url || "",
       contact_email: draft?.contact_email || "",
       profile_summary: draft?.profile_summary || "",
-      procurement_notes: draft?.procurement_notes || "",
+      procurement_notes:
+        draft?.procurement_notes ||
+        draft?.data_processing_description ||
+        draft?.integration_description ||
+        draft?.security_compliance_description ||
+        "",
       handles_company_data: Boolean(draft?.handles_company_data),
       requires_system_integration: Boolean(draft?.requires_system_integration),
+      data_processing_description: draft?.data_processing_description || "",
+      integration_description: draft?.integration_description || "",
+      security_compliance_description: draft?.security_compliance_description || "",
       quoted_amount: draft?.quoted_amount ? String(draft.quoted_amount) : "",
     });
   }
@@ -675,6 +686,9 @@ export function ProjectsPage({
         procurement_notes: "",
         handles_company_data: false,
         requires_system_integration: false,
+        data_processing_description: "",
+        integration_description: "",
+        security_compliance_description: "",
         quoted_amount: "",
       });
       await resetVendorWorkspaceAfterBind(created.id);
@@ -711,7 +725,16 @@ export function ProjectsPage({
       source_url: vendorForm.source_url || draftVendor.source_url || "",
       contact_email: vendorForm.contact_email || draftVendor.contact_email || "",
       profile_summary: vendorForm.profile_summary || draftVendor.profile_summary || "",
-      procurement_notes: vendorForm.procurement_notes || draftVendor.procurement_notes || "",
+      procurement_notes:
+        vendorForm.procurement_notes ||
+        draftVendor.procurement_notes ||
+        draftVendor.data_processing_description ||
+        draftVendor.integration_description ||
+        draftVendor.security_compliance_description ||
+        "",
+      data_processing_description: vendorForm.data_processing_description || draftVendor.data_processing_description || "",
+      integration_description: vendorForm.integration_description || draftVendor.integration_description || "",
+      security_compliance_description: vendorForm.security_compliance_description || draftVendor.security_compliance_description || "",
       handles_company_data:
         typeof vendorForm.handles_company_data === "boolean"
           ? vendorForm.handles_company_data
@@ -1152,7 +1175,9 @@ export function ProjectsPage({
       errors.contact_email = "联系人邮箱格式不正确。";
     }
     if ((form.profile_summary || "").trim().length < 10) errors.profile_summary = "供应商简介至少填写 10 个字。";
-    if ((form.procurement_notes || "").trim().length < 10) errors.procurement_notes = "采购说明至少填写 10 个字。";
+    if ((form.handles_company_data || form.requires_system_integration) && (form.procurement_notes || "").trim().length < 10) {
+      errors.procurement_notes = "涉及数据或系统接入时，请简要说明使用场景、数据范围或对接方式。";
+    }
     if (!(Number(form.quoted_amount || 0) > 0)) errors.quoted_amount = "请填写报价或预计合作金额。";
     return errors;
   }
@@ -1170,6 +1195,9 @@ export function ProjectsPage({
       procurement_notes: (form.procurement_notes || "").trim(),
       handles_company_data: Boolean(form.handles_company_data),
       requires_system_integration: Boolean(form.requires_system_integration),
+      data_processing_description: (form.data_processing_description || "").trim(),
+      integration_description: (form.integration_description || "").trim(),
+      security_compliance_description: (form.security_compliance_description || "").trim(),
       quoted_amount: Number(form.quoted_amount || 0),
     };
   }
@@ -2226,7 +2254,7 @@ export function ProjectsPage({
                                     <input className=${vendorErrors.vendor_name || vendorFormErrors.vendor_name ? "field error" : "field"} placeholder="填写供应商名称" value=${vendorForm.vendor_name} onInput=${(e) => updateVendorField("vendor_name", e.target.value)} />
                                     ${(vendorErrors.vendor_name || vendorFormErrors.vendor_name) ? html`<small className="field-error-text">${vendorErrors.vendor_name || vendorFormErrors.vendor_name}</small>` : null}
                                   </label>
-                                  <label className="business-form-field procurement-form-source">
+                                  <label className="business-form-field">
                                     <span className="business-form-label">官网或公开来源链接</span>
                                     <input className=${vendorErrors.source_url || vendorFormErrors.source_url ? "field error" : "field"} placeholder="建议填写官网、公开产品页或招投标页面链接" value=${vendorForm.source_url} onInput=${(e) => updateVendorField("source_url", e.target.value)} />
                                     ${(vendorErrors.source_url || vendorFormErrors.source_url) ? html`<small className="field-error-text">${vendorErrors.source_url || vendorFormErrors.source_url}</small>` : null}
@@ -2261,17 +2289,13 @@ export function ProjectsPage({
                                     ${(vendorErrors.profile_summary || vendorFormErrors.profile_summary) ? html`<small className="field-error-text">${vendorErrors.profile_summary || vendorFormErrors.profile_summary}</small>` : null}
                                   </label>
                                   <label className="business-form-field">
-                                    <span className="business-form-label">采购说明 / 使用场景</span>
-                                    <textarea className=${vendorErrors.procurement_notes || vendorFormErrors.procurement_notes ? "field error textarea-medium" : "field textarea-medium"} placeholder="填写采购用途、预算判断、为什么考虑这家供应商，以及是否涉及系统对接或数据处理" value=${vendorForm.procurement_notes} onInput=${(e) => updateVendorField("procurement_notes", e.target.value)}></textarea>
+                                    <span className="business-form-label">使用场景与数据/系统说明</span>
+                                    <textarea className=${vendorErrors.procurement_notes || vendorFormErrors.procurement_notes ? "field error textarea-medium" : "field textarea-medium"} placeholder="如涉及数据或对接，说明使用场景、数据类型、访问边界、接口方式或已知安全措施" value=${vendorForm.procurement_notes} onInput=${(e) => updateVendorField("procurement_notes", e.target.value)}></textarea>
                                     ${(vendorErrors.procurement_notes || vendorFormErrors.procurement_notes) ? html`<small className="field-error-text">${vendorErrors.procurement_notes || vendorFormErrors.procurement_notes}</small>` : null}
-                                  </label>
-                                  <label className="business-form-field full">
-                                    <span className="business-form-label">采购关注点</span>
-                                    <textarea className="field textarea-medium" placeholder="选填，例如：重点关注客户数据处理、部署方式、价格是否在预算内等" value=${vendorMaterialFocus} onInput=${(e) => setVendorMaterialFocus(e.target.value)}></textarea>
                                   </label>
                                 </div>
                                 <div className="split-fields">
-                                  <div className="subtle">系统会基于这些核心字段，分析供应商的风险点、不适配项、待补充信息和可参考的制度依据，供采购人工判断。</div>
+                                  <div className="subtle">系统会基于这些核心字段自动推导审查关注点、风险信号和可参考的制度依据，供采购人工判断。</div>
                                   <div className="subtle">${activeVendor?.id ? `当前已带入供应商：${activeVendor.vendor_name || "-"}` : "当前还没有选中的供应商，填写表单后也可以直接发起审查。"}</div>
                                 </div>
                               </div>
@@ -2318,7 +2342,7 @@ export function ProjectsPage({
                         <div className="subtle">处理公司 / 客户数据：${(activeCandidateVendor?.handles_company_data ?? vendorForm.handles_company_data) ? "是" : "否"}</div>
                         <div className="subtle">需要系统对接：${(activeCandidateVendor?.requires_system_integration ?? vendorForm.requires_system_integration) ? "是" : "否"}</div>
                         <div className="subtle">简介：${activeCandidateVendor?.profile_summary || vendorForm.profile_summary || "暂无"}</div>
-                        <div className="subtle">采购说明：${activeCandidateVendor?.procurement_notes || vendorForm.procurement_notes || "暂无说明"}</div>
+                        <div className="subtle">场景说明：${activeCandidateVendor?.procurement_notes || vendorForm.procurement_notes || activeCandidateVendor?.data_processing_description || activeCandidateVendor?.integration_description || activeCandidateVendor?.security_compliance_description || "未填写"}</div>
                       </div>
                     </div>
 
@@ -3024,7 +3048,8 @@ ${legalArtifactPreviews[counterpartyContractArtifact.id].text_content}
                 <input className=${vendorFormErrors.quoted_amount ? "field error" : "field"} type="number" min="0" step="0.01" placeholder="报价或预计合作金额" value=${vendorForm.quoted_amount} onInput=${(e) => updateVendorField("quoted_amount", e.target.value)} />
                 ${vendorFormErrors.quoted_amount ? html`<small className="field-error-text">${vendorFormErrors.quoted_amount}</small>` : null}
                 <textarea className="field textarea-medium" placeholder="公司简介与来源说明" value=${vendorForm.profile_summary} onInput=${(e) => updateVendorField("profile_summary", e.target.value)}></textarea>
-                <textarea className="field textarea-medium" placeholder="采购说明" value=${vendorForm.procurement_notes} onInput=${(e) => updateVendorField("procurement_notes", e.target.value)}></textarea>
+                <textarea className=${vendorFormErrors.procurement_notes ? "field error textarea-medium" : "field textarea-medium"} placeholder="使用场景与数据/系统说明" value=${vendorForm.procurement_notes} onInput=${(e) => updateVendorField("procurement_notes", e.target.value)}></textarea>
+                ${vendorFormErrors.procurement_notes ? html`<small className="field-error-text">${vendorFormErrors.procurement_notes}</small>` : null}
                 <div className="button-row"><button className="btn secondary" type="submit">新增候选供应商</button></div>
               </form>
             ` : null}

@@ -72,9 +72,19 @@ class EvaluationService:
         failure_counter: Counter[str] = Counter()
 
         for case in cases:
+            task_mode = (
+                "legal_contract_review"
+                if case.task_type == "legal_contract_review" or case.knowledge_domain.startswith("legal")
+                else "procurement_fit_review"
+            )
             response = self.agent_service.query(
                 db,
-                QueryRequest(query=case.question, session_id=self._build_eval_session_id(run.id, case.id), top_k=5),
+                QueryRequest(
+                    query=case.question,
+                    session_id=self._build_eval_session_id(run.id, case.id),
+                    top_k=5,
+                    task_mode=task_mode,
+                ),
                 current_user=UserProfileRead(
                     id=f"eval-{case.required_role}",
                     username=f"eval-{case.required_role}",

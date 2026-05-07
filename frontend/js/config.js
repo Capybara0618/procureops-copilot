@@ -39,7 +39,7 @@ export const NAV_ITEMS = {
     {
       id: "assistant",
       title: "审查助手",
-      description: "发起供应商 Agent 准入审查。",
+      description: "从采购项目中发起供应商 Agent 准入审查。",
     },
   ],
   legal: [
@@ -56,7 +56,7 @@ export const NAV_ITEMS = {
     {
       id: "assistant",
       title: "审查助手",
-      description: "查询合同红线、条款差异和合规要点。",
+      description: "从法务项目中发起合同条款审查。",
     },
   ],
   admin: [
@@ -78,7 +78,7 @@ export const NAV_ITEMS = {
     {
       id: "assistant",
       title: "审查助手",
-      description: "检查问答表现和引用证据。",
+      description: "查看采购和法务 Agent 审查结果。",
     },
     {
       id: "audit",
@@ -134,11 +134,9 @@ export const PROJECT_REVIEW_PRESETS = {
 
 const LABELS = {
   business_draft: "业务申请",
-  qa: "知识问答",
   compare: "对比审查",
   workflow: "流程判断",
-  support: "支持判断",
-  knowledge_qa: "知识问答",
+  support: "采购支持判断",
   procurement_fit_review: "供应商匹配度审查",
   legal_contract_review: "合同审查",
   answer: "直接回答",
@@ -163,8 +161,8 @@ const LABELS = {
   legal_rejected: "法务驳回",
   recommend_proceed: "材料齐备，可推进",
   review_with_risks: "存在风险，需升级复核",
-  reject_irrelevant_materials: "材料无关，未进入审查",
-  needs_required_materials: "材料不全，待补充",
+  reject_invalid_supplier_info: "信息无效，未进入审查",
+  needs_required_info: "信息不全，待补充",
   fit_proceed: "适合推进",
   fit_needs_info: "基本适合，需补信息",
   fit_escalate: "风险较高，需升级复核",
@@ -178,7 +176,7 @@ const LABELS = {
   return: "建议退回采购",
   suggest_legal_review: "建议转法务",
   hold_for_procurement: "先由采购复核",
-  wait_for_more_materials: "先补充材料",
+  wait_for_more_info: "先补充信息",
   pass: "通过",
   warn: "关注",
   fail: "高风险",
@@ -248,7 +246,7 @@ export function toneOf(value) {
       "withdrawn",
       "cancelled",
       "fail",
-      "reject_irrelevant_materials",
+      "reject_invalid_supplier_info",
       "fit_reject",
       "replace_vendor",
     ].includes(value)
@@ -267,7 +265,7 @@ export function toneOf(value) {
       "review_with_risks",
       "fit_needs_info",
       "fit_escalate",
-      "needs_required_materials",
+      "needs_required_info",
       "needs_follow_up",
       "collect_info",
       "escalate_review",
@@ -276,7 +274,7 @@ export function toneOf(value) {
       "warn",
       "info",
       "suggest_legal_review",
-      "wait_for_more_materials",
+      "wait_for_more_info",
     ].includes(
       value,
     )

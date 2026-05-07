@@ -123,14 +123,14 @@ def test_retrieval_service_reports_cache_hit():
         query="供应商主体信息是否齐全",
         user_role="procurement",
         top_k=1,
-        plan={"task_mode": "knowledge_qa"},
+        plan={"task_mode": "procurement_fit_review"},
     )
     second_chunks, second_debug = retrieval.retrieve(
         None,
         query="供应商主体信息是否齐全",
         user_role="procurement",
         top_k=1,
-        plan={"task_mode": "knowledge_qa"},
+        plan={"task_mode": "procurement_fit_review"},
     )
 
     assert first_chunks[0].document_title == second_chunks[0].document_title

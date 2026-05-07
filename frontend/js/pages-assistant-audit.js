@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "https://esm.sh/react@18.3.1";
-import { DEMO_QUESTIONS, displayLabel, toneOf } from "./config.js";
+import { displayLabel, toneOf } from "./config.js";
 import { apiGet, apiPost } from "./api.js";
 
 function StatusBadge({ html, value }) {
@@ -160,8 +160,6 @@ function LegalTaskCard({ html, task }) {
 export function AssistantPage({
   html,
   currentUser,
-  draftQuestion,
-  setDraftQuestion,
   assistantTask,
   setAssistantTask,
   assistantResult,
@@ -181,29 +179,6 @@ export function AssistantPage({
       setAgentFocus(assistantTask.focusPoints);
     }
   }, [assistantTask?.focusPoints]);
-
-  async function runGenericAssistant() {
-    try {
-      setLoading(true);
-      setError("");
-      const payload = await apiPost("/chat/query", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          query: draftQuestion || "",
-          user_role: currentUser?.role || "admin",
-          top_k: 5,
-          task_mode: "knowledge_qa",
-        }),
-      });
-      setAssistantResult?.(payload);
-      if (payload.trace_id) onTraceCreated?.(payload.trace_id);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }
 
   async function runProcurementAgentReview() {
     if (!assistantTask?.projectId || !assistantTask?.vendorDraft) return;
@@ -333,6 +308,13 @@ export function AssistantPage({
             ${assistantResult
               ? html`
                   <div className="stack-list">
+                    ${assistantResult.review?.next_action === "collect_info"
+                      ? html`
+                          <div className="inline-alert warn">
+                            当前材料未进入正式 RAG 审查。请按缺失清单补齐供应商信息后，在同一项目中继续审查。
+                          </div>
+                        `
+                      : null}
                     <${ReviewSummaryCard} html=${html} title="供应商适配度结论" assessment=${assistantResult.assessment} />
                     <${RequirementPanel} html=${html} checks=${assistantResult.requirement_checks} />
                     <div className="info-box">
@@ -418,53 +400,11 @@ export function AssistantPage({
   return html`
     <div>
       <div className="section-title-row">
-        <h3>知识审查助手</h3>
+        <h3>审查助手</h3>
       </div>
 
-      <div className="knowledge-layout" style=${{ marginTop: "20px" }}>
-        <section className="panel">
-          <div className="stack-list">
-            <strong>推荐问题</strong>
-            <div className="stack-list">
-              ${DEMO_QUESTIONS.map((item) => html`
-                <button className="question-card" key=${item} onClick=${() => setDraftQuestion?.(item)}>${item}</button>
-              `)}
-            </div>
-
-            <label className="label">输入问题</label>
-            <textarea
-              className="field textarea-medium"
-              value=${draftQuestion || ""}
-              onInput=${(event) => setDraftQuestion?.(event.target.value)}
-              placeholder="输入一个和采购、法务或流程制度有关的问题。"
-            ></textarea>
-
-            <div className="button-row">
-              <button className="btn primary" onClick=${runGenericAssistant} disabled=${loading}>
-                ${loading ? "查询中..." : "开始查询"}
-              </button>
-            </div>
-            ${error ? html`<div className="error">${error}</div>` : null}
-          </div>
-        </section>
-
-        <section className="panel">
-          <div className="section-title-row">
-            <h3>回答结果</h3>
-            ${assistantResult?.trace_id ? html`<span className="api-chip">Trace ${assistantResult.trace_id.slice(0, 8)}</span>` : null}
-          </div>
-          ${assistantResult
-            ? html`
-                <div className="stack-list">
-                  <div className="info-box">
-                    <strong>模型回答</strong>
-                    <div className="answer-box" style=${{ marginTop: "10px" }}>${assistantResult.answer || "-"}</div>
-                  </div>
-                  <${EvidencePanel} html=${html} citations=${assistantResult.citations || []} />
-                </div>
-              `
-            : html`<div className="empty-box">输入问题后即可看到带引用的回答。</div>`}
-        </section>
+      <div className="empty-box" style=${{ marginTop: "20px" }}>
+        请从采购执行或法务审查项目中发起 Agent 审查。当前版本只保留供应商匹配审查和法务合同审查两个业务场景。
       </div>
     </div>
   `;

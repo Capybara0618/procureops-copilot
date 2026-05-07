@@ -10,18 +10,16 @@ from app.services.agent.types import AgentState
 from app.services.retrieval.service import RetrievalService
 
 
-ToolDomain = Literal["general", "procurement", "legal"]
+ToolDomain = Literal["procurement", "legal"]
 ToolType = Literal["retrieval", "evidence_compare"]
 
 
 DOMAIN_FOCUS: dict[ToolDomain, tuple[str, ...]] = {
-    "general": ("制度", "流程", "模板", "常见问答"),
     "procurement": ("供应商准入", "审批矩阵", "安全评审", "供应商治理"),
     "legal": ("合同红线", "责任限制", "数据处理", "审计权", "安全事件通知"),
 }
 
 TASK_MODE_DOMAIN: dict[str, ToolDomain] = {
-    "knowledge_qa": "general",
     "procurement_fit_review": "procurement",
     "legal_contract_review": "legal",
 }
@@ -164,7 +162,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         purpose="按领域检索内部制度、模板、流程和审查依据",
         input_schema={
             "query": "string",
-            "domain": ["general", "procurement", "legal"],
+            "domain": ["procurement", "legal"],
             "top_k": "integer",
             "focus": "string[]",
         },
@@ -180,7 +178,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         tool_type="evidence_compare",
         purpose="按领域对多文档证据做条款差异、缺失项和风险信号对比",
         input_schema={
-            "domain": ["general", "procurement", "legal"],
+            "domain": ["procurement", "legal"],
             "document_ids": "string[]",
             "focus": "string[]",
         },
@@ -194,8 +192,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
 }
 
 TOOL_ALIASES: dict[str, tuple[str, ToolDomain]] = {
-    "knowledge_search": ("search_knowledge", "general"),
-    "evidence_compare": ("compare_evidence", "general"),
     "retrieve_procurement_knowledge": ("search_knowledge", "procurement"),
     "compare_procurement_evidence": ("compare_evidence", "procurement"),
     "retrieve_legal_redlines": ("search_knowledge", "legal"),
@@ -204,7 +200,7 @@ TOOL_ALIASES: dict[str, tuple[str, ToolDomain]] = {
 
 
 def infer_domain(task_mode: str) -> ToolDomain:
-    return TASK_MODE_DOMAIN.get(task_mode, "general")
+    return TASK_MODE_DOMAIN.get(task_mode, "procurement")
 
 
 def build_tool_registry() -> dict[str, AgentTool]:

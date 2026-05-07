@@ -18,8 +18,8 @@
 
 先读这两个文件：
 
-- [README.md](D:/Code/RAG+Agent项目/README.md)
-- [architecture.md](D:/Code/RAG+Agent项目/docs/architecture.md)
+- [README.md](../README.md)
+- [architecture.md](architecture.md)
 
 读完以后，你至少要能用自己的话复述这条链路：
 
@@ -31,7 +31,7 @@
 
 接着读：
 
-- [main.py](D:/Code/RAG+Agent项目/app/main.py)
+- [main.py](../app/main.py)
 
 这一阶段只关注三个问题：
 
@@ -45,9 +45,9 @@
 
 按下面顺序读：
 
-- [chat.py](D:/Code/RAG+Agent项目/app/api/routes/chat.py)
-- [service.py](D:/Code/RAG+Agent项目/app/services/agent/service.py)
-- [workflow.py](D:/Code/RAG+Agent项目/app/services/agent/workflow.py)
+- [chat.py](../app/api/routes/chat.py)
+- [service.py](../app/services/agent/service.py)
+- [workflow.py](../app/services/agent/workflow.py)
 
 这是整个项目里最重要的一段学习内容。
 
@@ -66,7 +66,7 @@
 
 ## 怎么理解 Agent 工作流
 
-在 [workflow.py](D:/Code/RAG+Agent项目/app/services/agent/workflow.py) 里，这个项目用了 5 个节点：
+在 [workflow.py](../app/services/agent/workflow.py) 里，这个项目用了 5 个节点：
 
 1. `Intent Router`
 2. `Retrieval Planner`
@@ -88,8 +88,8 @@
 
 当主请求链路已经清楚以后，再看：
 
-- [service.py](D:/Code/RAG+Agent项目/app/services/retrieval/service.py)
-- [embeddings.py](D:/Code/RAG+Agent项目/app/services/retrieval/embeddings.py)
+- [service.py](../app/services/retrieval/service.py)
+- [embeddings.py](../app/services/retrieval/embeddings.py)
 
 这个阶段先只理解 4 个词：
 
@@ -111,9 +111,9 @@
 
 然后看：
 
-- [service.py](D:/Code/RAG+Agent项目/app/services/ingestion/service.py)
-- [connectors.py](D:/Code/RAG+Agent项目/app/services/ingestion/connectors.py)
-- [chunking.py](D:/Code/RAG+Agent项目/app/services/ingestion/chunking.py)
+- [service.py](../app/services/ingestion/service.py)
+- [connectors.py](../app/services/ingestion/connectors.py)
+- [chunking.py](../app/services/ingestion/chunking.py)
 
 你要看懂三件事：
 
@@ -127,8 +127,8 @@
 
 只有在主链路已经清楚之后，再去读：
 
-- [entities.py](D:/Code/RAG+Agent项目/app/models/entities.py)
-- [app.py](D:/Code/RAG+Agent项目/frontend/app.py)
+- [entities.py](../app/models/entities.py)
+- [app.js](../frontend/js/app.js)
 
 看数据模型时，第一轮先只认识下面这 6 个对象：
 
@@ -161,9 +161,9 @@
 
 先用这些样例文件理解业务内容，不要一开始自己造场景：
 
-- [sample_handbook.md](D:/Code/RAG+Agent项目/data/sample_handbook.md)
-- [sample_policy.md](D:/Code/RAG+Agent项目/data/sample_policy.md)
-- [sample_faq.csv](D:/Code/RAG+Agent项目/data/sample_faq.csv)
+- [采购核心-供应商准入办法.md](../data/采购核心-供应商准入办法.md)
+- [法务核心-合同审查红线指引.md](../data/法务核心-合同审查红线指引.md)
+- [采购核心-常见问答.csv](../data/采购核心-常见问答.csv)
 
 这些文件能帮你把“代码行为”和“真实知识内容”对应起来。
 
@@ -171,9 +171,9 @@
 
 学习时优先用这 3 个问题来追主流程：
 
-1. `What should a new employee complete before receiving production access?`
-2. `Compare onboarding requirements with remote access requirements.`
-3. `What is the first step in the incident workflow?`
+1. `供应商准入前至少要收集哪些基础材料？`
+2. `哪些情况必须升级法务审批？`
+3. `对比标准 MSA 和供应商红线版本，哪些条款需要法务复核？`
 
 对每个问题，你都试着回答：
 
@@ -186,9 +186,9 @@
 
 在主流程已经看明白之后，再去读这些测试：
 
-- [test_chat_flow.py](D:/Code/RAG+Agent项目/tests/test_chat_flow.py)
-- [test_permissions.py](D:/Code/RAG+Agent项目/tests/test_permissions.py)
-- [test_evaluation.py](D:/Code/RAG+Agent项目/tests/test_evaluation.py)
+- [test_chat_flow.py](../tests/test_chat_flow.py)
+- [test_permissions.py](../tests/test_permissions.py)
+- [test_evaluation.py](../tests/test_evaluation.py)
 
 测试的价值在于：它会告诉你系统“应该怎么工作”，而不要求你先看懂所有实现细节。
 

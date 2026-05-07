@@ -101,6 +101,9 @@ class ProcurementAgentVendorDraft:
     procurement_notes: str = ""
     handles_company_data: bool = False
     requires_system_integration: bool = False
+    data_processing_description: str = ""
+    integration_description: str = ""
+    security_compliance_description: str = ""
     quoted_amount: float = 0.0
     ai_recommendation: str = ""
 
@@ -596,6 +599,9 @@ class ProjectService:
             procurement_notes=payload.procurement_notes,
             handles_company_data=payload.handles_company_data,
             requires_system_integration=payload.requires_system_integration,
+            data_processing_description=payload.data_processing_description,
+            integration_description=payload.integration_description,
+            security_compliance_description=payload.security_compliance_description,
             quoted_amount=float(payload.quoted_amount or 0),
         )
         self._refresh_active_stage_blocking_reason(db, project)
@@ -790,6 +796,9 @@ class ProjectService:
             procurement_notes=payload.procurement_notes.strip(),
             handles_company_data=bool(payload.handles_company_data),
             requires_system_integration=bool(payload.requires_system_integration),
+            data_processing_description=payload.data_processing_description.strip(),
+            integration_description=payload.integration_description.strip(),
+            security_compliance_description=payload.security_compliance_description.strip(),
             quoted_amount=float(payload.quoted_amount or 0),
         )
         existing_materials = self._materials_from_reads(existing_session.extracted_materials) if existing_session is not None else []
@@ -844,17 +853,21 @@ class ProjectService:
     ) -> list[ProcurementMaterialText]:
         lines = [
             f"供应商名称：{draft.vendor_name or '未提供'}",
-            f"来源平台：{draft.source_platform or '未提供'}",
-            f"官网或公开来源：{draft.source_url or '未提供'}",
             f"联系邮箱：{draft.contact_email or '未提供'}",
             f"联系姓名：{draft.contact_name or '未提供'}",
             f"联系电话：{draft.contact_phone or '未提供'}",
             f"产品介绍：{draft.profile_summary or '未提供'}",
-            f"采购说明：{draft.procurement_notes or '未提供'}",
+            f"使用场景与数据/系统说明：{draft.procurement_notes or '未提供'}",
             f"报价：{draft.quoted_amount:.2f} {project.currency}",
             f"是否处理公司或客户数据：{'是' if draft.handles_company_data else '否'}",
             f"是否需要系统对接：{'是' if draft.requires_system_integration else '否'}",
         ]
+        if draft.data_processing_description:
+            lines.append(f"数据处理补充说明：{draft.data_processing_description}")
+        if draft.integration_description:
+            lines.append(f"系统对接补充说明：{draft.integration_description}")
+        if draft.security_compliance_description:
+            lines.append(f"安全合规补充说明：{draft.security_compliance_description}")
         if draft.handles_company_data:
             lines.append("供应商将接触公司或客户业务数据，需要进一步确认数据边界。")
         if draft.requires_system_integration:
@@ -931,6 +944,9 @@ class ProjectService:
             procurement_notes=draft.procurement_notes,
             handles_company_data=draft.handles_company_data,
             requires_system_integration=draft.requires_system_integration,
+            data_processing_description=draft.data_processing_description,
+            integration_description=draft.integration_description,
+            security_compliance_description=draft.security_compliance_description,
             quoted_amount=draft.quoted_amount,
         )
 
@@ -1075,17 +1091,17 @@ class ProjectService:
         requirement_checks: list[ProcurementRequirementCheck],
         supplier_dossier: SupplierDossier,
     ):
-        self._validate_procurement_agent_draft(draft)
         recommended_action = self._derive_procurement_precheck_recommendation(material_gate, requirement_checks)
-        if recommended_action == "reject_irrelevant_materials":
-            generated_query = self._build_procurement_agent_query(
-                project,
-                draft,
-                focus_points,
-                supplier_profile=supplier_profile,
-                supplier_dossier=supplier_dossier,
-                requirement_checks=requirement_checks,
-            )
+        retrieval_context = self._build_procurement_agent_context(
+            project,
+            draft,
+            focus_points,
+            supplier_profile=supplier_profile,
+            supplier_dossier=supplier_dossier,
+            requirement_checks=requirement_checks,
+        )
+        if recommended_action in {"reject_invalid_supplier_info", "needs_required_info"}:
+            generated_query = self._render_procurement_agent_query(retrieval_context)
             review = self._build_procurement_precheck_review(
                 project=project,
                 draft=draft,
@@ -1094,13 +1110,15 @@ class ProjectService:
                 supplier_dossier=supplier_dossier,
                 supplier_profile=supplier_profile,
             )
-            review = self._attach_procurement_precheck_evidence(
-                db,
-                review=review,
-                query=generated_query,
-                user_role=current_user.role,
-                top_k=top_k,
-            )
+            if recommended_action == "reject_invalid_supplier_info":
+                review = self._attach_procurement_precheck_evidence(
+                    db,
+                    review=review,
+                    query=generated_query,
+                    retrieval_context=retrieval_context,
+                    user_role=current_user.role,
+                    top_k=top_k,
+                )
             blocked_draft = ProcurementAgentVendorDraft(
                 vendor_name=draft.vendor_name,
                 source_platform=draft.source_platform,
@@ -1112,6 +1130,9 @@ class ProjectService:
                 procurement_notes=draft.procurement_notes,
                 handles_company_data=draft.handles_company_data,
                 requires_system_integration=draft.requires_system_integration,
+                data_processing_description=draft.data_processing_description,
+                integration_description=draft.integration_description,
+                security_compliance_description=draft.security_compliance_description,
                 quoted_amount=draft.quoted_amount,
                 ai_recommendation=recommended_action,
             )
@@ -1134,14 +1155,7 @@ class ProjectService:
             )
             return review, assessment, generated_query
 
-        generated_query = self._build_procurement_agent_query(
-            project,
-            draft,
-            focus_points,
-            supplier_profile=supplier_profile,
-            supplier_dossier=supplier_dossier,
-            requirement_checks=requirement_checks,
-        )
+        generated_query = self._render_procurement_agent_query(retrieval_context)
         review = self.agent_service.query(
             db,
             QueryRequest(
@@ -1153,6 +1167,7 @@ class ProjectService:
                 tool_sequence=[
                     "retrieve_procurement_knowledge",
                 ],
+                retrieval_context=retrieval_context,
             ),
             current_user=current_user,
         )
@@ -1174,6 +1189,9 @@ class ProjectService:
             procurement_notes=draft.procurement_notes,
             handles_company_data=draft.handles_company_data,
             requires_system_integration=draft.requires_system_integration,
+            data_processing_description=draft.data_processing_description,
+            integration_description=draft.integration_description,
+            security_compliance_description=draft.security_compliance_description,
             quoted_amount=draft.quoted_amount,
             ai_recommendation=self._derive_procurement_final_recommendation(
                 project=project,
@@ -1258,6 +1276,9 @@ class ProjectService:
             procurement_notes=draft.procurement_notes,
             handles_company_data=draft.handles_company_data,
             requires_system_integration=draft.requires_system_integration,
+            data_processing_description=draft.data_processing_description,
+            integration_description=draft.integration_description,
+            security_compliance_description=draft.security_compliance_description,
             quoted_amount=draft.quoted_amount,
         )
         vendor.vendor_name = draft.vendor_name
@@ -1270,6 +1291,9 @@ class ProjectService:
         vendor.procurement_notes = draft.procurement_notes
         vendor.handles_company_data = draft.handles_company_data
         vendor.requires_system_integration = draft.requires_system_integration
+        vendor.data_processing_description = draft.data_processing_description
+        vendor.integration_description = draft.integration_description
+        vendor.security_compliance_description = draft.security_compliance_description
         vendor.quoted_amount = draft.quoted_amount
         vendor.ai_review_summary = review.answer
         vendor.ai_recommendation = assessment.recommendation
@@ -1390,12 +1414,16 @@ class ProjectService:
         selected_vendor = self._require_selected_vendor(db, project)
         self._ensure_legal_review_materials_ready(db, project, selected_vendor)
         contract_comparison = self._build_uploaded_legal_contract_comparison(db, project=project, vendor=selected_vendor)
-        query = payload.query.strip() or self._build_default_legal_review_query(
-            db,
-            project,
-            selected_vendor,
-            contract_comparison=contract_comparison,
-        )
+        retrieval_context: dict[str, object] | None = None
+        query = payload.query.strip()
+        if not query:
+            retrieval_context = self._build_default_legal_review_context(
+                db,
+                project,
+                selected_vendor,
+                contract_comparison=contract_comparison,
+            )
+            query = self._render_legal_review_query(retrieval_context)
         review = self.agent_service.query(
             db,
             QueryRequest(
@@ -1408,6 +1436,7 @@ class ProjectService:
                     "retrieve_legal_redlines",
                     "compare_legal_clauses",
                 ],
+                retrieval_context=retrieval_context,
             ),
             current_user=UserProfileRead(
                 id=f"project-{payload.user_role}",
@@ -2092,14 +2121,14 @@ class ProjectService:
                 artifact.direction = "inbound"
                 artifact.notes = "请上传对方修改后的采购合同版本，系统将与我方合同做逐条对比。"
 
-    def _build_default_legal_review_query(
+    def _build_default_legal_review_context(
         self,
         db: Session,
         project: ProcurementProject,
         vendor: VendorCandidate,
         *,
         contract_comparison: dict[str, object] | None = None,
-    ) -> str:
+    ) -> dict[str, object]:
         vendor_name = vendor.vendor_name.strip() or "当前供应商"
         artifacts = self.repository.list_artifacts(db, project.id)
         our_artifact = self._artifact_for_vendor(
@@ -2121,12 +2150,68 @@ class ProjectService:
         key_snippets = self._legal_compact_evidence_summary(contract_comparison or {})
         retrieval_topics = self._legal_retrieval_topics(contract_comparison or {})
         project_context = self._legal_project_context_summary(project)
+        return {
+            "review_node": "legal_contract_redline_review",
+            "project": {
+                "name": project.title,
+                "category": project.category,
+                "budget_amount": float(project.budget_amount or 0),
+                "data_scope": project.data_scope or "",
+                "our_contract": our_title,
+                "counterparty_contract": counterparty_title,
+            },
+            "supplier": {
+                "vendor_name": vendor_name,
+            },
+            "business_context": [item.strip() for item in re.split(r"[；;|]", project_context) if item.strip()],
+            "clause_differences": [item.strip() for item in re.split(r"[；;|]", compact_differences) if item.strip()],
+            "clause_descriptions": [item.strip() for item in re.split(r"[；;|]", semantic_differences) if item.strip()],
+            "contract_snippets": [item.strip() for item in key_snippets.split("|") if item.strip()],
+            "focus_terms": [item.strip() for item in re.split(r"[、,，;；|]", retrieval_topics) if item.strip()],
+            "document_hints": ["法务核心", "合同边界", "模板要求", "风险处理", "审查说明"],
+        }
+
+    def _build_default_legal_review_query(
+        self,
+        db: Session,
+        project: ProcurementProject,
+        vendor: VendorCandidate,
+        *,
+        contract_comparison: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        context = self._build_default_legal_review_context(
+            db,
+            project,
+            vendor,
+            contract_comparison=contract_comparison,
+        )
+        return self._render_legal_review_query(context)
+
+    @staticmethod
+    def _render_legal_review_query(context: dict[str, object]) -> str:
+        project = context.get("project") if isinstance(context.get("project"), dict) else {}
+        supplier = context.get("supplier") if isinstance(context.get("supplier"), dict) else {}
+        compact_differences = "；".join(
+            str(item).strip() for item in context.get("clause_differences", []) if str(item).strip()
+        )
+        semantic_differences = "；".join(
+            str(item).strip() for item in context.get("clause_descriptions", []) if str(item).strip()
+        )
+        key_snippets = " | ".join(
+            str(item).strip() for item in context.get("contract_snippets", []) if str(item).strip()
+        )
+        retrieval_topics = "、".join(
+            str(item).strip() for item in context.get("focus_terms", []) if str(item).strip()
+        )
+        project_context = "；".join(
+            str(item).strip() for item in context.get("business_context", []) if str(item).strip()
+        )
         lines = [
             "法务合同红线审查",
-            f"项目={project.title}",
-            f"供应商={vendor_name}",
-            f"我方合同={our_title}",
-            f"对方合同={counterparty_title}",
+            f"项目={project.get('name') or '未提供'}",
+            f"供应商={supplier.get('vendor_name') or '当前供应商'}",
+            f"我方合同={project.get('our_contract') or '我方采购合同'}",
+            f"对方合同={project.get('counterparty_contract') or '对方修改后的采购合同'}",
             f"业务场景={project_context}",
             f"差异摘要={compact_differences or '未识别到明确缺失或弱化条款，按核心红线复核'}",
         ]
@@ -2516,7 +2601,7 @@ class ProjectService:
     ) -> tuple[ProcurementAgentVendorDraft, str, list[str], SupplierProfileInsights]:
         combined_text = "\n\n".join(item.text for item in materials)
         urls = list(self._find_valid_source_urls(combined_text))
-        supplier_profile = self._extract_supplier_profile_with_llm(project, materials, combined_text)
+        supplier_profile = self._build_rule_supplier_profile(project, materials, combined_text)
         vendor_name = self._extract_vendor_name(combined_text, materials) or supplier_profile.vendor_name
         source_url = (urls[0] if urls else "") or (supplier_profile.source_urls[0] if supplier_profile.source_urls else "")
         source_platform = self._extract_source_platform(source_url, materials)
@@ -2540,9 +2625,6 @@ class ProjectService:
             warnings.append("材料中未识别出明确来源链接，建议补充官网或第三方平台链接。")
         if len(profile_summary) < 20:
             warnings.append("提取到的供应商简介较少，建议补充公司介绍、官网简介或白皮书。")
-
-        if supplier_profile.extraction_mode == "rules_only":
-            warnings.append("Current extraction used rule-only mode because no LLM enhancement was available.")
 
         summary = (
             f"Parsed {len(materials)} supplier material(s) and generated a draft profile. "
@@ -2679,68 +2761,77 @@ class ProjectService:
             note_lines.append("Contract-related content was detected and can be reused in the legal review stage.")
         if supplier_profile:
             if supplier_profile.data_involvement:
-                note_lines.append(f"LLM-detected data signal: {supplier_profile.data_involvement}")
+                note_lines.append(f"Detected data signal: {supplier_profile.data_involvement}")
             if supplier_profile.security_signals:
-                note_lines.append(f"LLM-detected security signals: {'; '.join(supplier_profile.security_signals[:3])}")
+                note_lines.append(f"Detected security signals: {'; '.join(supplier_profile.security_signals[:3])}")
             if supplier_profile.legal_signals:
-                note_lines.append(f"LLM-detected legal signals: {'; '.join(supplier_profile.legal_signals[:3])}")
-            if supplier_profile.missing_materials:
-                note_lines.append(f"LLM-detected missing materials: {'; '.join(supplier_profile.missing_materials[:3])}")
+                note_lines.append(f"Detected legal signals: {'; '.join(supplier_profile.legal_signals[:3])}")
         return " ".join(note_lines)[:500]
-    def _extract_supplier_profile_with_llm(
+
+    def _build_rule_supplier_profile(
         self,
         project: ProcurementProject,
         materials: list[ProcurementMaterialText],
         combined_text: str,
     ) -> SupplierProfileInsights:
-        llm_client = getattr(self.agent_service, "llm_client", None)
-        if llm_client is None or not hasattr(llm_client, "extract_supplier_profile"):
-            return SupplierProfileInsights()
-        payload = llm_client.extract_supplier_profile(
-            project_context={
-                "title": project.title,
-                "category": project.category,
-                "data_scope": project.data_scope,
-                "department": project.department,
-            },
-            combined_text=combined_text,
-            material_names=[item.name for item in materials],
-        )
-        if not isinstance(payload, dict):
-            return SupplierProfileInsights()
+        lowered = combined_text.lower()
+        source_urls = tuple(list(self._find_valid_source_urls(combined_text))[:4])
+        security_signals: list[str] = []
+        for token, label in [
+            ("iso27001", "ISO27001"),
+            ("iso 27001", "ISO27001"),
+            ("soc2", "SOC2"),
+            ("soc 2", "SOC2"),
+            ("penetration", "penetration testing"),
+            ("encryption", "encryption capability"),
+            ("incident", "security incident response"),
+            ("privacy", "privacy statement"),
+        ]:
+            if token in lowered and label not in security_signals:
+                security_signals.append(label)
 
-        def _as_text(key: str, limit: int = 400) -> str:
-            return str(payload.get(key, "")).strip()[:limit]
+        compliance_signals: list[str] = []
+        for token, label in [
+            ("gdpr", "GDPR"),
+            ("dpa", "DPA"),
+            ("data processing agreement", "DPA"),
+            ("iso27001", "ISO27001"),
+            ("soc2", "SOC2"),
+            ("soc 2", "SOC2"),
+        ]:
+            if token in lowered and label not in compliance_signals:
+                compliance_signals.append(label)
 
-        def _as_list(key: str, limit: int = 6) -> tuple[str, ...]:
-            raw_value = payload.get(key, [])
-            if isinstance(raw_value, str):
-                raw_items = [item.strip() for item in re.split(r"[\n;,，；]+", raw_value) if item.strip()]
-            elif isinstance(raw_value, list):
-                raw_items = [str(item).strip() for item in raw_value if str(item).strip()]
-            else:
-                raw_items = []
-            return tuple(dict.fromkeys(raw_items))[:limit]
+        legal_signals: list[str] = []
+        for token, label in [
+            ("msa", "MSA"),
+            ("agreement", "agreement"),
+            ("liability", "liability terms"),
+            ("indemnity", "indemnity terms"),
+            ("合同", "合同材料"),
+        ]:
+            if token in lowered or token in combined_text:
+                legal_signals.append(label)
 
-        confidence_raw = payload.get("confidence", 0.0)
-        try:
-            confidence = max(0.0, min(float(confidence_raw), 1.0))
-        except (TypeError, ValueError):
-            confidence = 0.0
+        data_involvement = ""
+        if (project.data_scope or "none") != "none":
+            data_involvement = project.data_scope
+        elif any(token in lowered for token in ["customer data", "personal data", "data processing", "api", "saas", "login", "account"]):
+            data_involvement = "customer_data"
 
         return SupplierProfileInsights(
-            extraction_mode="hybrid_llm",
-            confidence=confidence,
-            vendor_name=_as_text("vendor_name", limit=120),
-            company_summary=_as_text("company_summary", limit=500),
-            products_services=_as_text("products_services", limit=300),
-            data_involvement=_as_text("data_involvement", limit=240),
-            security_signals=_as_list("security_signals"),
-            compliance_signals=_as_list("compliance_signals"),
-            legal_signals=_as_list("legal_signals"),
-            source_urls=_as_list("source_urls", limit=4),
-            missing_materials=_as_list("missing_materials", limit=6),
-            recommended_focus=_as_text("recommended_focus", limit=240),
+            extraction_mode="rules_only",
+            confidence=0.72 if any([source_urls, security_signals, compliance_signals, legal_signals, data_involvement]) else 0.45,
+            vendor_name="",
+            company_summary="",
+            products_services="",
+            data_involvement=data_involvement,
+            security_signals=tuple(security_signals[:6]),
+            compliance_signals=tuple(compliance_signals[:6]),
+            legal_signals=tuple(dict.fromkeys(legal_signals))[:6],
+            source_urls=source_urls,
+            missing_materials=(),
+            recommended_focus="",
         )
 
     def _merge_profile_summary(self, rule_summary: str, supplier_profile: SupplierProfileInsights) -> str:
@@ -2776,73 +2867,6 @@ class ProjectService:
             recommended_focus=supplier_profile.recommended_focus,
         )
 
-    def _validate_procurement_agent_draft(self, draft: ProcurementAgentVendorDraft) -> None:
-        if not draft.vendor_name:
-            raise ValueError("Vendor name is required for procurement agent review.")
-        if not draft.source_platform:
-            raise ValueError("Source platform is required for procurement agent review.")
-        if len(draft.profile_summary) < 10:
-            raise ValueError("Vendor profile summary must be at least 10 characters.")
-        if len(draft.procurement_notes) < 10:
-            raise ValueError("Procurement notes must be at least 10 characters.")
-
-    def _build_procurement_agent_query(
-        self,
-        project: ProcurementProject,
-        draft: ProcurementAgentVendorDraft,
-        focus_points: str,
-        supplier_profile: SupplierProfileInsights | None = None,
-    ) -> str:
-        lines = [
-            "你是企业内部采购准入审查助手。",
-            "不要把这次审查当成通用问答，请基于内部采购制度判断该供应商是否适合继续进入采购人工确认，并进一步进入法务审查。",
-            "请结合内部采购制度库识别当前阻塞点、风险点、缺失材料和建议的下一步动作。",
-            "",
-            "项目背景：",
-            f"- 项目名称：{project.title}",
-            f"- 申请部门：{project.department}",
-            f"- 采购类别：{project.category}",
-            f"- 预算：{project.budget_amount} {project.currency}",
-            f"- 采购目的：{project.summary or '未提供'}",
-            f"- 业务价值：{project.business_value or '未提供'}",
-            f"- 预计上线时间：{project.target_go_live_date or '未提供'}",
-            f"- 数据范围：{project.data_scope or 'none'}",
-            "",
-            "供应商草稿：",
-            f"- 供应商名称：{draft.vendor_name}",
-            f"- 来源平台：{draft.source_platform}",
-            f"- 来源链接：{draft.source_url or '未提供'}",
-            f"- 供应商简介：{draft.profile_summary}",
-            f"- 采购备注：{draft.procurement_notes}",
-        ]
-        if supplier_profile and any([
-            supplier_profile.company_summary,
-            supplier_profile.products_services,
-            supplier_profile.data_involvement,
-            supplier_profile.security_signals,
-            supplier_profile.legal_signals,
-        ]):
-            lines.extend([
-                "",
-                "LLM 增强供应商画像：",
-                f"- 提取模式：{supplier_profile.extraction_mode}",
-                f"- 公司概述：{supplier_profile.company_summary or '未提供'}",
-                f"- 产品/服务：{supplier_profile.products_services or '未提供'}",
-                f"- 数据参与情况：{supplier_profile.data_involvement or '未识别'}",
-                f"- 安全信号：{'; '.join(supplier_profile.security_signals[:3]) or '未识别'}",
-                f"- 法务信号：{'; '.join(supplier_profile.legal_signals[:3]) or '未识别'}",
-                f"- 建议补充材料：{'; '.join(supplier_profile.missing_materials[:4]) or '未识别'}",
-            ])
-        if focus_points.strip():
-            lines.extend([
-                "",
-                "采购关注点：",
-                focus_points.strip(),
-            ])
-        return "\n".join(lines)
-        return "\n".join(lines)
-
-
     def _prepare_procurement_review_inputs(
         self,
         project: ProcurementProject,
@@ -2860,20 +2884,6 @@ class ProjectService:
             supplier_profile=supplier_profile,
         )
         return material_gate, requirement_checks, supplier_dossier
-
-    def _validate_procurement_agent_draft(self, draft: ProcurementAgentVendorDraft) -> None:
-        if not draft.vendor_name.strip():
-            raise ValueError("Vendor name is required for procurement agent review.")
-        if not draft.source_url.strip():
-            raise ValueError("Public source URL is required for procurement agent review.")
-        if not draft.contact_email.strip():
-            raise ValueError("Supplier contact email is required for procurement agent review.")
-        if draft.quoted_amount <= 0:
-            raise ValueError("Quoted amount is required for procurement agent review.")
-        if len(draft.profile_summary.strip()) < 10:
-            raise ValueError("Vendor profile summary must be at least 10 characters.")
-        if len(draft.procurement_notes.strip()) < 10:
-            raise ValueError("Procurement notes must be at least 10 characters.")
 
     def _classify_material_types(self, material: ProcurementMaterialText) -> tuple[str, ...]:
         text = f"{material.name}\n{material.text}".lower()
@@ -2936,6 +2946,8 @@ class ProjectService:
                 "sow",
                 "poc",
                 "采购说明",
+                "采购用途",
+                "使用场景",
             ]
         ):
             matched.append("commercial")
@@ -2956,9 +2968,14 @@ class ProjectService:
                 "白皮书",
                 "compliance",
                 "合规",
+                "数据处理说明",
+                "安全合规说明",
             ]
         ):
             matched.append("security_compliance")
+
+        if any(token in text for token in ["系统对接说明", "系统对接", "接口", "权限", "sso", "webhook", "sdk"]):
+            matched.append("technical_integration")
 
         if any(
             token in text
@@ -3109,8 +3126,8 @@ class ProjectService:
             return ProcurementMaterialGate(
                 decision="fail",
                 relevance_score=0.0,
-                blocking_reasons=("No supplier materials were uploaded.",),
-            )
+                blocking_reasons=("未提供供应商表格信息。",),
+        )
 
         matched_types: list[str] = []
         valid_source_urls: list[str] = []
@@ -3152,9 +3169,9 @@ class ProjectService:
 
         blocking_reasons: list[str] = []
         if irrelevant_count == len(materials):
-            blocking_reasons.append("上传内容看起来不像供应商准入材料，未识别到主体材料、官网来源或产品服务说明。")
+            blocking_reasons.append("供应商信息不足，未识别到主体名称、公开来源或产品服务说明。")
         if academic_count == len(materials):
-            blocking_reasons.append("上传内容更像论文或研究资料，不能作为供应商准入依据。")
+            blocking_reasons.append("当前信息更像论文或研究资料，不能作为供应商准入依据。")
         if self._looks_like_unreliable_source_platform(draft.source_platform) or (
             draft.source_url and self._looks_like_social_source(draft.source_url)
         ):
@@ -3164,9 +3181,9 @@ class ProjectService:
         if vendor_name.strip() and not vendor_name_valid:
             blocking_reasons.append("无法确认供应商主体身份，当前供应商名称像占位信息或待确认名称。")
         if not subject_evidence:
-            blocking_reasons.append("无法确认供应商主体身份，缺少主体信息或可追溯公开来源。")
+            blocking_reasons.append("无法确认供应商主体身份，缺少主体名称或可追溯公开来源。")
         if not capability_evidence:
-            blocking_reasons.append("无法确认供应商产品或服务能力，缺少产品说明、方案或报价材料。")
+            blocking_reasons.append("无法确认供应商产品或服务能力，缺少产品说明、使用场景或报价信息。")
 
         evidence_hits = 0
         evidence_hits += 1 if vendor_name_valid else 0
@@ -3226,25 +3243,25 @@ class ProjectService:
             data_access_level = project.data_scope
         elif draft.handles_company_data:
             data_access_level = "customer_data"
-        elif any(token in lowered for token in ["personal information", "personal data", "customer data", "data processing", "api", "saas", "login", "account"]):
+        elif any(token in lowered for token in ["personal information", "personal data", "customer data", "data processing", "api", "saas", "login", "account", "客户数据", "个人信息", "账号", "日志", "附件"]):
             data_access_level = "customer_data"
         else:
             data_access_level = "none"
 
         hosting_region = ""
         hosting_patterns = [
-            ("mainland_china", r"(mainland china|china mainland|beijing region|shanghai region|cn-north|cn-east)"),
-            ("china", r"(china|domestic deployment)"),
-            ("singapore", r"(singapore)"),
-            ("united_states", r"(united states|us-east|us-west)"),
-            ("europe", r"(eu|europe|frankfurt|ireland)"),
+            ("mainland_china", r"(mainland china|china mainland|beijing region|shanghai region|cn-north|cn-east|中国大陆|境内|北京|上海)"),
+            ("china", r"(china|domestic deployment|中国)"),
+            ("singapore", r"(singapore|新加坡)"),
+            ("united_states", r"(united states|us-east|us-west|美国)"),
+            ("europe", r"(eu|europe|frankfurt|ireland|欧盟|欧洲|法兰克福|爱尔兰)"),
         ]
         for label, pattern in hosting_patterns:
             if re.search(pattern, combined_text, flags=re.IGNORECASE):
                 hosting_region = label
                 break
 
-        subprocessor_signal = "mentioned" if any(token in lowered for token in ["subprocessor", "subprocessors", "third-party processor", "outsourced processing"]) or draft.requires_system_integration else "not_mentioned"
+        subprocessor_signal = "mentioned" if any(token in lowered for token in ["subprocessor", "subprocessors", "third-party processor", "outsourced processing", "子处理", "分包", "外包处理"]) or draft.requires_system_integration else "not_mentioned"
 
         security_signal_summary: list[str] = []
         if supplier_profile:
@@ -3255,8 +3272,13 @@ class ProjectService:
             ("soc 2", "SOC2"),
             ("penetration", "penetration testing"),
             ("encryption", "encryption capability"),
+            ("加密", "encryption capability"),
+            ("权限", "access control"),
+            ("日志", "audit logging"),
             ("incident", "security incident response"),
+            ("事件", "security incident response"),
             ("privacy", "privacy statement"),
+            ("隐私", "privacy statement"),
         ]:
             if token in lowered and label not in security_signal_summary:
                 security_signal_summary.append(label)
@@ -3312,8 +3334,6 @@ class ProjectService:
         supplier_dossier: SupplierDossier,
         supplier_profile: SupplierProfileInsights | None = None,
     ) -> list[ProcurementRequirementCheck]:
-        combined_text = "\n\n".join(item.text for item in materials)
-        lowered = combined_text.lower()
         material_types = {item.name: set(self._classify_material_types(item)) for item in materials}
 
         def evidence_titles(predicate) -> tuple[str, ...]:
@@ -3324,7 +3344,7 @@ class ProjectService:
         checks.append(
             ProcurementRequirementCheck(
                 key="supplier_identity",
-                label="供应商主体信息",
+                label="供应商名称/主体信息",
                 status="pass"
                 if bool(
                     supplier_dossier.legal_entity
@@ -3333,16 +3353,16 @@ class ProjectService:
                 )
                 else "missing",
                 evidence_titles=evidence_titles(lambda _n, kinds: "supplier_identity" in kinds),
-                detail="需要营业执照、企业主体信息或等效主体证明材料。",
+                detail="表格中至少需要明确供应商名称或可确认的主体信息。",
             )
         )
         checks.append(
             ProcurementRequirementCheck(
                 key="service_capability",
-                label="产品/服务说明",
+                label="供应商服务简介",
                 status="pass" if bool(draft.profile_summary.strip()) else "missing",
                 evidence_titles=evidence_titles(lambda _n, kinds: "product_service" in kinds or "commercial" in kinds),
-                detail="需要能说明软件/SaaS 产品能力、服务范围或报价方案的材料。",
+                detail="表格中需要说明供应商提供的产品、服务范围或核心能力。",
             )
         )
         checks.append(
@@ -3351,16 +3371,16 @@ class ProjectService:
                 label="可追溯公开来源",
                 status="pass" if supplier_dossier.source_urls else "missing",
                 evidence_titles=evidence_titles(lambda _n, kinds: "public_source" in kinds),
-                detail="至少需要官网或其他可追溯公开来源，社交平台和论文链接不能单独作为依据。",
+                detail="表格中至少需要官网或其他可追溯公开来源，社交平台和论文链接不能单独作为依据。",
             )
         )
         checks.append(
             ProcurementRequirementCheck(
                 key="procurement_context",
                 label="采购用途/商务背景",
-                status="pass" if bool(project.summary.strip() or draft.procurement_notes.strip()) else "missing",
+                status="pass" if bool(project.summary.strip()) else "missing",
                 evidence_titles=evidence_titles(lambda _n, kinds: "commercial" in kinds),
-                detail="需要说明为何采购该供应商、业务场景和采购背景。",
+                detail="项目表单中需要说明为何采购该供应商、业务场景和采购背景。",
             )
         )
         checks.append(
@@ -3368,7 +3388,7 @@ class ProjectService:
                 key="supplier_contact_email",
                 label="供应商联系邮箱",
                 status="pass" if bool(draft.contact_email.strip()) else "missing",
-                detail="后续法务发送合同与跟进沟通至少需要一个可用的供应商联系邮箱。",
+                detail="表格中需要一个可用于采购或法务跟进的供应商联系邮箱。",
             )
         )
         checks.append(
@@ -3376,48 +3396,25 @@ class ProjectService:
                 key="commercial_quote",
                 label="报价或预计合作金额",
                 status="pass" if draft.quoted_amount > 0 else "missing",
-                detail="需要提供报价或预计合作金额，用于判断商务可行性和预算匹配度。",
+                detail="表格中需要提供报价或预计合作金额，用于判断商务可行性和预算匹配度。",
             )
         )
-
-        data_related = self._is_data_related_supplier(project, supplier_dossier, combined_text, supplier_profile=supplier_profile)
-        extra_checks = [
-            (
-                "security_questionnaire",
-                "安全问卷或安全白皮书",
-                any(token in lowered for token in ["security questionnaire", "问卷", "security whitepaper", "安全白皮书", "soc2", "iso27001"]),
-                "需要安全问卷、安全白皮书或等效安全能力材料。",
-            ),
-            (
-                "data_processing_description",
-                "数据处理说明或隐私/DPA材料",
-                any(token in lowered for token in ["dpa", "data processing", "privacy", "隐", "数据处理"]),
-                "需要提供数据处理说明、隐私政策或 DPA 相关材料。",
-            ),
-            (
-                "hosting_or_data_flow",
-                "数据存储/部署/数据流说明",
-                any(token in lowered for token in ["data flow", "deployment", "hosting", "region", "data residency", "storage location"]) or bool(supplier_dossier.hosting_region),
-                "需要提供部署方式、数据流或数据存储位置说明。",
-            ),
-            (
-                "incident_notification_commitment",
-                "安全事件通知承诺",
-                any(token in lowered for token in ["security incident", "incident notice", "24 hours", "24 灏忔椂", "24灏忔椂", "瀹夊叏浜嬩欢閫氱煡", "浜嬩欢閫氭姤"]),
-                "需要提供安全事件通知承诺或等效条款。",
-            ),
-        ]
-        for key, label, passed, detail in extra_checks:
+        usage_context = (
+            draft.procurement_notes.strip()
+            or draft.data_processing_description.strip()
+            or draft.integration_description.strip()
+            or draft.security_compliance_description.strip()
+        )
+        if draft.handles_company_data or draft.requires_system_integration:
             checks.append(
                 ProcurementRequirementCheck(
-                    key=key,
-                    label=label,
-                    status="pass" if passed else "missing" if data_related else "not_required",
-                    required=data_related,
+                    key="supplier_usage_context",
+                    label="使用场景与数据/系统说明",
+                    status="pass" if bool(usage_context) else "missing",
                     evidence_titles=evidence_titles(
-                        lambda _n, kinds: "security_compliance" in kinds or "contract_terms" in kinds
+                        lambda _n, kinds: bool({"commercial", "data_security", "technical_integration", "security_compliance"} & kinds)
                     ),
-                    detail=detail,
+                    detail="涉及数据处理或系统接入时，需要说明使用场景、数据类型、访问边界、接口方式或已知安全措施。",
                 )
             )
         return checks
@@ -3427,8 +3424,24 @@ class ProjectService:
         material_gate: ProcurementMaterialGate,
         requirement_checks: list[ProcurementRequirementCheck],
     ) -> str:
+        missing_required = [
+            check for check in requirement_checks if check.required and check.status != "pass"
+        ]
+        hard_reject_markers = (
+            "供应商信息不足",
+            "论文或研究资料",
+            "社交平台",
+            "不可追溯来源",
+            "不能单独作为准入依据",
+        )
+        if missing_required and not any(
+            marker in reason
+            for reason in material_gate.blocking_reasons
+            for marker in hard_reject_markers
+        ):
+            return "needs_required_info"
         if material_gate.decision != "pass":
-            return "reject_irrelevant_materials"
+            return "reject_invalid_supplier_info"
         return "review_ready"
 
     def _extract_dossier_risk_flags(self, supplier_dossier: SupplierDossier) -> list[str]:
@@ -3489,7 +3502,7 @@ class ProjectService:
         return [
             self._build_tool_call_read(
                 tool_name="build_supplier_dossier",
-                purpose="根据上传材料提炼供应商主体、服务模型、数据接触和安全画像。",
+                purpose="根据供应商表格信息提炼主体、服务模型、数据接触和风险画像。",
                 status="success",
                 input_summary=f"vendor={supplier_dossier.vendor_name or 'unknown'}",
                 output_summary=(
@@ -3499,8 +3512,8 @@ class ProjectService:
                 ),
             ),
             self._build_tool_call_read(
-                tool_name="check_material_gate",
-                purpose="判断上传材料是否足够像真实供应商准入材料，可以进入正式制度审查。",
+                tool_name="check_supplier_info_gate",
+                purpose="判断供应商表格信息是否足够支撑正式制度审查。",
                 status="success" if material_gate.decision == "pass" else "fail",
                 input_summary=f"matched_types={len(material_gate.matched_material_types)}",
                 output_summary=(
@@ -3510,8 +3523,8 @@ class ProjectService:
                 ),
             ),
             self._build_tool_call_read(
-                tool_name="check_requirement_list",
-                purpose="核对采购准入必备材料和数据相关补充材料是否齐备。",
+                tool_name="check_required_info",
+                purpose="核对供应商审查所需的关键表格字段是否齐备。",
                 status="success" if not missing_required else "warn",
                 input_summary=f"required_checks={len([check for check in requirement_checks if check.required])}",
                 output_summary=(
@@ -3574,6 +3587,7 @@ class ProjectService:
         *,
         review: QueryResponse,
         query: str,
+        retrieval_context: dict[str, object] | None = None,
         user_role: str,
         top_k: int,
     ) -> QueryResponse:
@@ -3581,6 +3595,7 @@ class ProjectService:
             query,
             "procurement_fit_review",
             max(1, min(int(top_k), 10)),
+            retrieval_context or {},
         )
         document_hints = list(plan.get("document_hints", []))
         for hint in ("供应商准入", "供应商背景核验", "可追溯公开来源", "主体信息", "常见问答"):
@@ -3625,7 +3640,7 @@ class ProjectService:
         merged_trace.append(
             self._build_tool_call_read(
                 tool_name="synthesize_procurement_decision",
-                purpose="根据材料预检结果、知识证据和风险信号生成采购结构化结论。",
+                purpose="根据信息预检结果、知识证据和风险信号生成采购结构化结论。",
                 status="success",
                 input_summary=f"citations={len(review.citations or [])}",
                 output_summary=f"recommendation={assessment.recommendation} legal_handoff={assessment.legal_handoff_recommendation}",
@@ -4091,13 +4106,15 @@ class ProjectService:
         supplier_profile: SupplierProfileInsights | None = None,
     ):
         missing_items = [check.label for check in requirement_checks if check.required and check.status != "pass"]
-        answer_lines = [f"Supplier precheck for project {project.title} was blocked at the material gate stage."]
-        if material_gate.blocking_reasons:
-            answer_lines.append(f"Blocking reasons: {'; '.join(material_gate.blocking_reasons[:3])}")
+        next_action = "collect_info" if missing_items else "refuse"
+        answer_lines = [f"供应商信息预检未进入正式审查：{project.title}"]
         if missing_items:
-            answer_lines.append(f"Missing required materials: {'; '.join(missing_items[:4])}")
-        if supplier_profile and supplier_profile.missing_materials:
-            answer_lines.append(f"Model-suggested missing materials: {'; '.join(supplier_profile.missing_materials[:4])}")
+            answer_lines.append("请先补充以下表格信息：")
+            answer_lines.extend(f"- {item}" for item in missing_items[:6])
+        if material_gate.blocking_reasons:
+            answer_lines.append(f"阻塞原因：{'；'.join(material_gate.blocking_reasons[:3])}")
+        if missing_items:
+            answer_lines.append("补齐后可继续同一个采购项目的供应商审查。")
         debug_summary = {
             "risk_flags": [],
             "comparison_view": {"risk_flags": [], "missing_clauses": {}},
@@ -4140,16 +4157,16 @@ class ProjectService:
             session_id="",
             answer="\n".join(answer_lines),
             citations=[],
-            confidence=0.0,
+            confidence=0.18 if missing_items else 0.0,
             trace_id=str(uuid.uuid4()),
-            next_action="collect_materials",
+            next_action=next_action,
             intent="procurement_fit_review",
             task_mode="procurement_fit_review",
             tool_calls=precheck_trace,
             debug_summary=debug_summary,
         )
 
-    def _build_procurement_agent_query(
+    def _build_procurement_agent_context(
         self,
         project: ProcurementProject,
         draft: ProcurementAgentVendorDraft,
@@ -4157,9 +4174,9 @@ class ProjectService:
         supplier_profile: SupplierProfileInsights | None = None,
         supplier_dossier: SupplierDossier | None = None,
         requirement_checks: list[ProcurementRequirementCheck] | None = None,
-    ) -> str:
+    ) -> dict[str, object]:
         dossier = supplier_dossier or SupplierDossier(vendor_name=draft.vendor_name)
-        missing_items = [
+        missing_fields = [
             check.label
             for check in list(requirement_checks or [])
             if check.required and check.status != "pass"
@@ -4177,7 +4194,7 @@ class ProjectService:
             risk_signals.append(f"涉及数据处理：{dossier.data_access_level}")
         if dossier.hosting_region:
             risk_signals.append(f"数据存储地点：{dossier.hosting_region}")
-        else:
+        elif draft.handles_company_data or dossier.data_access_level not in {"unknown", "none", ""}:
             risk_signals.append("数据存储地点未说明")
         if dossier.subprocessor_signal not in {"", "unknown", "none"}:
             risk_signals.append(f"分包情况：{dossier.subprocessor_signal}")
@@ -4185,10 +4202,18 @@ class ProjectService:
             risk_signals.append(f"安全信号：{', '.join(dossier.security_signal_summary[:3])}")
         elif supplier_profile and supplier_profile.security_signals:
             risk_signals.append(f"安全信号：{', '.join(supplier_profile.security_signals[:3])}")
+        if draft.procurement_notes:
+            risk_signals.append(f"使用场景说明：{draft.procurement_notes[:80]}")
+        if draft.data_processing_description:
+            risk_signals.append(f"数据处理场景：{draft.data_processing_description[:80]}")
+        if draft.integration_description:
+            risk_signals.append(f"系统对接场景：{draft.integration_description[:80]}")
+        if draft.security_compliance_description:
+            risk_signals.append(f"安全合规能力：{draft.security_compliance_description[:80]}")
 
         retrieval_focus = ["供应商准入", "供应商背景核验", "采购制度依据"]
         if draft.handles_company_data or dossier.data_access_level not in {"unknown", "none", ""}:
-            retrieval_focus.extend(["第三方数据处理", "安全评审", "数据处理说明", "隐私DPA材料"])
+            retrieval_focus.extend(["第三方数据处理", "安全评审", "数据处理边界", "隐私合规要求"])
         if draft.requires_system_integration:
             retrieval_focus.extend(["系统接入", "接口权限", "安全评审", "接入风险"])
         budget_amount = float(getattr(project, "budget_amount", 0) or 0)
@@ -4198,36 +4223,141 @@ class ProjectService:
             draft.source_url and self._looks_like_social_source(draft.source_url)
         ):
             retrieval_focus.extend(["可追溯公开来源", "供应商主体核验", "背景核验"])
-        if missing_items:
-            retrieval_focus.extend(["必备材料清单", "补充材料要求"])
-        if any("安全" in item for item in missing_items):
-            retrieval_focus.extend(["安全问卷", "安全白皮书"])
-        if any("数据" in item or "DPA" in item for item in missing_items):
-            retrieval_focus.extend(["数据处理说明", "数据存储部署", "数据流说明"])
-        if any("事件" in item for item in missing_items):
-            retrieval_focus.append("安全事件通知")
+        supplier_detail_text = " ".join(
+            item
+            for item in [
+                draft.profile_summary,
+                draft.procurement_notes,
+                draft.data_processing_description,
+                draft.integration_description,
+                draft.security_compliance_description,
+            ]
+            if item
+        ).lower()
+        for keyword, terms in [
+            ("跨境", ["跨境传输", "数据出境", "数据存储地点"]),
+            ("新加坡", ["境外存储", "数据出境", "跨境传输"]),
+            ("美国", ["境外存储", "数据出境", "跨境传输"]),
+            ("子处理", ["子处理方", "分包处理", "第三方处理"]),
+            ("分包", ["子处理方", "分包处理", "第三方处理"]),
+            ("api", ["API接入", "接口权限", "系统接入"]),
+            ("接口", ["API接入", "接口权限", "系统接入"]),
+            ("sso", ["单点登录", "账号权限", "系统接入"]),
+            ("账号", ["账号权限", "访问控制", "最小权限"]),
+            ("日志", ["审计日志", "访问日志", "安全留痕"]),
+            ("加密", ["传输加密", "存储加密", "安全控制"]),
+            ("iso27001", ["安全认证", "安全合规", "供应商安全能力"]),
+            ("soc2", ["安全认证", "安全合规", "供应商安全能力"]),
+        ]:
+            if keyword in supplier_detail_text:
+                retrieval_focus.extend(terms)
+        if missing_fields:
+            retrieval_focus.extend(["供应商信息完整性", "供应商准入字段要求"])
 
-        service_summary = draft.profile_summary or (supplier_profile.company_summary if supplier_profile else "") or "未提供"
         public_source = ", ".join(dossier.source_urls) or draft.source_url or "未提供"
+        service_summary = draft.profile_summary or (supplier_profile.company_summary if supplier_profile else "") or "未提供"
+        return {
+            "review_node": "procurement_supplier_fit_review",
+            "project": {
+                "name": project.title,
+                "category": project.category,
+                "data_scope": project.data_scope or "none",
+                "summary": project.summary or "",
+                "budget_amount": float(getattr(project, "budget_amount", 0) or 0),
+                "currency": project.currency,
+            },
+            "supplier": {
+                "vendor_name": dossier.vendor_name or draft.vendor_name,
+                "service_model": dossier.service_model or "",
+                "source_platform": draft.source_platform,
+                "source_urls": list(dossier.source_urls) or ([draft.source_url] if draft.source_url else []),
+                "public_source": public_source,
+                "quoted_amount": float(draft.quoted_amount or 0),
+                "profile_summary": service_summary,
+                "usage_context": draft.procurement_notes,
+                "handles_company_data": bool(draft.handles_company_data),
+                "requires_system_integration": bool(draft.requires_system_integration),
+                "data_processing_description": draft.data_processing_description,
+                "integration_description": draft.integration_description,
+                "security_compliance_description": draft.security_compliance_description,
+                "data_access_level": dossier.data_access_level,
+                "hosting_region": dossier.hosting_region,
+                "subprocessor_signal": dossier.subprocessor_signal,
+            },
+            "business_context": [
+                item
+                for item in (
+                    project.summary or "",
+                    service_summary,
+                    draft.procurement_notes,
+                    draft.data_processing_description,
+                    draft.integration_description,
+                    draft.security_compliance_description,
+                    focus_points.strip(),
+                )
+                if item
+            ],
+            "risk_signals": risk_signals,
+            "missing_fields": missing_fields,
+            "missing_materials": missing_fields,
+            "focus_points": focus_points.strip(),
+            "focus_terms": list(dict.fromkeys(retrieval_focus))[:12],
+            "document_hints": list(dict.fromkeys(retrieval_focus))[:12],
+        }
+
+    def _build_procurement_agent_query(
+        self,
+        project: ProcurementProject,
+        draft: ProcurementAgentVendorDraft,
+        focus_points: str,
+        supplier_profile: SupplierProfileInsights | None = None,
+        supplier_dossier: SupplierDossier | None = None,
+        requirement_checks: list[ProcurementRequirementCheck] | None = None,
+    ) -> str:
+        context = self._build_procurement_agent_context(
+            project,
+            draft,
+            focus_points,
+            supplier_profile=supplier_profile,
+            supplier_dossier=supplier_dossier,
+            requirement_checks=requirement_checks,
+        )
+        return self._render_procurement_agent_query(context)
+
+    @staticmethod
+    def _render_procurement_agent_query(context: dict[str, object]) -> str:
+        project = context.get("project") if isinstance(context.get("project"), dict) else {}
+        supplier = context.get("supplier") if isinstance(context.get("supplier"), dict) else {}
+        risk_signals = [str(item) for item in context.get("risk_signals", []) if str(item).strip()]
+        missing_items = [
+            str(item)
+            for item in context.get("missing_fields", context.get("missing_materials", []))
+            if str(item).strip()
+        ]
+        retrieval_focus = [str(item) for item in context.get("focus_terms", []) if str(item).strip()]
+        focus_points = str(context.get("focus_points") or "").strip()
+        quoted_amount = float(supplier.get("quoted_amount") or 0)
+        quote_label = f"{quoted_amount:.2f} {project.get('currency')}" if quoted_amount > 0 else "未提供"
         lines = [
             "采购场景：",
-            f"- 项目名称：{project.title}",
-            f"- 采购类别：{project.category}",
-            f"- 数据范围：{project.data_scope or 'none'}",
-            f"- 项目摘要：{project.summary or '未提供'}",
+            f"- 项目名称：{project.get('name') or '未提供'}",
+            f"- 采购类别：{project.get('category') or '未提供'}",
+            f"- 数据范围：{project.get('data_scope') or 'none'}",
+            f"- 项目摘要：{project.get('summary') or '未提供'}",
             "",
             "供应商服务：",
-            f"- 供应商名称：{dossier.vendor_name or draft.vendor_name}",
-            f"- 服务类型：{dossier.service_model or '未识别'}",
-            f"- 公开来源：{public_source}",
-            f"- 报价/预计合作金额：{f'{draft.quoted_amount:.2f} {project.currency}' if draft.quoted_amount > 0 else '未提供'}",
-            f"- 产品/服务简介：{service_summary}",
+            f"- 供应商名称：{supplier.get('vendor_name') or '未提供'}",
+            f"- 服务类型：{supplier.get('service_model') or '未识别'}",
+            f"- 公开来源：{supplier.get('public_source') or '未提供'}",
+            f"- 报价/预计合作金额：{quote_label}",
+            f"- 产品/服务简介：{supplier.get('profile_summary') or '未提供'}",
+            f"- 使用场景与数据/系统说明：{supplier.get('usage_context') or '未提供'}",
             "",
             "风险信号：",
             *[f"- {item}" for item in risk_signals[:5]],
         ]
         if missing_items:
-            lines.extend(["", "缺失材料：", *[f"- {item}" for item in missing_items[:6]]])
+            lines.extend(["", "待补充表格信息：", *[f"- {item}" for item in missing_items[:6]]])
         if focus_points.strip():
             lines.extend(["", "采购额外关注点：", focus_points.strip()])
         lines.extend(["", "检索重点：", *[f"- {item}" for item in list(dict.fromkeys(retrieval_focus))[:12]]])
@@ -4254,7 +4384,7 @@ class ProjectService:
             supplier_dossier=supplier_dossier,
         )
         if fit_status == "fail":
-            return "needs_required_materials"
+            return "needs_required_info"
         risk_flags = self._extract_procurement_hard_risk_flags(review, material_gate, supplier_dossier)
         if risk_flags:
             return "review_with_risks"
@@ -4283,6 +4413,9 @@ class ProjectService:
             for item in [
                 draft.profile_summary,
                 draft.procurement_notes,
+                draft.data_processing_description,
+                draft.integration_description,
+                draft.security_compliance_description,
                 supplier_dossier.service_model,
                 supplier_profile.company_summary if supplier_profile else "",
                 supplier_profile.products_services if supplier_profile else "",
@@ -4389,14 +4522,14 @@ class ProjectService:
             recommendation=draft.ai_recommendation,
         )
 
-        recommendation = draft.ai_recommendation or "needs_required_materials"
+        recommendation = draft.ai_recommendation or "needs_required_info"
         conclusion_map = {
-            "reject_irrelevant_materials": "当前识别到供应商主体或来源存在明显问题，建议采购重点核实相关风险后再决定是否继续。",
-            "needs_required_materials": "当前识别到若干待补充信息，建议采购补齐材料后再做人工判断。",
+            "reject_invalid_supplier_info": "当前识别到供应商主体或来源存在明显问题，建议采购重点核实相关风险后再决定是否继续。",
+            "needs_required_info": "当前识别到若干待补充信息，建议采购补齐表格信息后再做人工判断。",
             "review_with_risks": "当前识别到需要重点关注的风险信号，建议采购结合制度依据进一步判断。",
             "recommend_proceed": "当前未识别到明显阻塞项，但仍建议采购结合制度依据做人工确认。",
         }
-        conclusion = conclusion_map.get(recommendation, "当前材料不足以支持继续推进。")
+        conclusion = conclusion_map.get(recommendation, "当前供应商信息不足以支持继续推进。")
         analysis_tags = self._build_procurement_analysis_tags(
             project=project,
             draft=draft,
@@ -4426,7 +4559,7 @@ class ProjectService:
             StructuredCheckItemRead(
                 label="主体与来源是否成立",
                 status="pass" if material_gate.decision == "pass" else "fail",
-                detail="；".join(material_gate.blocking_reasons[:3]) if material_gate.blocking_reasons else "已识别到供应商主体、来源和基础能力材料。",
+                detail="；".join(material_gate.blocking_reasons[:3]) if material_gate.blocking_reasons else "已识别到供应商主体、来源和基础服务能力。",
             )
         ]
         check_items.append(
@@ -4457,14 +4590,11 @@ class ProjectService:
             open_questions.append(reason)
         for check in requirement_checks:
             if check.required and check.status != "pass":
-                open_questions.append(f"补充材料：{check.label}")
+                open_questions.append(f"补充信息：{check.label}")
         if readable_risks:
             open_questions.append(f"升级复核：{readable_risks[0]}")
         if focus_points.strip():
             open_questions.append(f"结合采购关注点继核：{focus_points.strip()}")
-        if supplier_profile and supplier_profile.missing_materials:
-            open_questions.extend([f"模型建补充: {item}" for item in supplier_profile.missing_materials[:2]])
-
         summary = fit_reason
         return StructuredReviewRead(
             review_kind="procurement_agent_review",
@@ -4495,17 +4625,17 @@ class ProjectService:
         *,
         recommendation: str,
     ) -> dict[str, str]:
-        if recommendation in {"reject_irrelevant_materials", "needs_required_materials"}:
+        if recommendation in {"reject_invalid_supplier_info", "needs_required_info"}:
             return {
-                "recommendation": "wait_for_more_materials",
-                "reason": "当前材料尚未通过采购准入预检，必须先补充有效材料后再决定是否转法务。",
-                "next_step": "补充主体材料、产品说明和必备合规材料后重新运行审查。",
+                "recommendation": "wait_for_more_info",
+                "reason": "当前供应商信息尚未通过采购准入预检，必须先补充关键表格信息后再决定是否转法务。",
+                "next_step": "补充供应商主体、公开来源、服务简介、联系人或报价等信息后重新运行审查。",
             }
         if review.next_action != "answer":
             return {
-                "recommendation": "wait_for_more_materials",
-                "reason": "知识库未给出足够明确的制度依据，建议先补充材料再继续。",
-                "next_step": "补充证据后重新运行供应商审查。",
+                "recommendation": "wait_for_more_info",
+                "reason": "知识库未给出足够明确的制度依据，建议先补充供应商说明或采购背景再继续。",
+                "next_step": "补充供应商说明或采购背景后重新运行供应商审查。",
             }
 
         evidence_text = "\n".join([review.answer, *(citation.snippet for citation in list(review.citations or [])[:4])]).lower()
@@ -4531,7 +4661,7 @@ class ProjectService:
             return {
                 "recommendation": "suggest_legal_review",
                 "reason": reason,
-                "next_step": "由采购补齐相关材料后，提交法务或安全团队进一步复核。",
+                "next_step": "由采购确认相关信息后，提交法务或安全团队进一步复核。",
             }
         return {
             "recommendation": "hold_for_procurement",
@@ -4539,18 +4669,14 @@ class ProjectService:
             "next_step": "采购确认供应商信息无误后，再决定是否上传给法务。",
         }
 
-    def _procurement_missing_material_tag(self, label: str) -> str:
+    def _procurement_missing_info_tag(self, label: str) -> str:
         mapping = {
-            "供应商主体信息": "missing_subject_identity",
+            "供应商名称/主体信息": "missing_subject_identity",
             "产品/服务说明": "missing_service_description",
-            "可追溯公开来源": "missing_public_source",
+            "供应商服务简介": "missing_service_description",
             "采购用途/商务背景": "missing_procurement_context",
             "供应商联系邮箱": "missing_contact_email",
             "报价或预计合作金额": "missing_commercial_quote",
-            "安全问卷或安全白皮书": "missing_security_materials",
-            "数据处理说明或隐私/DPA材料": "missing_data_processing_materials",
-            "数据存储/部署/数据流说明": "missing_hosting_details",
-            "安全事件通知承诺": "missing_incident_commitment",
         }
         return mapping.get(label, f"missing_{label}".replace("/", "_").replace(" ", "_"))
 
@@ -4566,7 +4692,7 @@ class ProjectService:
     ) -> list[str]:
         tags: list[str] = []
         if material_gate.decision != "pass":
-            tags.append("material_gate_failed")
+            tags.append("supplier_info_gate_failed")
         if any("主体" in reason for reason in material_gate.blocking_reasons):
             tags.append("subject_identity_gap")
         if any("来源" in reason or "社交平台" in reason for reason in material_gate.blocking_reasons):
@@ -4585,7 +4711,7 @@ class ProjectService:
             tags.append("system_integration_risk")
         for check in requirement_checks:
             if check.required and check.status != "pass":
-                tags.append(self._procurement_missing_material_tag(check.label))
+                tags.append(self._procurement_missing_info_tag(check.label))
         risk_flag_map = {
             "unknown_data_residency": "unknown_data_residency",
             "unclear_subprocessor_arrangements": "unclear_subprocessor_arrangements",
@@ -4619,12 +4745,12 @@ class ProjectService:
             parts.append(f"待补充：{'、'.join(missing_items[:3])}")
         if not parts:
             default_map = {
-                "reject_irrelevant_materials": "当前供应商信息不足以支撑采购推进，需要采购人工确认是否更换候选供应商。",
-                "needs_required_materials": "当前供应商存在待确认项，建议采购结合制度依据人工判断。",
+                "reject_invalid_supplier_info": "当前供应商信息不足以支撑采购推进，需要采购人工确认是否更换候选供应商。",
+                "needs_required_info": "当前供应商存在待确认项，建议采购结合制度依据人工判断。",
                 "review_with_risks": "当前供应商存在风险信号，建议采购结合制度依据进一步核实。",
                 "recommend_proceed": "当前供应商未发现明显阻塞项，但仍建议采购结合制度依据人工判断。",
             }
-            parts.append(default_map.get(recommendation, "请采购结合制度依据和当前材料做人工判断。"))
+            parts.append(default_map.get(recommendation, "请采购结合制度依据和当前信息做人工判断。"))
         return " ".join(part for part in parts if part).strip()
 
     def _build_vendor_structured_review(
@@ -4981,6 +5107,9 @@ class ProjectService:
         if current_user.role in {"business", "manager"}:
             for vendor in payload["vendors"]:
                 vendor["procurement_notes"] = ""
+                vendor["data_processing_description"] = ""
+                vendor["integration_description"] = ""
+                vendor["security_compliance_description"] = ""
                 vendor["source_url"] = ""
                 vendor["ai_review_trace_id"] = ""
             for risk in payload["risks"]:

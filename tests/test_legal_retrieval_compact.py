@@ -76,3 +76,29 @@ def test_legal_query_rewrite_prefers_semantic_difference_description():
     assert "核查与监督能力相关约束" in rewritten
     assert "项目会涉及客户服务记录" in rewritten
     assert len(variants) >= 3
+
+
+def test_structured_retrieval_context_builds_variants_without_parsing_display_query():
+    retrieval = RetrievalService.__new__(RetrievalService)
+    display_query = (
+        "法务合同红线审查\n"
+        "项目=客服系统采购\n"
+        "输出要求=这段文本只用于展示和答案生成，不应该作为检索主 query"
+    )
+    plan = {
+        "retrieval_context": {
+            "review_node": "legal_contract_redline_review",
+            "business_context": ["客服 SaaS", "项目会涉及客户服务记录"],
+            "clause_differences": ["责任上限弱化", "审计权缺失"],
+            "clause_descriptions": ["整体赔付范围被明显压缩", "核查与监督能力相关约束被删除"],
+            "contract_snippets": ["责任上限调整为不超过三个月服务费总额"],
+            "focus_terms": ["云服务合同底线", "监督核查与证据配合"],
+        },
+        "query_variants": ["责任上限 审计权 合同红线"],
+    }
+
+    variants = retrieval.build_query_variants(display_query, plan)
+
+    assert variants[0].startswith("客服 SaaS")
+    assert display_query not in variants
+    assert "责任上限 审计权 合同红线" in variants

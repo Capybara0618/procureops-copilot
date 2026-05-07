@@ -124,6 +124,9 @@ class VendorCandidateCreate(BaseModel):
     procurement_notes: str = ""
     handles_company_data: bool = False
     requires_system_integration: bool = False
+    data_processing_description: str = ""
+    integration_description: str = ""
+    security_compliance_description: str = ""
     quoted_amount: float = 0.0
 
 
@@ -144,6 +147,9 @@ class ProcurementAgentReviewRequest(BaseModel):
     procurement_notes: str = ""
     handles_company_data: bool = False
     requires_system_integration: bool = False
+    data_processing_description: str = ""
+    integration_description: str = ""
+    security_compliance_description: str = ""
     quoted_amount: float = 0.0
     supplier_profile: SupplierProfileRead | None = None
     focus_points: str = ""
@@ -316,6 +322,9 @@ class VendorCandidateRead(BaseModel):
     procurement_notes: str
     handles_company_data: bool = False
     requires_system_integration: bool = False
+    data_processing_description: str = ""
+    integration_description: str = ""
+    security_compliance_description: str = ""
     quoted_amount: float = 0.0
     ai_review_summary: str
     structured_review: StructuredReviewRead | None = None

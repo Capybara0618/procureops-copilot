@@ -7,6 +7,8 @@ from pathlib import Path
 
 
 BASE_DIR = Path(__file__).resolve().parents[2]
+DEFAULT_EMBEDDING_MODEL = "BAAI/bge-small-zh-v1.5"
+DEFAULT_EMBEDDING_DIMENSIONS = 512
 
 
 @dataclass(frozen=True)
@@ -18,6 +20,7 @@ class Settings:
     openai_model: str
     embedding_model: str
     embedding_device: str
+    embedding_dimensions: int
     reranker_model: str
     reranker_device: str
     reranker_enabled: bool
@@ -43,6 +46,11 @@ def build_settings(**overrides: object) -> Settings:
     reranker_prewarm_value = overrides.get("reranker_prewarm")
     if reranker_prewarm_value is None:
         reranker_prewarm_value = os.getenv("RERANKER_PREWARM", "true")
+    embedding_model_value = (
+        overrides["embedding_model"]
+        if "embedding_model" in overrides
+        else os.getenv("EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL)
+    )
 
     return Settings(
         app_name=str(overrides.get("app_name") or os.getenv("APP_NAME", "KnowledgeOps Copilot")),
@@ -53,8 +61,12 @@ def build_settings(**overrides: object) -> Settings:
         openai_api_base=str(overrides.get("openai_api_base") or os.getenv("OPENAI_API_BASE", "")),
         openai_api_key=str(overrides.get("openai_api_key") or os.getenv("OPENAI_API_KEY", "")),
         openai_model=str(overrides.get("openai_model") or os.getenv("OPENAI_MODEL", "gpt-4.1-mini")),
-        embedding_model=str(overrides.get("embedding_model") or os.getenv("EMBEDDING_MODEL", "")),
+        embedding_model=str(embedding_model_value),
         embedding_device=str(overrides.get("embedding_device") or os.getenv("EMBEDDING_DEVICE", "cpu")),
+        embedding_dimensions=int(
+            overrides.get("embedding_dimensions")
+            or os.getenv("EMBEDDING_DIMENSIONS", str(DEFAULT_EMBEDDING_DIMENSIONS))
+        ),
         reranker_model=str(overrides.get("reranker_model") or os.getenv("RERANKER_MODEL", "BAAI/bge-reranker-base")),
         reranker_device=str(overrides.get("reranker_device") or os.getenv("RERANKER_DEVICE", "auto")),
         reranker_enabled=str(reranker_enabled_value).lower() in {"1", "true", "yes", "on"},

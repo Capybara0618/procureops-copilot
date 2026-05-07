@@ -28,6 +28,8 @@ def client(tmp_path: Path) -> TestClient:
         database_url=database_url,
         storage_dir=str(storage_dir),
         api_base_url="http://testserver",
+        embedding_model="",
+        embedding_dimensions=48,
         reranker_prewarm=False,
     )
     app = create_app(settings)

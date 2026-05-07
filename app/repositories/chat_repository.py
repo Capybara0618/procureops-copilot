@@ -166,7 +166,7 @@ class ChatRepository:
             candidate_case = {
                 "question": trace.query,
                 "expected_answer": corrected_answer or trace.final_answer,
-                "task_type": trace.intent or "qa",
+                "task_type": trace.intent or "procurement_fit_review",
                 "required_role": trace.user_role,
                 "trace_id": trace_id,
             }

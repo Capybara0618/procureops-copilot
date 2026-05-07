@@ -7,7 +7,25 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.common import Citation, ToolCallRead
 
-TaskMode = Literal["knowledge_qa", "procurement_fit_review", "legal_contract_review"]
+TaskMode = Literal["procurement_fit_review", "legal_contract_review"]
+
+
+class RetrievalContext(BaseModel):
+    review_node: str = ""
+    project: dict[str, object] = Field(default_factory=dict)
+    supplier: dict[str, object] = Field(default_factory=dict)
+    business_context: list[str] = Field(default_factory=list)
+    risk_signals: list[str] = Field(default_factory=list)
+    missing_fields: list[str] = Field(default_factory=list)
+    missing_materials: list[str] = Field(default_factory=list)
+    focus_terms: list[str] = Field(default_factory=list)
+    focus_points: str = ""
+    clause_differences: list[str] = Field(default_factory=list)
+    clause_descriptions: list[str] = Field(default_factory=list)
+    contract_snippets: list[str] = Field(default_factory=list)
+    document_hints: list[str] = Field(default_factory=list)
+    source_type_hints: list[str] = Field(default_factory=list)
+    query_variants: list[str] = Field(default_factory=list)
 
 
 class QueryRequest(BaseModel):
@@ -15,8 +33,9 @@ class QueryRequest(BaseModel):
     session_id: str | None = None
     user_role: str = "manager"
     top_k: int = Field(default=5, ge=1, le=10)
-    task_mode: TaskMode = "knowledge_qa"
+    task_mode: TaskMode
     tool_sequence: list[str] = Field(default_factory=list)
+    retrieval_context: RetrievalContext | None = None
 
 
 class QueryResponse(BaseModel):
@@ -27,7 +46,7 @@ class QueryResponse(BaseModel):
     trace_id: str
     next_action: str
     intent: str
-    task_mode: TaskMode = "knowledge_qa"
+    task_mode: TaskMode
     tool_calls: list[ToolCallRead] = Field(default_factory=list)
     debug_summary: dict[str, object] = Field(default_factory=dict)
 

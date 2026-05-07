@@ -103,7 +103,6 @@ class RetrievalService:
             "bm25": 1.0,
             "semantic": 0.2,
         }
-        self._local_embedding_cache: dict[str, list[float]] = {}
         self.retrieval_cache_ttl_seconds = cache_ttl_seconds
         self.retrieval_cache_max_entries = 128
         self._retrieval_cache: OrderedDict[str, tuple[float, list[RetrievedChunk], dict[str, object]]] = OrderedDict()
@@ -134,17 +133,27 @@ class RetrievalService:
         return concise
 
     def build_query_variants(self, query: str, plan: dict[str, object] | None = None) -> list[str]:
-        variants = [query.strip()]
-        rewritten = self.rewrite_query(query)
-        if rewritten and rewritten not in variants:
-            variants.append(rewritten)
+        context = dict((plan or {}).get("retrieval_context", {}) or {})
+        variants: list[str] = []
+        if context:
+            variants.extend(self._build_context_query_variants(context))
+        else:
+            variants.append(query.strip())
+            rewritten = self.rewrite_query(query)
+            if rewritten and rewritten not in variants:
+                variants.append(rewritten)
 
         if plan:
             for variant in plan.get("query_variants", []):
                 variant_text = str(variant).strip()
                 if variant_text and variant_text not in variants:
                     variants.append(variant_text)
-        return [variant[:240] for variant in variants if variant]
+        if not variants and query.strip():
+            variants.append(query.strip())
+        cleaned = [variant[:240] for variant in variants if variant]
+        if context and "legal" not in str(context.get("review_node", "")):
+            return cleaned[:3]
+        return cleaned
 
     def retrieve(
         self,
@@ -158,6 +167,7 @@ class RetrievalService:
         total_started = perf_counter()
         rewrite_started = perf_counter()
         variants = self.build_query_variants(query, plan)
+        ranking_query = str((plan or {}).get("ranking_query") or (variants[0] if variants else query))
         rewrite_ms = round((perf_counter() - rewrite_started) * 1000, 2)
         task_mode = str((plan or {}).get("task_mode", "knowledge_qa"))
         source_type_hints = [str(item) for item in (plan or {}).get("source_type_hints", [])]
@@ -261,7 +271,7 @@ class RetrievalService:
                 top_k=max(rerank_k, top_k),
             )
             reranked, rerank_debug = self.reranker.rerank(
-                query=query,
+                query=ranking_query,
                 task_mode=task_mode,
                 query_variants=variants,
                 candidates=legal_shortlist,
@@ -272,7 +282,7 @@ class RetrievalService:
             rerank_debug["legal_focus_terms"] = self._extract_legal_focus_terms(" ".join(variants))
         else:
             reranked, rerank_debug = self.reranker.rerank(
-                query=query,
+                query=ranking_query,
                 task_mode=task_mode,
                 query_variants=variants,
                 candidates=merged,
@@ -285,6 +295,8 @@ class RetrievalService:
             "original_query": query,
             "rewritten_query": variants[1] if len(variants) > 1 else query,
             "query_variants": variants,
+            "query_source": "structured_context" if (plan or {}).get("retrieval_context") else "query_text",
+            "ranking_query": ranking_query,
             "document_hints": document_hints,
             "domain_labels": domain_labels,
             "accessible_chunk_count": len(accessible_chunks),
@@ -516,53 +528,7 @@ class RetrievalService:
                 accessible_chunks=accessible_chunks,
             )
 
-        embeddings = [self.embedding_service.embed_text(item) for item in variants if item.strip()]
-        candidates: list[RetrievedChunk] = []
-        for record in accessible_chunks:
-            cache_key = f"{record.chunk_id}:{self.embedding_service.model_name}:{self.embedding_service.device}"
-            embedding_cache = getattr(self, "_local_embedding_cache", {})
-            chunk_embedding = embedding_cache.get(cache_key)
-            if chunk_embedding is None:
-                chunk_embedding = self.embedding_service.embed_text(record.searchable_text)
-                embedding_cache[cache_key] = chunk_embedding
-                self._local_embedding_cache = embedding_cache
-            best_similarity = 0.0
-            for query_embedding in embeddings:
-                best_similarity = max(
-                    best_similarity,
-                    self.embedding_service.cosine_similarity(query_embedding, chunk_embedding),
-                )
-            if best_similarity <= 0:
-                continue
-
-            source_bonus = 0.05 if record.source_type in source_type_hints else 0.0
-            document_bonus = (
-                0.05 if any(hint.lower() in record.searchable_text.lower() for hint in document_hints) else 0.0
-            )
-            total_score = round(best_similarity + source_bonus + document_bonus, 4)
-            candidates.append(
-                RetrievedChunk(
-                    chunk_id=record.chunk_id,
-                    document_id=record.document_id,
-                    document_title=record.document_title,
-                    source_type=record.source_type,
-                    location=record.location,
-                    content=record.content,
-                    heading=record.heading,
-                    score=total_score,
-                    score_breakdown={
-                        "bm25": 0.0,
-                        "semantic": round(best_similarity, 4),
-                        "source_hint": round(source_bonus, 4),
-                        "document_hint": round(document_bonus, 4),
-                        "rrf": 0.0,
-                        "fusion": total_score,
-                    },
-                )
-            )
-
-        candidates.sort(key=lambda item: item.score, reverse=True)
-        return candidates[:candidate_limit]
+        return []
 
     def _semantic_retrieve_with_pgvector(
         self,
@@ -933,6 +899,72 @@ class RetrievalService:
             )
             for chunk in chunks
         ]
+
+    @staticmethod
+    def _build_context_query_variants(context: dict[str, object]) -> list[str]:
+        explicit = RetrievalService._context_list(context, "query_variants")
+        if explicit:
+            return list(dict.fromkeys(item[:240] for item in explicit if item.strip()))[:8]
+
+        focus_terms = RetrievalService._context_list(context, "focus_terms")
+        risk_signals = RetrievalService._context_list(context, "risk_signals")
+        missing_materials = RetrievalService._context_list(context, "missing_fields") or RetrievalService._context_list(context, "missing_materials")
+        business_context = RetrievalService._context_list(context, "business_context")
+        clause_differences = RetrievalService._context_list(context, "clause_differences")
+        clause_descriptions = RetrievalService._context_list(context, "clause_descriptions")
+        contract_snippets = RetrievalService._context_list(context, "contract_snippets")
+        project = context.get("project") if isinstance(context.get("project"), dict) else {}
+        supplier = context.get("supplier") if isinstance(context.get("supplier"), dict) else {}
+
+        variants: list[str] = []
+        review_node = str(context.get("review_node", ""))
+        if "legal" in review_node:
+            variants.extend(
+                [
+                    " ".join([*business_context[:2], *clause_descriptions[:2], *focus_terms[:2]]),
+                    " ".join([*clause_differences[:4], *focus_terms[:3]]),
+                    " ".join([*clause_descriptions[:3], *contract_snippets[:2]]),
+                    " ".join([*focus_terms[:5], "合同红线", "标准模板要求"]),
+                ]
+            )
+        else:
+            project_terms = [
+                str(project.get("category", "")).strip(),
+                str(project.get("data_scope", "")).strip(),
+                str(project.get("summary", "")).strip(),
+            ]
+            supplier_baseline_terms = [
+                str(supplier.get("service_model", "")).strip(),
+                str(supplier.get("profile_summary", "")).strip(),
+            ]
+            supplier_usage_terms = [
+                str(supplier.get("usage_context", "")).strip(),
+                str(supplier.get("data_processing_description", "")).strip(),
+                str(supplier.get("integration_description", "")).strip(),
+                str(supplier.get("security_compliance_description", "")).strip(),
+            ]
+            variants.extend(
+                [
+                    " ".join([*project_terms[:3], *supplier_baseline_terms, "供应商准入", "采购制度依据"]),
+                    " ".join([*risk_signals[:5], *focus_terms[:8]]),
+                ]
+            )
+            if missing_materials:
+                variants.append(" ".join([*missing_materials[:4], "供应商信息完整性", "必填字段", "信息补充要求"]))
+            else:
+                variants.append(" ".join([*supplier_usage_terms, *business_context[:2], *focus_terms[:6]]))
+
+        cleaned = [re.sub(r"\s+", " ", item).strip() for item in variants]
+        return list(dict.fromkeys(item[:240] for item in cleaned if item.strip()))[:3]
+
+    @staticmethod
+    def _context_list(context: dict[str, object], key: str) -> list[str]:
+        value = context.get(key, [])
+        if isinstance(value, str):
+            return [value.strip()] if value.strip() else []
+        if not isinstance(value, list):
+            return []
+        return [str(item).strip() for item in value if str(item).strip()]
 
     @staticmethod
     def _dedupe_fragments(fragments: list[str]) -> list[str]:

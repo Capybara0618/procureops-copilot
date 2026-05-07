@@ -508,11 +508,11 @@ def test_procurement_agent_review_can_assess_unsaved_vendor_draft(client, auth_h
             "source_url": "https://example.com/databridge",
             "contact_email": "bd@databridge.example.com",
             "profile_summary": "提供客服数据分析与工单协同能力，支持 SaaS 方式接入。",
-            "procurement_notes": "已线下比较服务能力和报价，准备先做准入判断再决定是否绑定。",
+            "procurement_notes": "处理客户聊天记录、工单内容和附件，通过 API 对接内部客服系统，供应商提供加密和安全事件响应说明。",
             "handles_company_data": True,
             "requires_system_integration": True,
             "quoted_amount": 820000,
-            "focus_points": "重点关注是否涉及客户数据处理以及还缺哪些准入材料。",
+            "focus_points": "重点关注是否涉及客户数据处理以及是否需要补充供应商信息。",
             "top_k": 5,
         },
     )
@@ -523,6 +523,35 @@ def test_procurement_agent_review_can_assess_unsaved_vendor_draft(client, auth_h
     assert payload["assessment"]["review_kind"] == "procurement_agent_review"
     assert payload["assessment"]["check_items"]
     assert "供应商名称" in payload["generated_query"]
+
+
+def test_procurement_agent_review_collects_missing_supplier_info_before_rag(client, auth_headers):
+    project, _business_headers, _manager_headers, procurement_headers = reach_procurement_stage(client, auth_headers)
+    project_id = project["id"]
+
+    review_response = client.post(
+        f"/projects/{project_id}/procurement-agent-review",
+        headers=procurement_headers,
+        json={
+            "vendor_name": "DataBridge Cloud",
+            "source_platform": "官网",
+            "source_url": "https://example.com/databridge",
+            "profile_summary": "提供客服数据分析与工单协同能力，支持 SaaS 方式接入。",
+            "procurement_notes": "处理客户聊天记录和工单附件，通过 API 对接内部客服系统。",
+            "handles_company_data": True,
+            "requires_system_integration": True,
+            "quoted_amount": 820000,
+            "top_k": 5,
+        },
+    )
+
+    assert review_response.status_code == 200, review_response.text
+    payload = review_response.json()
+    assert payload["review"]["next_action"] == "collect_info"
+    assert payload["review"]["citations"] == []
+    assert payload["assessment"]["recommendation"] == "needs_required_info"
+    assert "供应商联系邮箱" in payload["assessment"]["missing_materials"]
+    assert any(item["tool_name"] == "check_required_info" for item in payload["review"]["tool_calls"])
 
 
 def test_procurement_material_upload_can_extract_vendor_draft(client, auth_headers):
