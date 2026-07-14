@@ -3,9 +3,17 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_db, get_evaluation_service, require_roles
+from app.api.dependencies import get_db, get_evaluation_service, get_procurement_benchmark_service, require_roles
 from app.schemas.auth import UserProfileRead
-from app.schemas.evaluation import EvalCaseCreate, EvalCaseRead, EvalRunRead, EvalRunRequest
+from app.schemas.evaluation import (
+    EvalCaseCreate,
+    EvalCaseRead,
+    EvalRunRead,
+    EvalRunRequest,
+    ProcurementBenchmarkRead,
+    ProcurementBenchmarkRequest,
+)
+from app.services.evaluation.procurement_benchmark import ProcurementBenchmarkService
 from app.services.evaluation.service import EvaluationService
 
 
@@ -60,3 +68,13 @@ def get_evaluation_run(
     if run is None:
         raise HTTPException(status_code=404, detail="Evaluation run not found.")
     return run
+
+
+@router.post("/procurement-review/run", response_model=ProcurementBenchmarkRead)
+def run_procurement_review_benchmark(
+    payload: ProcurementBenchmarkRequest,
+    db: Session = Depends(get_db),
+    benchmark_service: ProcurementBenchmarkService = Depends(get_procurement_benchmark_service),
+    _: UserProfileRead = Depends(require_roles("admin")),
+) -> ProcurementBenchmarkRead:
+    return benchmark_service.run(db, payload)

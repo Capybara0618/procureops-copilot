@@ -1,26 +1,96 @@
 services:
+  app:
+    build:
+      context: .
+      args:
+        INSTALL_EXTRAS: ${INSTALL_EXTRAS:-ml}
+    container_name: procureops-app
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/knowledgeops
+      REDIS_URL: redis://redis:6379/0
+      TASK_QUEUE_MODE: redis_rq
+      TASK_QUEUE_NAME: procureops-indexing
+      OPENAI_API_BASE: ${OPENAI_API_BASE:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      OPENAI_TIMEOUT_SECONDS: ${OPENAI_TIMEOUT_SECONDS:-20}
+      OPENAI_MAX_RETRIES: ${OPENAI_MAX_RETRIES:-2}
+      OPENAI_MAX_CONCURRENCY: ${OPENAI_MAX_CONCURRENCY:-4}
+      OPENAI_MAX_OUTPUT_TOKENS: ${OPENAI_MAX_OUTPUT_TOKENS:-1200}
+      EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-sentence_transformer}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-zh-v1.5}
+      RERANKER_PREWARM: ${RERANKER_PREWARM:-false}
+      DEMO_MODE: ${DEMO_MODE:-false}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - app_uploads:/app/data/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  worker:
+    build:
+      context: .
+      args:
+        INSTALL_EXTRAS: ${INSTALL_EXTRAS:-ml}
+    container_name: procureops-worker
+    restart: unless-stopped
+    command: ["rq", "worker", "--url", "redis://redis:6379/0", "--with-scheduler", "procureops-indexing"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/knowledgeops
+      REDIS_URL: redis://redis:6379/0
+      TASK_QUEUE_MODE: redis_rq
+      TASK_QUEUE_NAME: procureops-indexing
+      EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-sentence_transformer}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-zh-v1.5}
+      EMBEDDING_DEVICE: ${EMBEDDING_DEVICE:-cpu}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-512}
+      RERANKER_ENABLED: "false"
+      DEMO_MODE: "false"
+    volumes:
+      - app_uploads:/app/data/uploads
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      disable: true
   postgres:
     image: pgvector/pgvector:pg16
     container_name: knowledgeops-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: knowledgeops
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d knowledgeops"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
   redis:
     image: redis:7-alpine
     container_name: knowledgeops-redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     command: redis-server --save 60 1 --loglevel warning
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
 volumes:
   postgres_data:
   redis_data:
+  app_uploads:

@@ -525,7 +525,7 @@ def test_procurement_agent_review_can_assess_unsaved_vendor_draft(client, auth_h
     assert "供应商名称" in payload["generated_query"]
 
 
-def test_procurement_agent_review_collects_missing_supplier_info_before_rag(client, auth_headers):
+def test_procurement_agent_review_collects_missing_supplier_info_with_policy_evidence(client, auth_headers):
     project, _business_headers, _manager_headers, procurement_headers = reach_procurement_stage(client, auth_headers)
     project_id = project["id"]
 
@@ -548,7 +548,8 @@ def test_procurement_agent_review_collects_missing_supplier_info_before_rag(clie
     assert review_response.status_code == 200, review_response.text
     payload = review_response.json()
     assert payload["review"]["next_action"] == "collect_info"
-    assert payload["review"]["citations"] == []
+    assert payload["review"]["citations"]
+    assert all(item["document_title"] and item["snippet"] for item in payload["review"]["citations"])
     assert payload["assessment"]["recommendation"] == "needs_required_info"
     assert "供应商联系邮箱" in payload["assessment"]["missing_materials"]
     assert any(item["tool_name"] == "check_required_info" for item in payload["review"]["tool_calls"])

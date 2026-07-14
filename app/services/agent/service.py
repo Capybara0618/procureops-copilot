@@ -17,7 +17,7 @@ from app.services.agent.workflow import KnowledgeGraphBuilder
 from app.services.retrieval.service import RetrievalService
 
 
-class KnowledgeOpsAgentService:
+class ProcureOpsAgentService:
     def __init__(
         self,
         *,

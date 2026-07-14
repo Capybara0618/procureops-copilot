@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import logging
 from pathlib import Path
+import re
+from time import perf_counter
+import uuid
 
 from fastapi import FastAPI, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text as sql_text
 
 from app.api.routes.auth import router as auth_router
 from app.api.routes.chat import router as chat_router
@@ -14,85 +19,11 @@ from app.api.routes.knowledge import router as knowledge_router
 from app.api.routes.projects import router as projects_router
 from app.api.routes.trace import router as trace_router
 from app.core.config import Settings, get_settings
-from app.core.container import AppContainer
+from app.core.factory import create_container
 from app.db.init_db import init_db
-from app.db.session import create_session_factory
-from app.repositories.auth_repository import AuthRepository
-from app.repositories.chat_repository import ChatRepository
-from app.repositories.document_repository import DocumentRepository
-from app.repositories.evaluation_repository import EvaluationRepository
-from app.repositories.project_repository import ProjectRepository
-from app.services.agent.llm import LLMClient
-from app.services.agent.service import KnowledgeOpsAgentService
-from app.services.auth_service import AuthService
-from app.services.cache_backend import RedisJsonCacheBackend
-from app.services.evaluation.service import EvaluationService
-from app.services.ingestion.connectors import DocumentParser
-from app.services.ingestion.service import IngestionService
-from app.services.project_service import ProjectService
-from app.services.retrieval.embeddings import EmbeddingService
-from app.services.retrieval.service import RetrievalService
 
 
-def create_container(settings: Settings) -> AppContainer:
-    session_factory = create_session_factory(settings)
-    embedding_service = EmbeddingService(
-        model_name=settings.embedding_model,
-        device=settings.embedding_device,
-        fallback_dimensions=settings.embedding_dimensions,
-    )
-    document_repository = DocumentRepository()
-    retrieval_service = RetrievalService(
-        document_repository,
-        embedding_service,
-        cache_backend=RedisJsonCacheBackend(
-            redis_url=settings.redis_url,
-            key_prefix=settings.redis_key_prefix,
-        ),
-        cache_ttl_seconds=float(settings.retrieval_cache_ttl_seconds),
-        reranker_model=settings.reranker_model,
-        reranker_device=settings.reranker_device,
-        reranker_enabled=settings.reranker_enabled,
-        reranker_max_length=settings.reranker_max_length,
-    )
-    ingestion_service = IngestionService(
-        settings=settings,
-        repository=document_repository,
-        parser=DocumentParser(),
-        embedding_service=embedding_service,
-        session_factory=session_factory,
-    )
-    llm_client = LLMClient(
-        api_base=settings.openai_api_base,
-        api_key=settings.openai_api_key,
-        model=settings.openai_model,
-    )
-    agent_service = KnowledgeOpsAgentService(
-        chat_repository=ChatRepository(),
-        retrieval_service=retrieval_service,
-        llm_client=llm_client,
-    )
-    evaluation_service = EvaluationService(
-        repository=EvaluationRepository(),
-        agent_service=agent_service,
-    )
-    auth_service = AuthService(repository=AuthRepository())
-    project_service = ProjectService(
-        repository=ProjectRepository(),
-        agent_service=agent_service,
-        storage_dir=settings.storage_dir,
-    )
-    return AppContainer(
-        settings=settings,
-        session_factory=session_factory,
-        embedding_service=embedding_service,
-        retrieval_service=retrieval_service,
-        ingestion_service=ingestion_service,
-        agent_service=agent_service,
-        auth_service=auth_service,
-        evaluation_service=evaluation_service,
-        project_service=project_service,
-    )
+logger = logging.getLogger("procureops.http")
 
 
 def create_app(settings_override: Settings | None = None) -> FastAPI:
@@ -105,6 +36,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         settings.storage_dir.mkdir(parents=True, exist_ok=True)
         app.state.container = container
         init_db(container.session_factory, embedding_dimensions=settings.embedding_dimensions)
+        container.embedding_service.ensure_ready()
 
         db = container.session_factory()
         try:
@@ -116,7 +48,12 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         if settings.reranker_enabled and settings.reranker_prewarm:
             container.retrieval_service.prewarm_reranker()
 
-        yield
+        try:
+            yield
+        finally:
+            engine = container.session_factory.kw.get("bind")
+            if engine is not None:
+                engine.dispose()
 
     app = FastAPI(title=settings.app_name, lifespan=lifespan)
     app.state.container = container
@@ -129,7 +66,23 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def disable_frontend_cache(request: Request, call_next):
+        started = perf_counter()
+        incoming_request_id = request.headers.get("X-Request-ID", "").strip()
+        safe_request_id = re.sub(r"[^A-Za-z0-9._:-]", "", incoming_request_id)[:64]
+        request_id = safe_request_id or str(uuid.uuid4())
+        request.state.request_id = request_id
         response = await call_next(request)
+        duration_ms = round((perf_counter() - started) * 1000, 2)
+        response.headers["X-Request-ID"] = request_id
+        response.headers["X-Process-Time-Ms"] = str(duration_ms)
+        logger.info(
+            "request_complete method=%s path=%s status=%s duration_ms=%s request_id=%s",
+            request.method,
+            request.url.path,
+            response.status_code,
+            duration_ms,
+            request_id,
+        )
         if request.url.path.startswith("/app"):
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
             response.headers["Pragma"] = "no-cache"
@@ -146,6 +99,32 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "app": settings.app_name}
+
+    @app.get("/ready")
+    def ready():
+        db = container.session_factory()
+        try:
+            db.execute(sql_text("SELECT 1"))
+            database_status = "ready"
+        except Exception as exc:
+            logger.exception("readiness_database_failed")
+            return JSONResponse(
+                status_code=503,
+                content={"status": "not_ready", "database": "unavailable", "error": type(exc).__name__},
+            )
+        finally:
+            db.close()
+
+        cache_stats = container.retrieval_service.cache_stats()
+        embedding_status = container.embedding_service.runtime_info()
+        return {
+            "status": "ready",
+            "database": database_status,
+            "retrieval_cache": cache_stats.get("backend", "memory"),
+            "task_queue": container.task_dispatcher.runtime_info(),
+            "llm": container.agent_service.llm_client.runtime_info(),
+            "embedding": embedding_status,
+        }
 
     return app
 

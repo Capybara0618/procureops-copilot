@@ -1,120 +1,181 @@
-# KnowledgeOps Copilot
+# ProcureOps Copilot
 
-KnowledgeOps Copilot 是一个面向企业知识运营场景的 `RAG + Agent` 平台。它不是单纯的聊天机器人，而是把知识接入、混合检索、Agent 编排、引用校验、权限控制、Trace 审计、反馈闭环和离线评测串成一条完整业务链路。
+面向企业采购、供应商准入与合同法务审查的 **可审计 RAG + Agent 协同平台**。
 
-项目面向实习和初级后端/AI 应用岗位展示，重点体现“能把 AI 能力落到真实业务系统里”的工程能力。
+它不是“上传 PDF 后聊天”的通用 Demo，而是把业务申请、经理审批、供应商比选、合同红线审查、人工决策和签署归档串成一条完整流程；Agent 在采购和法务节点中负责路由、证据检索、跨文档对比、结构化生成、证据重试与引用校验，但不替代人类做最终批准或法律判断。
 
-## 项目亮点
+## 为什么值得展示
 
-- 文档接入：支持 Markdown、CSV FAQ、PDF、DOCX 和网页文本解析
-- 检索链路：支持关键词召回、确定性 embedding、重排、上下文压缩和缓存
-- Agent 工作流：包含 `Intent Router`、`Retrieval Planner`、`Tool Executor`、`Answer Composer`、`Citation Verifier`
-- 可审计回答：每次问答返回引用、置信度、`trace_id` 和节点执行轨迹
-- 业务权限：内置业务、经理、采购、法务、管理员等角色视角
-- 评测闭环：支持离线评测、失败样本标记、反馈收集和审计复盘
-- 本地可跑：没有外部模型 API Key 时，也能用 fallback 模型演示主流程
+- **真实业务闭环**：业务、经理、采购、法务、管理员五种角色共同推进采购项目。
+- **真正可配置的 Agent**：配置 OpenAI-compatible 模型后，模型参与意图路由、检索规划和 grounded answer；无 Key 时使用明确标记的确定性 fallback。
+- **可审计而非黑盒**：每次运行保存 `trace_id`、7 个工作流节点、工具输入输出、检索得分、模型运行模式、节点耗时和引用验证结果。
+- **证据不足会自我修正**：引用缺失、冲突或覆盖率不足时扩大召回范围重试；仍不足则转为澄清或拒答。
+- **检索链路可解释**：BM25 + pgvector + RRF，法务场景可接 CrossEncoder reranker，并返回完整 score breakdown。
+- **质量可以量化**：内置基准样本、Recall@K、动作准确率、答案关键点覆盖、Grounded Token Coverage、Pass Rate 和失败归因。
+- **具备工程交付形态**：Alembic、Redis、PostgreSQL/pgvector、Docker Compose、健康检查、CI、Ruff 和 80% 覆盖率门槛。
 
-## 技术栈
+## Agent 执行链路
 
-- 后端：FastAPI、SQLAlchemy、Pydantic
-- 数据库：PostgreSQL，开发和测试环境也支持 SQLite fallback
-- 检索：混合检索、确定性 embedding、可选 reranker、Redis 检索缓存
-- Agent：LangGraph，带本地 fallback runner
-- 前端：FastAPI 静态挂载的原生 Web 控制台，入口为 `/app/`
-- 测试：pytest，覆盖知识接入、检索、权限、问答、采购流程和评测
+```mermaid
+flowchart LR
+    A["用户问题 + 项目上下文"] --> B["意图路由"]
+    B --> C["检索规划"]
+    C --> D["工具选择"]
+    D --> E["知识检索 / 证据对比"]
+    E --> F["Grounded Answer"]
+    F --> G{"引用充分?"}
+    G -- 否 --> H["扩大 Top-K 与查询变体"]
+    H --> E
+    G -- 是 --> I["引用校验"]
+    I --> J["人工确认 / 流程推进"]
+```
+
+Trace 会明确记录每个决策来自 `model`、`request_constraint`、`policy_guardrail` 还是 `deterministic_fallback`，避免把规则结果包装成模型能力。
+
+## 功能地图
+
+### 采购与法务流程
+
+`业务申请 → 经理审批 → 采购寻源与多供应商比选 → 法务合同审查 → 签署归档`
+
+- 阶段任务、必备材料、阻塞原因和允许动作
+- 供应商资料抽取、完整性 Gate、准入审查和人工选择
+- 我方合同与对方 Redline 上传、OCR、条款差异和红线风险
+- 退回、撤回、取消、签署、归档快照和完整时间线
+- 按角色控制项目可见范围、字段脱敏和知识访问范围
+
+### 知识与检索
+
+- Markdown、CSV FAQ、PDF、扫描 PDF OCR、DOCX、纯文本和受控网页接入
+- 标题层级保留、句子边界切块、Chunk overlap 和 SHA-256 去重
+- BM25、pgvector cosine search、RRF、领域提示和可选 reranker
+- 内存 + Redis 两级检索缓存及 Embedding LRU 缓存
+- 稳定哈希 fallback embedding，跨进程结果可复现
+
+### 安全与治理
+
+- scrypt 加盐密码、Session 过期和注销失效
+- 上传大小/类型限制，网页接入阻止私网地址、凭据 URL 和危险重定向
+- Grounded generation 要求模型使用 `[1]` 形式引用；无效引用自动降级
+- Prompt Injection 边界、最终决策 Human-in-the-loop、Trace 搜索仅管理员可用
 
 ## 快速开始
 
-启动依赖服务：
+### 一条命令启动完整环境
 
 ```bash
+cp .env.example .env
+# Edit .env: set a strong POSTGRES_PASSWORD; for local demo accounts only, set DEMO_MODE=true.
+docker compose up --build
+```
+
+打开：
+
+- Web 控制台：`http://localhost:8000/app/`
+- OpenAPI：`http://localhost:8000/docs`
+- Liveness：`http://localhost:8000/health`
+- Readiness：`http://localhost:8000/ready`
+
+Compose 会启动 API、独立 RQ Worker、PostgreSQL/pgvector 和 Redis，并在 API 启动前执行 `alembic upgrade head`。
+
+### 本地开发
+
+```powershell
+uv sync --extra dev
 docker compose up -d postgres redis
+$env:DATABASE_URL = "postgresql+psycopg://postgres:postgres@localhost:5432/knowledgeops"
+$env:REDIS_URL = "redis://localhost:6379/0"
+$env:TASK_QUEUE_MODE = "redis_rq"
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload
+# 在另一个终端运行：uv run rq worker --url redis://localhost:6379/0 procureops-indexing
 ```
 
-创建虚拟环境并安装依赖：
+如果需要本地 Sentence Transformer Embedding 和 CrossEncoder Reranker：
 
-```bash
-python -m venv .venv
-.venv\Scripts\activate
-pip install -e .[dev]
+```powershell
+uv sync --extra dev --extra ml --extra ocr
+docker build --build-arg INSTALL_EXTRAS=ml,ocr -t procureops-copilot:full .
 ```
 
-准备环境变量。可以复制 `.env.example`，也可以直接在当前 shell 设置：
+Compose 默认通过 `INSTALL_EXTRAS=ml` 安装 Sentence Transformer 与 Reranker，确保真实向量后端不会静默降级；扫描件 OCR 仍是可选依赖。希望使用轻量稳定哈希模式时，可显式设置 `INSTALL_EXTRAS=` 与 `EMBEDDING_BACKEND=stable_hash`。
+
+可选真实模型配置：
 
 ```env
-DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/knowledgeops
-REDIS_URL=redis://localhost:6379/0
+OPENAI_API_BASE=https://api.openai.com/v1
+# Alternatively, use OPENAI_BASE_URL for compatible gateways.
+OPENAI_API_KEY=your-key
+OPENAI_MODEL=gpt-4o-mini
 ```
 
-启动应用：
+没有 Key 时主流程仍可运行，但 Trace 会把运行模式标记为 `deterministic_fallback`。
 
-```bash
-uvicorn app.main:app --reload
+## 演示账号
+
+| 账号 | 密码 | 角色 |
+|---|---|---|
+| `business` | `business` | 业务发起部门 |
+| `manager` | `manager` | 上级审批 |
+| `procurement` | `procurement` | 采购部门 |
+| `legal` | `legal` | 法务部门 |
+| `admin` | `admin` | 平台管理员 |
+
+这些账号只会在 `DEMO_MODE=true` 时创建，用于本地演示；生产部署保持 `DEMO_MODE=false` 并接入企业 IdP/OIDC。
+
+## 推荐的 5 分钟演示
+
+1. 业务账号创建采购申请并提交经理审批。
+2. 采购账号上传供应商材料，展示资料 Gate、RAG 依据和结构化准入结论。
+3. 选择供应商后进入法务阶段，上传我方合同与对方修改版 PDF。
+4. 展示条款差异、红线风险、引用证据和 Human-in-the-loop 决策。
+5. 管理员打开 Trace，说明模型/降级模式、工具调用、重检索原因和节点耗时。
+6. 运行离线评测，展示 Pass Rate、失败类型和回归结果。
+
+## 验证
+
+```powershell
+uv run ruff check app tests
+uv run pytest --cov=app --cov-report=term --cov-fail-under=80 -q
 ```
 
-打开浏览器访问：
+### 已保存的评测证据
 
-- 后端健康检查：`http://localhost:8000/health`
-- Web 控制台：`http://localhost:8000/app/`
-- OpenAPI 文档：`http://localhost:8000/docs`
+- 100 例业务契约回归：BM25 与 Hybrid RRF 均为 100% Pass Rate；这是固定规则契约测试，不称为开放世界准确率。
+- 20 例真实 `gpt-4o-mini`：32 次模型请求、32 次成功、0 失败、51,778 tokens，平均每例 17.63 秒。
+- 20 例难检索消融：Hybrid 相比 BM25 将 Hit@5 从 95% 提升到 100%、MRR 从 0.6667 提升到 0.6833；平均检索延迟从 16.27ms 增至 148.91ms。
 
-## 测试
+JSON、逐例 CSV、复现命令和指标边界见 [评测方法](docs/evaluation.md)。
 
-本地完整测试：
+数据库迁移可独立验证：
 
-```bash
-.venv\Scripts\python.exe -m pytest -q
+```powershell
+$env:DATABASE_URL = "sqlite:///./migration_check.sqlite3"
+uv run alembic upgrade head
+uv run alembic downgrade base
 ```
 
-测试夹具会自动准备临时数据库和样例知识数据，不依赖外部模型 API。
+## 技术栈
 
-## 推荐演示流程
+- 后端：FastAPI、SQLAlchemy 2、Pydantic 2、Alembic
+- Agent：LangGraph、OpenAI-compatible structured output、本地确定性 fallback
+- RAG：BM25、pgvector、RRF、Sentence Transformers、CrossEncoder
+- 基础设施：PostgreSQL 16、pgvector、Redis 7、Docker Compose
+- 文档：pypdf、PyMuPDF、RapidOCR、python-docx、BeautifulSoup
+- 前端：React 18 + HTM 的轻量单页控制台
+- 质量：pytest、pytest-cov、Ruff、GitHub Actions
 
-1. 使用管理员账号登录 Web 控制台。
-2. 在知识库页面上传 `data/` 下的采购和法务样例文档。
-3. 用采购、法务或管理员角色进入审查助手，提一个对比类问题，例如：“对比标准 MSA 和供应商红线版本，哪些条款需要升级给法务复核？”
-4. 打开返回结果中的 `trace_id`，展示检索证据、Agent 节点和引用校验过程。
-5. 运行一次离线评测，讲清楚召回、引用覆盖和失败样本如何帮助后续迭代。
+## 深入阅读
 
-## 核心 API
+- [真实架构与信任边界](docs/architecture.md)
+- [评测方法](docs/evaluation.md)
+- [本地开发与迁移](docs/development.md)
+- [面试讲解与追问](docs/interview-guide.md)
+- [5 分钟演示脚本](docs/demo-script.md)
+- [简历与投递材料](docs/resume-and-application-kit.md)
+- [公开投递检查清单](docs/release-checklist.md)
+- [发布验证报告](docs/verification-report.md)
 
-- `POST /auth/login`
-- `GET /auth/me`
-- `POST /knowledge/upload`
-- `POST /knowledge/reindex`
-- `GET /knowledge/sources`
-- `POST /chat/query`
-- `GET /chat/sessions/{session_id}`
-- `POST /chat/feedback`
-- `GET /trace/{trace_id}`
-- `POST /eval/run`
-- `GET /eval/runs/{run_id}`
-- `GET /projects`
+## 工程边界
 
-## 阅读顺序
-
-如果是第一次看这个项目，建议按下面顺序：
-
-1. [docs/architecture.md](docs/architecture.md)：先理解整体链路。
-2. [app/main.py](app/main.py)：看应用如何组装依赖、路由和生命周期。
-3. [app/api/routes/chat.py](app/api/routes/chat.py)：从一次问答请求进入。
-4. [app/services/agent/service.py](app/services/agent/service.py)：看 Agent 服务如何组织一次回答。
-5. [app/services/agent/workflow.py](app/services/agent/workflow.py)：看工作流节点。
-6. [app/services/retrieval/service.py](app/services/retrieval/service.py)：看检索、重排、缓存和上下文压缩。
-7. [app/services/ingestion/service.py](app/services/ingestion/service.py)：看知识接入和索引。
-8. [docs/development.md](docs/development.md)：看本地开发、测试和后续工程化路线。
-
-## 简历表述
-
-- 构建了一个面向企业采购和法务知识审查场景的 `RAG + Agent` 平台，覆盖文档接入、混合检索、引用式回答、角色权限控制、Trace 审计和离线评测。
-- 设计并实现了 5 阶段 Agent 工作流，用于任务路由、检索规划、工具执行、答案生成和引用校验。
-- 实现了可本地演示的 fallback LLM 与 fallback embedding，降低环境依赖，同时保留 OpenAI 兼容模型和 reranker 的扩展入口。
-- 建立了覆盖核心业务链路的 pytest 测试集，支持知识接入、权限、问答、项目流程和评测模块的回归验证。
-
-## 生产化改进方向
-
-- 使用 Alembic 管理数据库迁移，替代运行时补列逻辑。
-- 将大型业务服务拆分为采购流程、供应商、合同审查、归档、AI 审查等独立模块。
-- 将 demo 账号和 SHA256 密码方案替换为生产级认证，例如 bcrypt/argon2、token 过期和刷新机制。
-- 引入 CI，自动执行 lint、type check、pytest 和最小端到端 smoke test。
-- 接入真实 embedding 模型、pgvector 检索和线上可观测系统。
+当前版本是可运行、可测试的作品集项目，不宣称已经完成企业生产部署。文档索引已使用 Redis/RQ 独立 Worker；生产环境仍应补充 OIDC/SSO、密钥托管、恶意文件扫描、多租户隔离、分布式 Trace 和正式 SLO。仓库会明确呈现这些边界，而不是用“生产级”三个字掩盖它们。

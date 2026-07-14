@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 from sqlalchemy.orm import sessionmaker
 
 from app.models.base import Base
@@ -60,6 +60,8 @@ RUNTIME_COLUMN_PATCHES: dict[str, dict[str, str]] = {
     },
     "eval_cases": {
         "knowledge_domain": "VARCHAR(100) DEFAULT 'general'",
+        "expected_action": "VARCHAR(30) DEFAULT 'answer'",
+        "required_answer_terms": "TEXT DEFAULT ''",
     },
     "eval_runs": {
         "failure_tag_counts_json": "TEXT DEFAULT '{}'",
@@ -81,13 +83,60 @@ RUNTIME_COLUMN_PATCHES: dict[str, dict[str, str]] = {
 }
 
 
+EXPECTED_SCHEMA_REVISION = "20260713_0001"
+
+
 def init_db(session_factory: sessionmaker, *, embedding_dimensions: int = 512) -> None:
+    engine = session_factory.kw["bind"]
+    if engine.dialect.name == "sqlite":
+        Base.metadata.create_all(bind=engine)
+        return
+    _assert_migrated_schema(engine, embedding_dimensions=embedding_dimensions)
+
+
+def prepare_legacy_schema(session_factory: sessionmaker, *, embedding_dimensions: int = 512) -> None:
+    """One-time compatibility path used only by the explicit legacy adoption command."""
     engine = session_factory.kw["bind"]
     Base.metadata.create_all(bind=engine)
     _ensure_pgvector_runtime(engine, embedding_dimensions=embedding_dimensions)
     _ensure_runtime_columns(engine)
     _normalize_legacy_procurement_stages(engine)
     _ensure_pgvector_index(engine)
+
+
+def _assert_migrated_schema(engine, *, embedding_dimensions: int) -> None:
+    inspector = inspect(engine)
+    if "alembic_version" not in inspector.get_table_names():
+        raise RuntimeError(
+            "Database has no Alembic revision. Run 'alembic upgrade head' for a new database, "
+            "or 'python scripts/adopt_legacy_database.py --yes' for an existing demo database."
+        )
+    with engine.connect() as connection:
+        revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one_or_none()
+        if revision != EXPECTED_SCHEMA_REVISION:
+            raise RuntimeError(
+                f"Database revision {revision or 'missing'} is not current; expected {EXPECTED_SCHEMA_REVISION}. "
+                "Run 'alembic upgrade head'."
+            )
+        if engine.dialect.name == "postgresql":
+            vector_type = connection.execute(
+                text(
+                    """
+                    SELECT format_type(a.atttypid, a.atttypmod)
+                    FROM pg_attribute a
+                    JOIN pg_class c ON a.attrelid = c.oid
+                    WHERE c.relname = 'chunks'
+                      AND a.attname = 'embedding_vector'
+                      AND NOT a.attisdropped
+                    """
+                )
+            ).scalar_one_or_none()
+            expected_type = f"vector({max(int(embedding_dimensions or 512), 1)})"
+            if vector_type != expected_type:
+                raise RuntimeError(
+                    f"Embedding schema mismatch: database uses {vector_type or 'no vector column'}, "
+                    f"but configuration requires {expected_type}. Create an explicit migration and reindex."
+                )
 
 
 def _ensure_runtime_columns(engine) -> None:

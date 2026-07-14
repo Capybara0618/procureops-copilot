@@ -1,6 +1,5 @@
 from app.services.project_service import ProjectService
-from app.services.retrieval.embeddings import EmbeddingService
-from app.services.retrieval.service import RetrievalService, RetrievedChunk
+from app.services.retrieval.service import RetrievedChunk
 
 
 def test_uploaded_legal_contract_comparison_detects_weakened_redlines():

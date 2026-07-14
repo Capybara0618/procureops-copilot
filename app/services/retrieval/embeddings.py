@@ -24,7 +24,20 @@ def tokenize_text(text: str) -> list[str]:
 
 
 class EmbeddingService:
-    def __init__(self, *, model_name: str = "", device: str = "cpu", fallback_dimensions: int = 48) -> None:
+    ALLOWED_BACKENDS = {"auto", "sentence_transformer", "stable_hash"}
+
+    def __init__(
+        self,
+        *,
+        backend: str = "auto",
+        model_name: str = "",
+        device: str = "cpu",
+        fallback_dimensions: int = 48,
+    ) -> None:
+        normalized_backend = (backend or "auto").strip().lower()
+        if normalized_backend not in self.ALLOWED_BACKENDS:
+            raise ValueError(f"Unsupported embedding backend: {backend}")
+        self.backend = normalized_backend
         self.model_name = model_name.strip()
         self.device = device
         self.fallback_dimensions = fallback_dimensions
@@ -59,6 +72,10 @@ class EmbeddingService:
             self._store_cache(cache_key, values)
             return values
 
+        if self.backend == "sentence_transformer":
+            reason = self._load_error or "sentence-transformer model is unavailable"
+            raise RuntimeError(f"Required embedding backend is unavailable: {reason}")
+
         vector = [0.0] * self.fallback_dimensions
         tokens = tokenize_text(text)
         if not tokens:
@@ -66,7 +83,11 @@ class EmbeddingService:
             return vector
 
         for token in tokens:
-            index = hash(token) % self.fallback_dimensions
+            # Python's built-in hash is intentionally randomized per process.
+            # Using it here makes persisted fallback vectors incompatible with
+            # query vectors produced after an application restart.
+            digest = hashlib.blake2b(token.encode("utf-8"), digest_size=8).digest()
+            index = int.from_bytes(digest, byteorder="big", signed=False) % self.fallback_dimensions
             vector[index] += 1.0
 
         norm = math.sqrt(sum(value * value for value in vector))
@@ -80,7 +101,10 @@ class EmbeddingService:
     def _load_model(self):
         if self._model is not None:
             return self._model
+        if self.backend == "stable_hash":
+            return None
         if not self.model_name:
+            self._load_error = "embedding model name is empty"
             return None
 
         model_path = Path(self.model_name)
@@ -117,6 +141,25 @@ class EmbeddingService:
     @property
     def load_error(self) -> str:
         return self._load_error
+
+    def ensure_ready(self) -> None:
+        if self.backend != "sentence_transformer":
+            return
+        if self._load_model() is None:
+            reason = self._load_error or "unknown model loading error"
+            raise RuntimeError(f"Sentence-transformer embedding startup check failed: {reason}")
+
+    def runtime_info(self) -> dict[str, object]:
+        active_backend = "sentence_transformer" if self._using_sentence_transformer else "stable_hash"
+        return {
+            "requested_backend": self.backend,
+            "active_backend": active_backend,
+            "ready": self.backend != "sentence_transformer" or self._using_sentence_transformer,
+            "model": self.model_name if self._using_sentence_transformer else "stable-hash-v1",
+            "requested_model": self.model_name,
+            "dimensions": self.dimensions,
+            "load_error": self._load_error,
+        }
 
     def cache_stats(self) -> dict[str, int]:
         return {

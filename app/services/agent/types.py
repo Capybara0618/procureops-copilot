@@ -16,6 +16,7 @@ class AgentState(TypedDict):
     trace_id: str
     requested_tools: list[str]
     retrieval_context: NotRequired[dict[str, object]]
+    route_decision: NotRequired[dict[str, object]]
     retrieval_plan: NotRequired[dict[str, object]]
     tool_sequence: NotRequired[list[str]]
     resolved_tool_sequence: NotRequired[list[dict[str, object]]]
@@ -31,6 +32,7 @@ class AgentState(TypedDict):
     confidence: NotRequired[float]
     next_action: NotRequired[str]
     verification_debug: NotRequired[dict[str, object]]
+    generation_debug: NotRequired[dict[str, object]]
     pre_retry_verification_debug: NotRequired[dict[str, object]]
     evidence_retry_debug: NotRequired[dict[str, object]]
     evidence_retry_round: NotRequired[int]

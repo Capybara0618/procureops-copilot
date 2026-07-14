@@ -4,11 +4,11 @@ import asyncio
 import json
 from queue import Empty, Queue
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_auth_service, get_db, get_ingestion_service, require_roles
+from app.api.dependencies import get_auth_service, get_db, get_ingestion_service, get_task_dispatcher, require_roles
 from app.schemas.auth import UserProfileRead
 from app.schemas.knowledge import (
     DeleteKnowledgeSourcesRequest,
@@ -22,6 +22,7 @@ from app.schemas.knowledge import (
 )
 from app.services.auth_service import AuthService
 from app.services.ingestion.service import IngestionService
+from app.services.task_queue import TaskDispatcher
 
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
@@ -77,6 +78,7 @@ async def stream_task(
 
     async def event_generator():
         subscriber: Queue[dict[str, object]] = ingestion_service.subscribe_task_events(task_id)
+        last_status = task.status
         try:
             yield _format_sse(
                 "task",
@@ -90,8 +92,25 @@ async def stream_task(
             )
             while True:
                 try:
-                    payload = await asyncio.to_thread(subscriber.get, True, 15.0)
+                    payload = await asyncio.to_thread(subscriber.get, True, 1.0)
                 except Empty:
+                    db.expire_all()
+                    refreshed = ingestion_service.get_task(db, task_id)
+                    if refreshed is not None and refreshed.status != last_status:
+                        last_status = refreshed.status
+                        yield _format_sse(
+                            "task",
+                            {
+                                "event": "task_snapshot",
+                                "message": "Task state refreshed from the durable queue.",
+                                "stage": refreshed.status,
+                                "task": refreshed.model_dump(mode="json"),
+                                "progress": {},
+                            },
+                        )
+                        if refreshed.status in {"indexed", "failed"}:
+                            break
+                        continue
                     yield ": ping\n\n"
                     continue
                 yield _format_sse("task", payload)
@@ -111,13 +130,13 @@ async def stream_task(
 
 @router.post("/upload", response_model=KnowledgeUploadResponse)
 async def upload_source(
-    background_tasks: BackgroundTasks,
     file: UploadFile | None = File(default=None),
     remote_url: str | None = Form(default=None),
     allowed_roles: str = Form(default="guest,employee,admin"),
     tags: str = Form(default=""),
     db: Session = Depends(get_db),
     ingestion_service: IngestionService = Depends(get_ingestion_service),
+    task_dispatcher: TaskDispatcher = Depends(get_task_dispatcher),
     _: UserProfileRead = Depends(require_roles("admin")),
 ) -> KnowledgeUploadResponse:
     if file is None and not remote_url:
@@ -125,6 +144,10 @@ async def upload_source(
 
     if file is not None:
         data = await file.read()
+        try:
+            ingestion_service.validate_upload(file.filename or "", data)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         stored_path = ingestion_service.persist_upload(file.filename, data)
         response = ingestion_service.submit_ingestion(
             db,
@@ -135,6 +158,10 @@ async def upload_source(
             source_path=stored_path,
         )
     else:
+        try:
+            ingestion_service.parser.validate_remote_url(remote_url or "")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         response = ingestion_service.submit_ingestion(
             db,
             name=remote_url or "remote_source",
@@ -147,7 +174,10 @@ async def upload_source(
 
     db.commit()
     if not response.duplicate:
-        background_tasks.add_task(ingestion_service.run_indexing_task, response.task_id)
+        try:
+            task_dispatcher.enqueue_indexing(response.task_id)
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"Indexing queue is unavailable: {type(exc).__name__}") from exc
     return response
 
 
@@ -168,27 +198,33 @@ def delete_sources(
 @router.post("/reindex", response_model=ReindexResponse)
 def reindex_sources(
     payload: ReindexRequest,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     ingestion_service: IngestionService = Depends(get_ingestion_service),
+    task_dispatcher: TaskDispatcher = Depends(get_task_dispatcher),
     _: UserProfileRead = Depends(require_roles("admin")),
 ) -> ReindexResponse:
     response = ingestion_service.reindex(db, payload.document_ids)
     db.commit()
-    for task_id in response.task_ids:
-        background_tasks.add_task(ingestion_service.run_indexing_task, task_id)
+    try:
+        for task_id in response.task_ids:
+            task_dispatcher.enqueue_indexing(task_id)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Indexing queue is unavailable: {type(exc).__name__}") from exc
     return response
 
 
 @router.post("/procurement-baseline/rebuild", response_model=ProcurementBaselineRebuildResponse)
 def rebuild_procurement_baseline(
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     ingestion_service: IngestionService = Depends(get_ingestion_service),
+    task_dispatcher: TaskDispatcher = Depends(get_task_dispatcher),
     _: UserProfileRead = Depends(require_roles("admin")),
 ) -> ProcurementBaselineRebuildResponse:
     response = ingestion_service.rebuild_procurement_baseline(db)
     db.commit()
-    for task_id in response.task_ids:
-        background_tasks.add_task(ingestion_service.run_indexing_task, task_id)
+    try:
+        for task_id in response.task_ids:
+            task_dispatcher.enqueue_indexing(task_id)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Indexing queue is unavailable: {type(exc).__name__}") from exc
     return response

@@ -62,12 +62,16 @@ class KnowledgeGraphBuilder:
 
     def build(self, db: Session):
         graph = StateGraph(AgentState)
-        graph.add_node("tool_selector", self._wrap("任务模式选择", lambda state: self.tool_selector(state)))
+        graph.add_node("intent_router", self._wrap("意图路由", lambda state: self.intent_router(state)))
+        graph.add_node("retrieval_planner", self._wrap("检索规划", lambda state: self.retrieval_planner(state)))
+        graph.add_node("tool_selector", self._wrap("工具选择", lambda state: self.tool_selector(state)))
         graph.add_node("tool_executor", self._wrap("工具执行", lambda state: self.tool_executor(state, db)))
         graph.add_node("answer_composer", self._wrap("答案生成", lambda state: self.answer_composer(state)))
         graph.add_node("evidence_retry", self._wrap("证据重检索", lambda state: self.evidence_retry(state, db)))
         graph.add_node("citation_verifier", self._wrap("引用校验", lambda state: self.citation_verifier(state)))
-        graph.set_entry_point("tool_selector")
+        graph.set_entry_point("intent_router")
+        graph.add_edge("intent_router", "retrieval_planner")
+        graph.add_edge("retrieval_planner", "tool_selector")
         graph.add_edge("tool_selector", "tool_executor")
         graph.add_edge("tool_executor", "answer_composer")
         graph.add_edge("answer_composer", "evidence_retry")
@@ -107,20 +111,33 @@ class KnowledgeGraphBuilder:
 
         return runner
 
-    def tool_selector(self, state: AgentState) -> AgentState:
-        task_mode = state.get("task_mode", "procurement_fit_review")
-        retrieval_plan = self.llm_client.build_retrieval_plan(
+    def intent_router(self, state: AgentState) -> AgentState:
+        route_decision = self.llm_client.route_task(
+            query=state["query"],
+            task_mode_hint=str(state.get("task_mode", "auto")),
+            retrieval_context=dict(state.get("retrieval_context", {})),
+        )
+        state["route_decision"] = route_decision
+        state["task_mode"] = str(route_decision["task_mode"])
+        return state
+
+    def retrieval_planner(self, state: AgentState) -> AgentState:
+        state["retrieval_plan"] = self.llm_client.build_retrieval_plan(
             state["query"],
-            task_mode,
+            str(state.get("task_mode", "procurement_fit_review")),
             state["top_k"],
             dict(state.get("retrieval_context", {})),
         )
+        return state
+
+    def tool_selector(self, state: AgentState) -> AgentState:
+        task_mode = str(state.get("task_mode", "procurement_fit_review"))
         requested_tools = [tool_name for tool_name in list(state.get("requested_tools", [])) if tool_name]
         if requested_tools:
             tool_sequence = requested_tools
         else:
-            tool_sequence = list(TASK_TOOL_DEFAULTS.get(task_mode, ["search_knowledge"]))
-        state["retrieval_plan"] = retrieval_plan
+            routed_tools = list(dict(state.get("route_decision", {})).get("tool_sequence", []))
+            tool_sequence = routed_tools or list(TASK_TOOL_DEFAULTS.get(task_mode, ["search_knowledge"]))
         state["tool_sequence"] = tool_sequence
         state["tool_catalog"] = get_tool_catalog()
         return state
@@ -209,7 +226,7 @@ class KnowledgeGraphBuilder:
         return state
 
     def answer_composer(self, state: AgentState) -> AgentState:
-        answer, confidence, next_action = self.llm_client.compose_answer(
+        answer, confidence, next_action, generation_debug = self.llm_client.compose_answer(
             query=state["query"],
             task_mode=state.get("task_mode", "procurement_fit_review"),
             citations=list(state.get("citations", [])),
@@ -220,6 +237,7 @@ class KnowledgeGraphBuilder:
         state["draft_answer"] = answer
         state["confidence"] = confidence
         state["next_action"] = next_action
+        state["generation_debug"] = generation_debug
         return state
 
     def evidence_retry(self, state: AgentState, db: Session) -> AgentState:
@@ -295,6 +313,9 @@ class KnowledgeGraphBuilder:
         state["debug_summary"] = {
             "task_mode": state.get("task_mode", "procurement_fit_review"),
             "intent": state.get("task_mode", "procurement_fit_review"),
+            "route": state.get("route_decision", {}),
+            "model_runtime": self.llm_client.runtime_info(),
+            "generation": state.get("generation_debug", {}),
             "tool_sequence": list(state.get("tool_sequence", [])),
             "resolved_tool_sequence": list(state.get("resolved_tool_sequence", [])),
             "tool_catalog": list(state.get("tool_catalog", [])),
@@ -316,7 +337,18 @@ class KnowledgeGraphBuilder:
 
     @staticmethod
     def _summarize_output(node_name: str, state: AgentState) -> str:
-        if node_name == "任务模式选择":
+        if node_name == "意图路由":
+            return json.dumps(state.get("route_decision", {}), ensure_ascii=False)
+        if node_name == "检索规划":
+            return json.dumps(
+                {
+                    "planner_source": dict(state.get("retrieval_plan", {})).get("planner_source"),
+                    "query_variant_count": len(dict(state.get("retrieval_plan", {})).get("query_variants", [])),
+                    "document_hints": dict(state.get("retrieval_plan", {})).get("document_hints", []),
+                },
+                ensure_ascii=False,
+            )
+        if node_name == "工具选择":
             return json.dumps(
                 {
                     "task_mode": state.get("task_mode"),

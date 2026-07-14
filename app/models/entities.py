@@ -28,6 +28,8 @@ class EvalFailureTag(str, Enum):
     conflict_unhandled = "conflict_unhandled"
     permission_filtered = "permission_filtered"
     parse_or_chunk_issue = "parse_or_chunk_issue"
+    answer_mismatch = "answer_mismatch"
+    action_mismatch = "action_mismatch"
 
 
 class ProcurementStage(str, Enum):
@@ -295,6 +297,8 @@ class EvalCase(Base):
     question: Mapped[str] = mapped_column(Text)
     expected_answer: Mapped[str] = mapped_column(Text, default="")
     expected_document_title: Mapped[str] = mapped_column(String(255), default="")
+    expected_action: Mapped[str] = mapped_column(String(30), default="answer")
+    required_answer_terms: Mapped[str] = mapped_column(Text, default="")
     task_type: Mapped[str] = mapped_column(String(50), default="procurement_fit_review", index=True)
     required_role: Mapped[str] = mapped_column(String(50), default="employee", index=True)
     knowledge_domain: Mapped[str] = mapped_column(String(100), default="general", index=True)

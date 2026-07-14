@@ -41,6 +41,9 @@ def test_evaluation_case_crud_and_filtered_run(client, auth_headers):
     assert payload["status"] == "completed"
     assert payload["result_count"] == 1
     assert "answer_action_accuracy" in payload["metrics"]
+    assert "answer_keypoint_coverage" in payload["metrics"]
+    assert "grounded_token_coverage" in payload["metrics"]
+    assert "pass_rate" in payload["metrics"]
     assert "insufficient_evidence_refusal_rate" in payload["metrics"]
     assert "filters" in payload
     assert payload["results"]
@@ -48,3 +51,14 @@ def test_evaluation_case_crud_and_filtered_run(client, auth_headers):
 
 def test_procurement_review_eval_cases_have_expected_size():
     assert len(PROCUREMENT_REVIEW_EVAL_CASES) == 100
+
+
+def test_default_eval_cases_are_seeded_with_expected_actions_and_keypoints(client, auth_headers):
+    response = client.get("/eval/cases", headers=auth_headers("admin"))
+
+    assert response.status_code == 200
+    cases = response.json()
+    assert len(cases) >= 10
+    assert all(case["expected_action"] in {"answer", "clarify", "refuse"} for case in cases)
+    assert any(case["required_answer_terms"] for case in cases)
+    assert sum(case["expected_action"] in {"clarify", "refuse"} for case in cases) >= 5

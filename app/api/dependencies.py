@@ -7,11 +7,13 @@ from sqlalchemy.orm import Session
 
 from app.core.container import AppContainer
 from app.schemas.auth import UserProfileRead
-from app.services.agent.service import KnowledgeOpsAgentService
+from app.services.agent.service import ProcureOpsAgentService
 from app.services.auth_service import AuthService
 from app.services.evaluation.service import EvaluationService
+from app.services.evaluation.procurement_benchmark import ProcurementBenchmarkService
 from app.services.ingestion.service import IngestionService
 from app.services.project_service import ProjectService
+from app.services.task_queue import TaskDispatcher
 
 
 def get_container(request: Request) -> AppContainer:
@@ -30,7 +32,11 @@ def get_ingestion_service(container: AppContainer = Depends(get_container)) -> I
     return container.ingestion_service
 
 
-def get_agent_service(container: AppContainer = Depends(get_container)) -> KnowledgeOpsAgentService:
+def get_task_dispatcher(container: AppContainer = Depends(get_container)) -> TaskDispatcher:
+    return container.task_dispatcher
+
+
+def get_agent_service(container: AppContainer = Depends(get_container)) -> ProcureOpsAgentService:
     return container.agent_service
 
 
@@ -40,6 +46,12 @@ def get_auth_service(container: AppContainer = Depends(get_container)) -> AuthSe
 
 def get_evaluation_service(container: AppContainer = Depends(get_container)) -> EvaluationService:
     return container.evaluation_service
+
+
+def get_procurement_benchmark_service(
+    container: AppContainer = Depends(get_container),
+) -> ProcurementBenchmarkService:
+    return container.procurement_benchmark_service
 
 
 def get_project_service(container: AppContainer = Depends(get_container)) -> ProjectService:
