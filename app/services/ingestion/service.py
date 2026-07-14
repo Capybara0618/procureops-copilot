@@ -29,6 +29,7 @@ from app.services.retrieval.embeddings import EmbeddingService
 
 class IngestionService:
     _INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1F]+')
+    ALLOWED_UPLOAD_SUFFIXES = {".md", ".markdown", ".csv", ".pdf", ".docx", ".txt"}
 
     def __init__(
         self,
@@ -101,7 +102,7 @@ class IngestionService:
             duplicate=duplicate,
         )
 
-    def run_indexing_task(self, task_id: str) -> None:
+    def run_indexing_task(self, task_id: str, *, raise_on_failure: bool = False) -> None:
         db = self.session_factory()
         try:
             task = self.repository.get_indexing_task(db, task_id)
@@ -207,11 +208,24 @@ class IngestionService:
                     message=f"索引失败：{exc}",
                     task=self._to_task_payload(failed_task),
                 )
+            if raise_on_failure:
+                raise
         finally:
             db.close()
 
-    def run_project_artifact_indexing_task(self, task_id: str, project_id: str, artifact_id: str) -> None:
-        self.run_indexing_task(task_id)
+    def run_project_artifact_indexing_task(
+        self,
+        task_id: str,
+        project_id: str,
+        artifact_id: str,
+        *,
+        raise_on_failure: bool = False,
+    ) -> None:
+        indexing_error: Exception | None = None
+        try:
+            self.run_indexing_task(task_id, raise_on_failure=raise_on_failure)
+        except Exception as exc:
+            indexing_error = exc
         db = self.session_factory()
         try:
             task = self.repository.get_indexing_task(db, task_id)
@@ -246,6 +260,8 @@ class IngestionService:
                 )
         finally:
             db.close()
+        if indexing_error is not None:
+            raise indexing_error
 
     def persist_upload(self, name: str, data: bytes) -> str:
         self.settings.storage_dir.mkdir(parents=True, exist_ok=True)
@@ -253,6 +269,17 @@ class IngestionService:
         target = self.settings.storage_dir / safe_name
         target.write_bytes(data)
         return str(target)
+
+    def validate_upload(self, name: str, data: bytes, *, allowed_suffixes: set[str] | None = None) -> None:
+        if not data:
+            raise ValueError("Uploaded file is empty.")
+        if len(data) > self.settings.max_upload_bytes:
+            limit_mb = round(self.settings.max_upload_bytes / (1024 * 1024), 1)
+            raise ValueError(f"Uploaded file exceeds the {limit_mb} MB limit.")
+        suffix = Path(name or "").suffix.lower()
+        allowed = allowed_suffixes or self.ALLOWED_UPLOAD_SUFFIXES
+        if suffix not in allowed:
+            raise ValueError(f"Unsupported file type: {suffix or 'missing extension'}.")
 
     def list_sources(self, db: Session) -> list[KnowledgeSourceRead]:
         return [self._to_source_read(document) for document in self.repository.list_documents(db)]

@@ -7,6 +7,8 @@ from app.services.retrieval.embeddings import tokenize_text
 
 
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_]+")
+SENTENCE_ENDINGS = set("。！？；.!?;")
+SOFT_BOUNDARIES = ("。", "！", "？", "；", "，", "、", "\n", ";", ",", " ")
 
 
 def extract_keywords(text: str, limit: int = 12) -> list[str]:
@@ -28,6 +30,8 @@ def semantic_chunk_sections(
     chunks: list[dict[str, object]] = []
 
     def append_chunk(section: SourceSection, content: str, chunk_index: int) -> None:
+        metadata = dict(section.metadata)
+        metadata.setdefault("heading_path", section.heading)
         chunks.append(
             {
                 "heading": section.heading,
@@ -35,21 +39,33 @@ def semantic_chunk_sections(
                 "content": content.strip(),
                 "keywords": extract_keywords(content),
                 "token_count": len(tokenize_text(content)),
-                "metadata": section.metadata,
+                "metadata": metadata,
             }
         )
 
-    def overlap_tail(content: str) -> str:
-        if overlap_chars <= 0:
-            return ""
-        tail = content.strip()[-overlap_chars:]
-        boundary = max(tail.rfind("\n\n"), tail.rfind("。"), tail.rfind("；"), tail.rfind("，"))
-        if boundary > 20:
-            return tail[boundary + 1 :].strip()
-        return tail.strip()
+    def split_sentences(text: str) -> list[str]:
+        sentences: list[str] = []
+        buffer: list[str] = []
+        for char in text:
+            if char in "\r\n":
+                candidate = "".join(buffer).strip()
+                if candidate:
+                    sentences.append(candidate)
+                buffer = []
+                continue
+            buffer.append(char)
+            if char in SENTENCE_ENDINGS:
+                candidate = "".join(buffer).strip()
+                if candidate:
+                    sentences.append(candidate)
+                buffer = []
+        candidate = "".join(buffer).strip()
+        if candidate:
+            sentences.append(candidate)
+        return sentences
 
-    def split_long_paragraph(paragraph: str) -> list[str]:
-        text = paragraph.strip()
+    def split_long_sentence(sentence: str) -> list[str]:
+        text = sentence.strip()
         if len(text) <= max_chars:
             return [text]
         parts: list[str] = []
@@ -58,7 +74,7 @@ def semantic_chunk_sections(
             end = min(len(text), start + max_chars)
             if end < len(text):
                 window = text[start:end]
-                boundary = max(window.rfind("。"), window.rfind("；"), window.rfind("，"), window.rfind("\n"))
+                boundary = max(window.rfind(boundary) for boundary in SOFT_BOUNDARIES)
                 if boundary > int(max_chars * 0.55):
                     end = start + boundary + 1
             part = text[start:end].strip()
@@ -69,29 +85,42 @@ def semantic_chunk_sections(
             start = max(end - overlap_chars, start + 1)
         return parts
 
-    for section in sections:
-        raw_paragraphs = [paragraph.strip() for paragraph in section.content.split("\n\n") if paragraph.strip()]
-        paragraphs = raw_paragraphs or [section.content.strip()]
+    def join_units(units: list[str]) -> str:
+        return "\n".join(unit.strip() for unit in units if unit.strip()).strip()
 
+    def overlap_units(units: list[str]) -> list[str]:
+        if overlap_chars <= 0:
+            return []
+        selected: list[str] = []
+        for unit in reversed(units):
+            candidate = [unit, *selected]
+            if len(join_units(candidate)) > overlap_chars and selected:
+                break
+            if len(join_units(candidate)) > max_chars:
+                break
+            selected = candidate
+        return selected
+
+    for section in sections:
+        units: list[str] = []
+        for sentence in split_sentences(section.content):
+            units.extend(split_long_sentence(sentence))
         current = ""
+        current_units: list[str] = []
         chunk_index = 1
-        for paragraph in paragraphs:
-            if len(paragraph) > max_chars:
-                if current:
-                    append_chunk(section, current, chunk_index)
-                    chunk_index += 1
-                    current = ""
-                for part in split_long_paragraph(paragraph):
-                    append_chunk(section, part, chunk_index)
-                    chunk_index += 1
-                continue
-            candidate = f"{current}\n\n{paragraph}".strip() if current else paragraph
-            if len(candidate) > max_chars and current:
+        for unit in units:
+            candidate_units = [*current_units, unit]
+            candidate = join_units(candidate_units)
+            if len(candidate) > max_chars and current_units:
                 append_chunk(section, current, chunk_index)
                 chunk_index += 1
-                tail = overlap_tail(current)
-                current = f"{tail}\n\n{paragraph}".strip() if tail else paragraph
+                current_units = overlap_units(current_units)
+                while current_units and len(join_units([*current_units, unit])) > max_chars:
+                    current_units = current_units[1:]
+                current_units.append(unit)
+                current = join_units(current_units)
             else:
+                current_units = candidate_units
                 current = candidate
 
         if current.strip():

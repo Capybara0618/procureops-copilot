@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+# ruff: noqa: E402 -- this script is runnable directly from the repository root.
+
 import json
 import os
 import shutil

@@ -1,1 +1,1 @@
-﻿"""KnowledgeOps Copilot application package."""
+"""ProcureOps Copilot application package."""

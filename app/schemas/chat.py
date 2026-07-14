@@ -7,7 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.common import Citation, ToolCallRead
 
-TaskMode = Literal["procurement_fit_review", "legal_contract_review"]
+TaskMode = Literal["auto", "procurement_fit_review", "legal_contract_review"]
+ResolvedTaskMode = Literal["procurement_fit_review", "legal_contract_review"]
 
 
 class RetrievalContext(BaseModel):
@@ -33,7 +34,7 @@ class QueryRequest(BaseModel):
     session_id: str | None = None
     user_role: str = "manager"
     top_k: int = Field(default=5, ge=1, le=10)
-    task_mode: TaskMode
+    task_mode: TaskMode = "auto"
     tool_sequence: list[str] = Field(default_factory=list)
     retrieval_context: RetrievalContext | None = None
 
@@ -46,7 +47,7 @@ class QueryResponse(BaseModel):
     trace_id: str
     next_action: str
     intent: str
-    task_mode: TaskMode
+    task_mode: ResolvedTaskMode
     tool_calls: list[ToolCallRead] = Field(default_factory=list)
     debug_summary: dict[str, object] = Field(default_factory=dict)
 

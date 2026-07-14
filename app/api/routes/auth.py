@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_auth_service, get_current_user, get_db
@@ -19,10 +19,17 @@ def list_demo_accounts(auth_service: AuthService = Depends(get_auth_service)) ->
 @router.post("/login", response_model=LoginResponse)
 def login(
     payload: LoginRequest,
+    request: Request,
     db: Session = Depends(get_db),
     auth_service: AuthService = Depends(get_auth_service),
 ) -> LoginResponse:
-    return auth_service.login(db, username=payload.username, password=payload.password)
+    client_host = request.client.host if request.client else "unknown"
+    return auth_service.login(
+        db,
+        username=payload.username,
+        password=payload.password,
+        client_key=client_host,
+    )
 
 
 @router.post("/logout")

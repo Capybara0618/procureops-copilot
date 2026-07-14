@@ -441,10 +441,17 @@ export function AuditPage({ html, traces, latestTraceId, refreshAll }) {
     }
   }, [latestTraceId, traces?.[0]?.trace_id]);
 
+  const debug = traceDetail?.debug_summary || {};
+  const runtime = debug.model_runtime || {};
+  const route = debug.route || {};
+  const plan = debug.retrieval_plan || {};
+  const generation = debug.generation || {};
+  const retry = debug.evidence_retry || {};
+
   return html`
     <div>
       <div className="section-title-row">
-        <h3>审计评测</h3>
+        <h3>Agent 审计与评测</h3>
         <button className="btn ghost small" onClick=${refreshAll}>刷新</button>
       </div>
 
@@ -493,6 +500,28 @@ export function AuditPage({ html, traces, latestTraceId, refreshAll }) {
                           <div className="subtle">Query：${traceDetail.query}</div>
                         </div>
                       </div>
+                      <div className="metrics-grid">
+                        <article className="stat-card">
+                          <div className="eyebrow">运行模式</div>
+                          <div className="stat-value small-value">${runtime.provider || "-"}</div>
+                          <div className="subtle">${runtime.model || "-"}</div>
+                        </article>
+                        <article className="stat-card">
+                          <div className="eyebrow">意图路由</div>
+                          <div className="stat-value small-value">${route.decision_source || "-"}</div>
+                          <div className="subtle">置信度 ${route.confidence ?? "-"}</div>
+                        </article>
+                        <article className="stat-card">
+                          <div className="eyebrow">检索规划</div>
+                          <div className="stat-value small-value">${plan.planner_source || "-"}</div>
+                          <div className="subtle">${(plan.query_variants || []).length} 个查询变体</div>
+                        </article>
+                        <article className="stat-card">
+                          <div className="eyebrow">答案生成</div>
+                          <div className="stat-value small-value">${generation.generation_source || "-"}</div>
+                          <div className="subtle">证据重试 ${retry.triggered ? "已触发" : "未触发"}</div>
+                        </article>
+                      </div>
                       <div className="info-box">
                         <strong>最终回答</strong>
                         <div className="answer-box" style=${{ marginTop: "10px" }}>${traceDetail.final_answer || "-"}</div>
@@ -506,8 +535,10 @@ export function AuditPage({ html, traces, latestTraceId, refreshAll }) {
                                   <div className="activity-item" key=${`${step.node_name || "step"}-${index}`}>
                                     <div className="activity-main">
                                       <strong>${step.node_name || `step-${index + 1}`}</strong>
-                                      <div className="subtle">${step.summary || step.detail || "-"}</div>
+                                      <div className="subtle">${step.output_summary || "-"}</div>
+                                      <div className="subtle">${step.latency_ms ?? 0} ms · 输入：${step.input_summary || "-"}</div>
                                     </div>
+                                    <${StatusBadge} html=${html} value=${step.success ? "success" : "failed"} />
                                   </div>
                                 `)}
                               </div>

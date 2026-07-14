@@ -55,7 +55,7 @@
 
 1. API 收到一个问题
 2. 系统创建 session 和 trace
-3. 问题进入 5 节点工作流
+3. 问题进入 7 节点工作流
 4. 最终返回 `answer`、`citations`、`confidence` 和 `trace_id`
 
 读这些文件时，遇到看不懂的语法先不要卡住，持续问自己三个问题：
@@ -66,23 +66,27 @@
 
 ## 怎么理解 Agent 工作流
 
-在 [workflow.py](../app/services/agent/workflow.py) 里，这个项目用了 5 个节点：
+在 [workflow.py](../app/services/agent/workflow.py) 里，这个项目用了 7 个节点：
 
 1. `Intent Router`
 2. `Retrieval Planner`
-3. `Tool Executor`
-4. `Answer Composer`
-5. `Citation Verifier`
+3. `Tool Selector`
+4. `Tool Executor`
+5. `Answer Composer`
+6. `Evidence Retry`
+7. `Citation Verifier`
 
 一开始你不需要深入学习 LangGraph，只要先把每个节点翻译成大白话：
 
 - `Intent Router`：先判断这是什么类型的问题
 - `Retrieval Planner`：决定应该怎么检索
+- `Tool Selector`：从白名单里选择本次需要的工具
 - `Tool Executor`：真正去拿知识内容
 - `Answer Composer`：根据证据组织答案
+- `Evidence Retry`：证据不足时调整检索计划并重试一次
 - `Citation Verifier`：检查答案是不是有证据支撑
 
-如果你已经能用自己的话讲明白这 5 个节点分别负责什么，那第一阶段就很不错了。
+如果你已经能用自己的话讲明白这 7 个节点分别负责什么，那第一阶段就很不错了。
 
 ## 再学 RAG 核心
 

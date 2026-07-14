@@ -30,6 +30,7 @@ def client(tmp_path: Path) -> TestClient:
         api_base_url="http://testserver",
         embedding_model="",
         embedding_dimensions=48,
+        demo_mode=True,
         reranker_prewarm=False,
     )
     app = create_app(settings)

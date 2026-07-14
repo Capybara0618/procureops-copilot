@@ -1,6 +1,16 @@
 from __future__ import annotations
 
 
+def test_readiness_and_request_observability_headers(client):
+    response = client.get("/ready", headers={"X-Request-ID": "interview-demo-request"})
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ready"
+    assert response.json()["database"] == "ready"
+    assert response.headers["X-Request-ID"] == "interview-demo-request"
+    assert float(response.headers["X-Process-Time-Ms"]) >= 0
+
+
 def test_query_returns_citations_trace_and_debug_summary(client, auth_headers):
     procurement_headers = auth_headers("procurement")
     admin_headers = auth_headers("admin")
@@ -27,9 +37,38 @@ def test_query_returns_citations_trace_and_debug_summary(client, auth_headers):
     trace = client.get(f"/trace/{payload['trace_id']}", headers=admin_headers)
     assert trace.status_code == 200
     trace_payload = trace.json()
-    assert len(trace_payload["steps"]) == 5
+    assert [step["node_name"] for step in trace_payload["steps"]] == [
+        "意图路由",
+        "检索规划",
+        "工具选择",
+        "工具执行",
+        "答案生成",
+        "证据重检索",
+        "引用校验",
+    ]
     assert trace_payload["debug_summary"]["task_mode"] == "procurement_fit_review"
     assert trace_payload["debug_summary"]["intent"] == "procurement_fit_review"
+    assert trace_payload["debug_summary"]["route"]["decision_source"] == "request_constraint"
+    assert trace_payload["debug_summary"]["generation"]["generation_source"] == "deterministic_fallback"
+
+
+def test_auto_mode_routes_legal_questions_to_contract_review(client, auth_headers):
+    legal_headers = auth_headers("legal")
+
+    response = client.post(
+        "/chat/query",
+        headers=legal_headers,
+        json={"query": "请对比合同红线，检查责任上限和审计权条款。", "top_k": 4},
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["task_mode"] == "legal_contract_review"
+    assert payload["debug_summary"]["route"]["decision_source"] == "deterministic_fallback"
+    assert [item["canonical_tool_name"] for item in payload["tool_calls"][:2]] == [
+        "search_knowledge",
+        "compare_evidence",
+    ]
 
 
 def test_business_cannot_use_internal_assistant_and_non_admin_cannot_search_trace(client, auth_headers):

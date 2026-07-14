@@ -1,0 +1,99 @@
+{
+  "benchmark_version": "procurement_hard_retrieval_v3",
+  "case_count": 20,
+  "scenario_breakdown": {
+    "analysis_clean": 4,
+    "analysis_budget_attention": 4,
+    "analysis_data_review": 4,
+    "analysis_source_identity": 4,
+    "analysis_capability_gap": 4
+  },
+  "query_style_breakdown": {
+    "keyword": 5,
+    "paraphrase": 5,
+    "noisy": 5,
+    "multi_signal": 5
+  },
+  "documents": [
+    "采购核心-供应商准入办法.md",
+    "采购核心-供应商背景核验清单.md",
+    "采购核心-外包与服务类供应商筛选要点.md",
+    "采购核心-安全评审操作流程.md",
+    "采购核心-小额SaaS快速引入指引.md",
+    "采购核心-常见问答.csv",
+    "采购核心-第三方数据处理补充说明.md",
+    "采购核心-系统接入类采购补充要求.md",
+    "采购核心-试用转正式采购规则.md",
+    "采购核心-采购升级判断案例集.md",
+    "采购核心-采购审批矩阵.md",
+    "采购核心-预算例外处理说明.md"
+  ],
+  "embedding_model": "BAAI/bge-small-zh-v1.5",
+  "embedding_dimensions": 512,
+  "label_policy": "two predeclared primary policy documents per scenario",
+  "pipelines": {
+    "bm25_only": {
+      "case_count": 20,
+      "hit@1": 0.5,
+      "hit@5": 0.95,
+      "mrr": 0.6667,
+      "average_latency_ms": 16.27,
+      "by_query_style": {
+        "keyword": {
+          "hit@1": 0.6,
+          "hit@5": 1.0,
+          "mrr": 0.7167
+        },
+        "paraphrase": {
+          "hit@1": 0.4,
+          "hit@5": 1.0,
+          "mrr": 0.7
+        },
+        "noisy": {
+          "hit@1": 0.4,
+          "hit@5": 1.0,
+          "mrr": 0.5833
+        },
+        "multi_signal": {
+          "hit@1": 0.6,
+          "hit@5": 0.8,
+          "mrr": 0.6667
+        }
+      },
+      "failed_case_ids": [
+        "clean_03"
+      ]
+    },
+    "hybrid_rrf": {
+      "case_count": 20,
+      "hit@1": 0.5,
+      "hit@5": 1.0,
+      "mrr": 0.6833,
+      "average_latency_ms": 148.91,
+      "by_query_style": {
+        "keyword": {
+          "hit@1": 0.6,
+          "hit@5": 1.0,
+          "mrr": 0.7333
+        },
+        "paraphrase": {
+          "hit@1": 0.4,
+          "hit@5": 1.0,
+          "mrr": 0.7
+        },
+        "noisy": {
+          "hit@1": 0.4,
+          "hit@5": 1.0,
+          "mrr": 0.5833
+        },
+        "multi_signal": {
+          "hit@1": 0.6,
+          "hit@5": 1.0,
+          "mrr": 0.7167
+        }
+      },
+      "failed_case_ids": []
+    }
+  },
+  "elapsed_seconds": 3.31
+}

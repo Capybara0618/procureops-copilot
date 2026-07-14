@@ -85,6 +85,31 @@ def test_embedding_service_reuses_cached_vectors():
     assert service.cache_stats()["hits"] == 1
 
 
+def test_fallback_embedding_is_stable_across_service_instances():
+    first = EmbeddingService(model_name="", fallback_dimensions=48).embed_text("供应商准入与安全评审")
+    second = EmbeddingService(model_name="", fallback_dimensions=48).embed_text("供应商准入与安全评审")
+
+    assert first == second
+
+
+def test_required_sentence_transformer_backend_never_silently_falls_back(monkeypatch):
+    service = EmbeddingService(
+        backend="sentence_transformer",
+        model_name="missing-model",
+        fallback_dimensions=48,
+    )
+    monkeypatch.setattr(service, "_load_model", lambda: None)
+    service._load_error = "model unavailable"
+
+    with pytest.raises(RuntimeError, match="Required embedding backend"):
+        service.embed_text("supplier review")
+
+    runtime = service.runtime_info()
+    assert runtime["requested_backend"] == "sentence_transformer"
+    assert runtime["active_backend"] == "stable_hash"
+    assert runtime["ready"] is False
+
+
 def test_retrieval_service_reports_cache_hit():
     retrieval = RetrievalService.__new__(RetrievalService)
     retrieval.embedding_service = EmbeddingService()

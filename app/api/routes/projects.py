@@ -5,11 +5,18 @@ import json
 from pathlib import Path
 from queue import Empty, Queue
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_auth_service, get_current_user, get_db, get_ingestion_service, get_project_service
+from app.api.dependencies import (
+    get_auth_service,
+    get_current_user,
+    get_db,
+    get_ingestion_service,
+    get_project_service,
+    get_task_dispatcher,
+)
 from app.schemas.auth import UserProfileRead
 from app.schemas.knowledge import IndexingTaskRead
 from app.schemas.project import (
@@ -49,6 +56,7 @@ from app.schemas.project import (
 from app.services.ingestion.service import IngestionService
 from app.services.auth_service import AuthService
 from app.services.project_service import ProjectService
+from app.services.task_queue import TaskDispatcher
 
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -269,13 +277,13 @@ def update_task(
 
 @router.post("/{project_id}/artifacts/{artifact_id}/upload", response_model=ProjectArtifactRead)
 async def upload_project_artifact(
-    background_tasks: BackgroundTasks,
     project_id: str,
     artifact_id: str,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     project_service: ProjectService = Depends(get_project_service),
     ingestion_service: IngestionService = Depends(get_ingestion_service),
+    task_dispatcher: TaskDispatcher = Depends(get_task_dispatcher),
     current_user: UserProfileRead = Depends(get_current_user),
 ) -> ProjectArtifactRead:
     try:
@@ -290,8 +298,7 @@ async def upload_project_artifact(
         if suffix not in LEGAL_CONTRACT_UPLOAD_SUFFIXES:
             raise ValueError("Legal contract upload currently supports only .pdf files.")
         file_bytes = await file.read()
-        if not file_bytes:
-            raise ValueError("Uploaded file is empty.")
+        ingestion_service.validate_upload(original_name, file_bytes, allowed_suffixes=LEGAL_CONTRACT_UPLOAD_SUFFIXES)
 
         stored_name = f"{project_id}_{artifact_id}_{original_name}"
         stored_path = ingestion_service.persist_upload(stored_name, file_bytes)
@@ -324,12 +331,17 @@ async def upload_project_artifact(
             ),
         )
         if not source.duplicate:
-            background_tasks.add_task(
-                ingestion_service.run_project_artifact_indexing_task,
-                source.task_id,
-                project_id,
-                artifact_id,
-            )
+            try:
+                task_dispatcher.enqueue_project_artifact(
+                    source.task_id,
+                    project_id,
+                    artifact_id,
+                )
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail=f"Indexing queue is unavailable: {type(exc).__name__}",
+                ) from exc
         return artifact_read.model_copy(
             update={
                 "indexing_task_id": source.task_id,
@@ -390,6 +402,7 @@ async def stream_project_artifact_upload_task(
 
     async def event_generator():
         subscriber: Queue[dict[str, object]] = ingestion_service.subscribe_task_events(task_id)
+        last_status = task.status
         try:
             yield _format_sse(
                 "task",
@@ -403,8 +416,25 @@ async def stream_project_artifact_upload_task(
             )
             while True:
                 try:
-                    payload = await asyncio.to_thread(subscriber.get, True, 15.0)
+                    payload = await asyncio.to_thread(subscriber.get, True, 1.0)
                 except Empty:
+                    db.expire_all()
+                    refreshed = ingestion_service.get_task(db, task_id)
+                    if refreshed is not None and refreshed.status != last_status:
+                        last_status = refreshed.status
+                        yield _format_sse(
+                            "task",
+                            {
+                                "event": "task_snapshot",
+                                "message": "Task state refreshed from durable storage.",
+                                "stage": refreshed.status,
+                                "task": refreshed.model_dump(mode="json"),
+                                "progress": {},
+                            },
+                        )
+                        if refreshed.status in {"indexed", "failed"}:
+                            break
+                        continue
                     yield ": ping\n\n"
                     continue
                 yield _format_sse("task", payload)

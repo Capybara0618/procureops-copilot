@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 @dataclass
 class RedisJsonCacheBackend:
     redis_url: str = ""
-    key_prefix: str = "knowledgeops:retrieval:"
+    key_prefix: str = "procureops:retrieval:"
     socket_timeout_seconds: float = 0.2
     _client: object | None = field(default=None, init=False, repr=False)
     _available: bool = field(default=False, init=False, repr=False)

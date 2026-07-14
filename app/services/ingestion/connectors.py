@@ -2,12 +2,15 @@
 
 import csv
 import io
+import ipaddress
 import re
+import socket
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.request import Request, urlopen
+from urllib.parse import urljoin, urlparse
 
+import httpx
 from bs4 import BeautifulSoup
 
 
@@ -78,9 +81,25 @@ class DocumentParser:
         return markdown if markdown != lines[0] else ""
 
     def _fetch_remote_text(self, url: str) -> str:
-        request = Request(url, headers={"User-Agent": "KnowledgeOpsCopilot/0.1"})
-        with urlopen(request, timeout=8) as response:
-            html = response.read().decode("utf-8", errors="ignore")
+        current_url = url
+        with httpx.Client(timeout=8.0, follow_redirects=False, trust_env=False) as client:
+            for _redirect in range(4):
+                self.validate_remote_url(current_url)
+                response = client.get(current_url, headers={"User-Agent": "ProcureOpsCopilot/1.0"})
+                if response.status_code in {301, 302, 303, 307, 308}:
+                    location = response.headers.get("location", "")
+                    if not location:
+                        raise ValueError("Remote source redirect is missing a Location header.")
+                    current_url = urljoin(current_url, location)
+                    continue
+                response.raise_for_status()
+                declared_size = int(response.headers.get("content-length", "0") or 0)
+                if declared_size > 5 * 1024 * 1024 or len(response.content) > 5 * 1024 * 1024:
+                    raise ValueError("Remote source exceeds the 5 MB ingestion limit.")
+                html = response.content.decode("utf-8", errors="ignore")
+                break
+            else:
+                raise ValueError("Remote source has too many redirects.")
         soup = BeautifulSoup(html, "html.parser")
         title = soup.title.text.strip() if soup.title and soup.title.text else url
         blocks = [title]
@@ -89,6 +108,26 @@ class DocumentParser:
             if text:
                 blocks.append(text)
         return "\n\n".join(blocks)
+
+    @staticmethod
+    def validate_remote_url(url: str) -> None:
+        parsed = urlparse(url.strip())
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("Remote source must use a valid http or https URL.")
+        if parsed.username or parsed.password:
+            raise ValueError("Remote source URLs must not contain credentials.")
+        try:
+            addresses = {
+                item[4][0]
+                for item in socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
+            }
+        except socket.gaierror as exc:
+            raise ValueError("Remote source hostname could not be resolved.") from exc
+        if not addresses:
+            raise ValueError("Remote source hostname did not resolve to an address.")
+        for raw_address in addresses:
+            if not ipaddress.ip_address(raw_address).is_global:
+                raise ValueError("Remote source resolves to a private or non-public network address.")
 
     def _parse_pdf(self, data: bytes) -> list[SourceSection]:
         try:
@@ -184,7 +223,7 @@ class DocumentParser:
 
     def _split_markdown_like(self, title: str, text: str, location_prefix: str = "section") -> list[SourceSection]:
         lines = text.splitlines()
-        heading = title
+        heading_stack: list[tuple[int, str]] = [(1, title)]
         buffer: list[str] = []
         sections: list[SourceSection] = []
         section_index = 1
@@ -193,12 +232,17 @@ class DocumentParser:
             nonlocal buffer, section_index
             content = "\n".join(buffer).strip()
             if content:
+                heading_path = " > ".join(item[1] for item in heading_stack if item[1].strip())
+                heading_level, heading = heading_stack[-1] if heading_stack else (1, title)
                 sections.append(
                     SourceSection(
                         heading=heading,
                         location=f"{location_prefix} {section_index}",
                         content=content,
-                        metadata={},
+                        metadata={
+                            "heading_path": heading_path or heading,
+                            "heading_level": str(heading_level),
+                        },
                     )
                 )
                 section_index += 1
@@ -210,9 +254,13 @@ class DocumentParser:
                 if buffer:
                     buffer.append("")
                 continue
-            if line.startswith("#"):
+            heading_match = re.match(r"^(#{1,6})\s*(.+)$", line)
+            if heading_match:
                 flush()
-                heading = line.lstrip("#").strip() or title
+                level = len(heading_match.group(1))
+                heading = heading_match.group(2).strip() or title
+                heading_stack = [item for item in heading_stack if item[0] < level]
+                heading_stack.append((level, heading))
                 continue
             buffer.append(line)
         flush()
@@ -220,5 +268,12 @@ class DocumentParser:
         if not sections:
             normalized = re.sub(r"\s+", " ", text).strip()
             if normalized:
-                sections.append(SourceSection(heading=title, location=f"{location_prefix} 1", content=normalized, metadata={}))
+                sections.append(
+                    SourceSection(
+                        heading=title,
+                        location=f"{location_prefix} 1",
+                        content=normalized,
+                        metadata={"heading_path": title, "heading_level": "1"},
+                    )
+                )
         return sections
