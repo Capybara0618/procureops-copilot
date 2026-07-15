@@ -1,0 +1,30 @@
+{"case_id":"hr-001","query_style":"paraphrase","query":"业务只给了一个品牌昵称和销售微信，正式推进前我还得确认哪些公司身份线索？","acceptable_titles":["采购核心-供应商背景核验清单.md","采购核心-供应商准入办法.md"],"rationale":"主体与来源核验"}
+{"case_id":"hr-002","query_style":"noisy","query":"演示不错但材料包里没有官网、产品页或公开案例，老板催着建供应商档案，这种线索够不够？","acceptable_titles":["采购核心-供应商背景核验清单.md","采购核心-供应商准入办法.md"],"rationale":"公开来源不可追溯"}
+{"case_id":"hr-003","query_style":"keyword","query":"供应商候选名单 基础准入材料 主体信息 商务信息 联系方式","acceptable_titles":["采购核心-供应商准入办法.md"],"rationale":"基础准入材料"}
+{"case_id":"hr-004","query_style":"paraphrase","query":"外部团队按人天驻场并使用公司的电脑和账号，筛选时和普通软件采购相比要多看什么？","acceptable_titles":["采购核心-外包与服务类供应商筛选要点.md"],"rationale":"外包服务边界"}
+{"case_id":"hr-005","query_style":"multi_signal","query":"实施商需要驻场、进入后台并接触业务数据，费用按人天结算；请找对应的服务商筛选依据。","acceptable_titles":["采购核心-外包与服务类供应商筛选要点.md","采购核心-安全评审操作流程.md"],"rationale":"驻场与数据风险"}
+{"case_id":"hr-006","query_style":"paraphrase","query":"一个插件要读客服工单并通过 API 回写结果，采购阶段要先准备哪些接入信息？","acceptable_titles":["采购核心-系统接入类采购补充要求.md","采购核心-安全评审操作流程.md"],"rationale":"系统读写接入"}
+{"case_id":"hr-007","query_style":"keyword","query":"SSO Webhook 数据库同步 权限范围 测试环境 生产环境 采购","acceptable_titles":["采购核心-系统接入类采购补充要求.md"],"rationale":"接入方式与权限"}
+{"case_id":"hr-008","query_style":"noisy","query":"大家说只是装个小工具，实际却要开单点登录、日志平台和生产接口，应该按哪类采购要求走？","acceptable_titles":["采购核心-系统接入类采购补充要求.md","采购核心-安全评审操作流程.md"],"rationale":"普通 SaaS 与系统接入混淆"}
+{"case_id":"hr-009","query_style":"paraphrase","query":"厂商会把员工资料同步到境外云服务，还可能交给算法分包方处理，我应该追问保存和删除哪些问题？","acceptable_titles":["采购核心-第三方数据处理补充说明.md","采购核心-安全评审操作流程.md"],"rationale":"第三方与跨区域数据处理"}
+{"case_id":"hr-010","query_style":"keyword","query":"数据存储地点 保留期限 删除导出 第三方处理方 安全事件通知","acceptable_titles":["采购核心-第三方数据处理补充说明.md"],"rationale":"数据处理问题清单"}
+{"case_id":"hr-011","query_style":"multi_signal","query":"SaaS 会保存客户联系方式，使用海外云资源，分包商不明确，数据流也说不清；采购是否需要升级？","acceptable_titles":["采购核心-第三方数据处理补充说明.md","采购核心-安全评审操作流程.md"],"rationale":"数据边界不清"}
+{"case_id":"hr-012","query_style":"keyword","query":"安全评审 安全问卷 架构图 数据流 部署地域 分包商 事件通知","acceptable_titles":["采购核心-安全评审操作流程.md"],"rationale":"安全评审材料"}
+{"case_id":"hr-013","query_style":"paraphrase","query":"金额很小但产品能看到真实客户会话，是否因为价格低就可以直接走快速通道？","acceptable_titles":["采购核心-小额SaaS快速引入指引.md","采购核心-安全评审操作流程.md"],"rationale":"小额不等于低风险"}
+{"case_id":"hr-014","query_style":"noisy","query":"团队自己刷卡买个便宜在线工具，不改核心系统，可它要员工数据和 SSO，这还算小额快速引入吗？","acceptable_titles":["采购核心-小额SaaS快速引入指引.md"],"rationale":"快速引入排除条件"}
+{"case_id":"hr-015","query_style":"paraphrase","query":"原来说免费试用，现在已经接生产单点登录并处理真实订单，什么时候必须转正式采购？","acceptable_titles":["采购核心-试用转正式采购规则.md"],"rationale":"试用转正式"}
+{"case_id":"hr-016","query_style":"keyword","query":"公开样例数据 脱敏演示 不接生产 不产生费用 轻量试用","acceptable_titles":["采购核心-试用转正式采购规则.md"],"rationale":"轻量试用边界"}
+{"case_id":"hr-017","query_style":"multi_signal","query":"供应商开始收费、要求签正式协议，还准备把试用结果直接上线；请找试用阶段的流程依据。","acceptable_titles":["采购核心-试用转正式采购规则.md"],"rationale":"正式采购触发器"}
+{"case_id":"hr-018","query_style":"paraphrase","query":"报价比立项多了实施和迁移费用，业务愿意追加钱，采购应如何拆范围和走审批？","acceptable_titles":["采购核心-预算例外处理说明.md","采购核心-采购审批矩阵.md"],"rationale":"预算例外"}
+{"case_id":"hr-019","query_style":"keyword","query":"超预算 新增模块 实施服务 数据迁移 管理授权边界","acceptable_titles":["采购核心-预算例外处理说明.md"],"rationale":"超预算核实项"}
+{"case_id":"hr-020","query_style":"noisy","query":"钱不够但业务特别急，负责人说之后再补预算，现在能不能先签？找预算异常处理规则。","acceptable_titles":["采购核心-预算例外处理说明.md","采购核心-采购审批矩阵.md"],"rationale":"不得绕过预算审批"}
+{"case_id":"hr-021","query_style":"paraphrase","query":"对方坚持自带合同，并删除审计权、降低责任上限，这类条款由谁升级处理？","acceptable_titles":["采购核心-采购审批矩阵.md","采购核心-采购升级判断案例集.md"],"rationale":"法务升级"}
+{"case_id":"hr-022","query_style":"keyword","query":"非标准合同 责任上限 审计权 终止权 争议解决 法务升级","acceptable_titles":["采购核心-采购审批矩阵.md"],"rationale":"法务升级矩阵"}
+{"case_id":"hr-023","query_style":"multi_signal","query":"项目预算正常，但合同改了红线、系统还要接生产接口；标准采购路径还适用吗？","acceptable_titles":["采购核心-采购审批矩阵.md","采购核心-采购升级判断案例集.md"],"rationale":"多重升级信号"}
+{"case_id":"hr-024","query_style":"paraphrase","query":"业务喜欢某厂商但只拿到销售介绍和个人联系方式，应先补材料还是直接送法务？","acceptable_titles":["采购核心-采购升级判断案例集.md","采购核心-供应商准入办法.md"],"rationale":"准入与升级边界"}
+{"case_id":"hr-025","query_style":"noisy","query":"自动外呼不贵，偏偏要读客户标签和工单接口，金额小能不能跳过安全复核？","acceptable_titles":["采购核心-采购升级判断案例集.md","采购核心-安全评审操作流程.md"],"rationale":"小额系统接入案例"}
+{"case_id":"hr-026","query_style":"paraphrase","query":"采购初筛的职责是不是替业务挑最好用的产品？我只想知道流程角色边界。","acceptable_titles":["采购核心-常见问答.csv","采购核心-供应商准入办法.md"],"rationale":"采购角色边界"}
+{"case_id":"hr-027","query_style":"keyword","query":"基础资料缺失先补材料 系统接入数据处理合同重大修改再升级","acceptable_titles":["采购核心-常见问答.csv","采购核心-采购审批矩阵.md"],"rationale":"补材与升级规则"}
+{"case_id":"hr-028","query_style":"multi_signal","query":"只有二手链接、产品能力又像通用协作工具，无法证明适配专业场景；初筛最该查什么？","acceptable_titles":["采购核心-供应商背景核验清单.md","采购核心-外包与服务类供应商筛选要点.md","采购核心-供应商准入办法.md"],"rationale":"来源与能力双缺口"}
+{"case_id":"hr-029","query_style":"paraphrase","query":"安全复核启动后，谁来回答架构部署、数据流、存储地域和事件通报时限？","acceptable_titles":["采购核心-安全评审操作流程.md"],"rationale":"安全评审职责边界"}
+{"case_id":"hr-030","query_style":"noisy","query":"试用阶段没花钱，但偷偷用了真实员工资料；请找能说明它不再是轻量试用的制度。","acceptable_titles":["采购核心-试用转正式采购规则.md"],"rationale":"真实数据触发正式采购"}

@@ -1,0 +1,14 @@
+{
+  "requests": 40,
+  "successes": 40,
+  "errors": 0,
+  "success_rate": 1.0,
+  "throughput_rps": 10.47,
+  "latency_p50_ms": 359.87,
+  "latency_p95_ms": 540.71,
+  "latency_p99_ms": 554.2,
+  "elapsed_seconds": 3.82,
+  "status_counts": {
+    "200": 40
+  }
+}

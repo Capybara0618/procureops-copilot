@@ -10,7 +10,9 @@ class EmbeddingProvider(Protocol):
 
 
 class Retriever(Protocol):
-    def retrieve(self, db, *, query: str, user_role: str, top_k: int, plan: dict[str, object] | None = None) -> tuple[list[RetrievedChunk], dict[str, object]]: ...
+    def retrieve(
+        self, db, *, query: str, user_role: str, top_k: int, plan: dict[str, object] | None = None
+    ) -> tuple[list[RetrievedChunk], dict[str, object]]: ...
 
 
 class Reranker(Protocol):

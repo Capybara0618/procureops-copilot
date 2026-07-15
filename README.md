@@ -7,10 +7,10 @@
 ## 为什么值得展示
 
 - **真实业务闭环**：业务、经理、采购、法务、管理员五种角色共同推进采购项目。
-- **真正可配置的 Agent**：配置 OpenAI-compatible 模型后，模型参与意图路由、检索规划和 grounded answer；无 Key 时使用明确标记的确定性 fallback。
-- **可审计而非黑盒**：每次运行保存 `trace_id`、7 个工作流节点、工具输入输出、检索得分、模型运行模式、节点耗时和引用验证结果。
+- **真正有分支的 Agent**：7 节点 LangGraph 通过条件边决定结束或证据重检索；重试会真实回到工具执行与答案生成，不是节点函数里的隐藏调用。
+- **可审计且可恢复**：每次运行保存 `trace_id`、条件转移、工具输入输出、检索得分、节点耗时和逐主张引用验证；PostgreSQL 使用持久化 Checkpointer，SQLite 明确只提供进程内历史。
 - **证据不足会自我修正**：引用缺失、冲突或覆盖率不足时扩大召回范围重试；仍不足则转为澄清或拒答。
-- **检索链路可解释**：BM25 + pgvector + RRF，法务场景可接 CrossEncoder reranker，并返回完整 score breakdown。
+- **检索链路可解释**：自适应选择 BM25 或 pgvector + RRF，法务/歧义/重试场景优先 Hybrid，并返回路由原因、score breakdown 与分阶段耗时。
 - **质量可以量化**：内置基准样本、Recall@K、动作准确率、答案关键点覆盖、Grounded Token Coverage、Pass Rate 和失败归因。
 - **具备工程交付形态**：Alembic、Redis、PostgreSQL/pgvector、Docker Compose、健康检查、CI、Ruff 和 80% 覆盖率门槛。
 
@@ -46,17 +46,17 @@ Trace 会明确记录每个决策来自 `model`、`request_constraint`、`policy
 
 ### 知识与检索
 
-- Markdown、CSV FAQ、PDF、扫描 PDF OCR、DOCX、纯文本和受控网页接入
+- Markdown、CSV FAQ、PDF、扫描 PDF OCR、DOCX、纯文本和默认关闭的受控网页接入
 - 标题层级保留、句子边界切块、Chunk overlap 和 SHA-256 去重
-- BM25、pgvector cosine search、RRF、领域提示和可选 reranker
+- BM25、pgvector cosine search、RRF、自适应检索路由、领域提示和可选 reranker
 - 内存 + Redis 两级检索缓存及 Embedding LRU 缓存
 - 稳定哈希 fallback embedding，跨进程结果可复现
 
 ### 安全与治理
 
 - scrypt 加盐密码、Session 过期和注销失效
-- 上传大小/类型限制，网页接入阻止私网地址、凭据 URL 和危险重定向
-- Grounded generation 要求模型使用 `[1]` 形式引用；无效引用自动降级
+- 上传大小/类型、PDF 页数、DOCX 解压体积与解析字符数限制；远程抓取默认关闭，启用时还需域名白名单
+- Grounded generation 要求模型使用 `[1]` 形式引用；逐主张检查引用编号、数字与义务极性，无效引用自动降级
 - Prompt Injection 边界、最终决策 Human-in-the-loop、Trace 搜索仅管理员可用
 
 ## 快速开始
@@ -135,7 +135,8 @@ OPENAI_MODEL=gpt-4o-mini
 ## 验证
 
 ```powershell
-uv run ruff check app tests
+uv run ruff check app tests scripts
+uv run ruff format --check app tests scripts
 uv run pytest --cov=app --cov-report=term --cov-fail-under=80 -q
 ```
 
@@ -143,7 +144,8 @@ uv run pytest --cov=app --cov-report=term --cov-fail-under=80 -q
 
 - 100 例业务契约回归：BM25 与 Hybrid RRF 均为 100% Pass Rate；这是固定规则契约测试，不称为开放世界准确率。
 - 20 例真实 `gpt-4o-mini`：32 次模型请求、32 次成功、0 失败、51,778 tokens，平均每例 17.63 秒。
-- 20 例难检索消融：Hybrid 相比 BM25 将 Hit@5 从 95% 提升到 100%、MRR 从 0.6667 提升到 0.6833；平均检索延迟从 16.27ms 增至 148.91ms。
+- 30 例人工标注留出检索集：BM25、Hybrid、自适应均为 Hit@5 100%（95% CI 88.65%–100%）、Hit@1 80%、MRR 0.8944；Hybrid 没有提升精度但平均 95.17ms，自适应保持同等指标且平均 41.78ms，延迟降低约 56.1%。
+- 本地 HTTP 压测：40 请求、并发 4、成功率 100%、10.47 RPS，p50 359.87ms、p95 540.71ms、p99 554.20ms（无外部模型调用）。
 
 JSON、逐例 CSV、复现命令和指标边界见 [评测方法](docs/evaluation.md)。
 
@@ -178,4 +180,4 @@ uv run alembic downgrade base
 
 ## 工程边界
 
-当前版本是可运行、可测试的作品集项目，不宣称已经完成企业生产部署。文档索引已使用 Redis/RQ 独立 Worker；生产环境仍应补充 OIDC/SSO、密钥托管、恶意文件扫描、多租户隔离、分布式 Trace 和正式 SLO。仓库会明确呈现这些边界，而不是用“生产级”三个字掩盖它们。
+当前版本是可运行、可测试的作品集项目，不宣称已经完成企业生产部署。文档索引已使用 Redis/RQ 独立 Worker，Agent 检查点在 PostgreSQL 下持久化；生产环境仍应补充 OIDC/SSO、组织级多租户隔离、对象存储与恶意文件扫描、OpenTelemetry/告警、Transactional Outbox 和正式 SLO。仓库会明确呈现这些边界，而不是用“生产级”三个字掩盖它们。

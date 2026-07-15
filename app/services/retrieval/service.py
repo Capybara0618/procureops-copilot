@@ -173,6 +173,7 @@ class RetrievalService:
         source_type_hints = [str(item) for item in (plan or {}).get("source_type_hints", [])]
         document_hints = [str(item) for item in (plan or {}).get("document_hints", [])]
         domain_labels = [str(item) for item in (plan or {}).get("domain_labels", [])]
+        requested_strategy = str((plan or {}).get("retrieval_strategy", "adaptive")).strip().lower()
         cache_key = self._build_retrieval_cache_key(
             query=query,
             user_role=user_role,
@@ -182,6 +183,7 @@ class RetrievalService:
             source_type_hints=source_type_hints,
             document_hints=document_hints,
             domain_labels=domain_labels,
+            retrieval_strategy=requested_strategy,
         )
         cached, cache_source = self._get_cached_retrieval(cache_key)
         if cached is not None:
@@ -228,17 +230,28 @@ class RetrievalService:
         )
         bm25_ms = round((perf_counter() - bm25_started) * 1000, 2)
 
-        semantic_started = perf_counter()
-        semantic_candidates = self._semantic_retrieve(
-            db,
-            variants=variants,
-            user_role=user_role,
-            candidate_limit=candidate_limit,
-            source_type_hints=source_type_hints,
-            document_hints=document_hints,
-            accessible_chunks=accessible_chunks,
+        strategy, strategy_reason = self._select_retrieval_strategy(
+            requested=requested_strategy,
+            task_mode=task_mode,
+            bm25_candidates=bm25_candidates,
+            retry_round=int((plan or {}).get("retry_round", 0) or 0),
+            top_k=top_k,
         )
-        semantic_ms = round((perf_counter() - semantic_started) * 1000, 2)
+        if strategy == "hybrid_rrf":
+            semantic_started = perf_counter()
+            semantic_candidates = self._semantic_retrieve(
+                db,
+                variants=variants,
+                user_role=user_role,
+                candidate_limit=candidate_limit,
+                source_type_hints=source_type_hints,
+                document_hints=document_hints,
+                accessible_chunks=accessible_chunks,
+            )
+            semantic_ms = round((perf_counter() - semantic_started) * 1000, 2)
+        else:
+            semantic_candidates = []
+            semantic_ms = 0.0
 
         rrf_started = perf_counter()
         merged = self._merge_candidates_rrf(bm25_candidates, semantic_candidates)
@@ -292,6 +305,13 @@ class RetrievalService:
         rerank_ms = round((perf_counter() - rerank_started) * 1000, 2)
 
         debug = {
+            "strategy": strategy,
+            "strategy_decision": {
+                "requested": requested_strategy,
+                "selected": strategy,
+                "reason": strategy_reason,
+                "semantic_skipped": strategy != "hybrid_rrf",
+            },
             "original_query": query,
             "rewritten_query": variants[1] if len(variants) > 1 else query,
             "query_variants": variants,
@@ -328,6 +348,30 @@ class RetrievalService:
         }
         self._store_cached_retrieval(cache_key, reranked, debug)
         return reranked, debug
+
+    @staticmethod
+    def _select_retrieval_strategy(
+        *,
+        requested: str,
+        task_mode: str,
+        bm25_candidates: list[RetrievedChunk],
+        retry_round: int,
+        top_k: int,
+    ) -> tuple[str, str]:
+        if requested in {"bm25_only", "hybrid_rrf"}:
+            return requested, "explicit_plan"
+        if retry_round > 0:
+            return "hybrid_rrf", "evidence_retry"
+        if task_mode == "legal_contract_review":
+            return "hybrid_rrf", "legal_multi_document_recall"
+        if len(bm25_candidates) < min(max(top_k, 1), 3):
+            return "hybrid_rrf", "insufficient_lexical_candidates"
+
+        top_score = float(bm25_candidates[0].score)
+        runner_up = float(bm25_candidates[1].score) if len(bm25_candidates) > 1 else 0.0
+        if top_score >= 4.0 and top_score - runner_up >= 0.75:
+            return "bm25_only", "high_confidence_lexical_match"
+        return "hybrid_rrf", "ambiguous_lexical_ranking"
 
     def _select_legal_rrf_chunks(
         self,
@@ -554,7 +598,9 @@ class RetrievalService:
             ):
                 searchable_text = f"{row['document_title']} {row['heading']} {row['content']}"
                 source_bonus = 0.05 if row["source_type"] in source_type_hints else 0.0
-                document_bonus = 0.05 if any(hint.lower() in searchable_text.lower() for hint in document_hints) else 0.0
+                document_bonus = (
+                    0.05 if any(hint.lower() in searchable_text.lower() for hint in document_hints) else 0.0
+                )
                 semantic_score = max(float(row["vector_score"]), 0.0)
                 total_score = round(semantic_score + source_bonus + document_bonus, 4)
                 existing = candidates_by_id.get(str(row["chunk_id"]))
@@ -691,6 +737,7 @@ class RetrievalService:
         source_type_hints: list[str],
         document_hints: list[str],
         domain_labels: list[str],
+        retrieval_strategy: str,
     ) -> str:
         payload = {
             "query": query.strip(),
@@ -701,6 +748,7 @@ class RetrievalService:
             "source_type_hints": source_type_hints,
             "document_hints": document_hints,
             "domain_labels": domain_labels,
+            "retrieval_strategy": retrieval_strategy,
             "reranker_model": self.reranker.model_name,
             "embedding_model": self.embedding_service.model_name,
             "embedding_device": self.embedding_service.device,
@@ -908,7 +956,9 @@ class RetrievalService:
 
         focus_terms = RetrievalService._context_list(context, "focus_terms")
         risk_signals = RetrievalService._context_list(context, "risk_signals")
-        missing_materials = RetrievalService._context_list(context, "missing_fields") or RetrievalService._context_list(context, "missing_materials")
+        missing_materials = RetrievalService._context_list(context, "missing_fields") or RetrievalService._context_list(
+            context, "missing_materials"
+        )
         business_context = RetrievalService._context_list(context, "business_context")
         clause_differences = RetrievalService._context_list(context, "clause_differences")
         clause_descriptions = RetrievalService._context_list(context, "clause_descriptions")

@@ -1,1 +1,1 @@
-﻿"""Route modules."""
+"""Route modules."""

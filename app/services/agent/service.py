@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 import uuid
@@ -12,6 +12,7 @@ from app.repositories.chat_repository import ChatRepository
 from app.schemas.auth import UserProfileRead
 from app.schemas.chat import ChatMessageRead, FeedbackCreate, FeedbackRead, QueryRequest, QueryResponse, SessionRead
 from app.schemas.trace import TraceRead, TraceSearchResult
+from app.services.agent.checkpoints import AgentCheckpointStore
 from app.services.agent.llm import LLMClient
 from app.services.agent.workflow import KnowledgeGraphBuilder
 from app.services.retrieval.service import RetrievalService
@@ -24,10 +25,18 @@ class ProcureOpsAgentService:
         chat_repository: ChatRepository,
         retrieval_service: RetrievalService,
         llm_client: LLMClient,
+        checkpoint_store: AgentCheckpointStore,
     ) -> None:
         self.chat_repository = chat_repository
         self.retrieval_service = retrieval_service
         self.llm_client = llm_client
+        self.checkpoint_store = checkpoint_store
+
+    def setup_checkpoints(self) -> None:
+        self.checkpoint_store.setup()
+
+    def close(self) -> None:
+        self.checkpoint_store.close()
 
     def query(self, db: Session, request: QueryRequest, *, current_user: UserProfileRead) -> QueryResponse:
         started = perf_counter()
@@ -42,13 +51,16 @@ class ProcureOpsAgentService:
             user_role=current_user.role,
             query=request.query,
         )
-        self.chat_repository.add_message(db, session_id=session.id, role="user", content=request.query, trace_id=trace_id)
+        self.chat_repository.add_message(
+            db, session_id=session.id, role="user", content=request.query, trace_id=trace_id
+        )
 
-        workflow = KnowledgeGraphBuilder(llm_client=self.llm_client, retrieval_service=self.retrieval_service).build(db)
+        workflow = KnowledgeGraphBuilder(llm_client=self.llm_client, retrieval_service=self.retrieval_service).build(
+            db,
+            checkpointer=self.checkpoint_store.checkpointer,
+        )
         retrieval_context = (
-            request.retrieval_context.model_dump(exclude_none=True)
-            if request.retrieval_context is not None
-            else None
+            request.retrieval_context.model_dump(exclude_none=True) if request.retrieval_context is not None else None
         )
         state = workflow.invoke(
             {
@@ -62,12 +74,17 @@ class ProcureOpsAgentService:
                 "history": [{"role": msg.role, "content": msg.content} for msg in history_messages[-6:]],
                 "trace_id": trace_id,
                 "trace_steps": [],
-            }
+            },
+            config=self.checkpoint_store.config(trace_id),
         )
 
-        citations = [citation.model_dump() for citation in state.get("citations", [])]
+        citations = list(state.get("citations", []))
         final_answer = str(state.get("final_answer", state.get("draft_answer", "")))
         debug_summary = dict(state.get("debug_summary", {}))
+        debug_summary["checkpoint"] = {
+            **self.checkpoint_store.runtime_info(),
+            "thread_id": trace_id,
+        }
         performance = dict(debug_summary.get("performance", {}))
         performance["agent_total_ms"] = round((perf_counter() - started) * 1000, 2)
         performance["retrieval_cache"] = self.retrieval_service.cache_stats()
@@ -105,6 +122,9 @@ class ProcureOpsAgentService:
             tool_calls=list(state.get("tool_calls", [])),
             debug_summary=debug_summary,
         )
+
+    def list_checkpoints(self, trace_id: str, *, limit: int = 100) -> list[dict[str, object]]:
+        return self.checkpoint_store.list_history(trace_id, limit=limit)
 
     def get_session(self, db: Session, session_id: str, *, current_user: UserProfileRead) -> SessionRead:
         session = self.chat_repository.get_session(db, session_id)

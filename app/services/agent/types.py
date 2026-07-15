@@ -1,9 +1,7 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from typing import TypedDict
 from typing_extensions import NotRequired
-
-from app.schemas.common import Citation, ToolCallRead
 
 
 class AgentState(TypedDict):
@@ -21,9 +19,11 @@ class AgentState(TypedDict):
     tool_sequence: NotRequired[list[str]]
     resolved_tool_sequence: NotRequired[list[dict[str, object]]]
     tool_catalog: NotRequired[list[dict[str, object]]]
-    tool_calls: NotRequired[list[ToolCallRead]]
-    tool_call_history: NotRequired[list[ToolCallRead]]
-    citations: NotRequired[list[Citation]]
+    # Checkpointed values deliberately stay JSON-serializable. Runtime domain
+    # objects are reconstructed only at provider/tool boundaries.
+    tool_calls: NotRequired[list[dict[str, object]]]
+    tool_call_history: NotRequired[list[dict[str, object]]]
+    citations: NotRequired[list[dict[str, object]]]
     compressed_context: NotRequired[str]
     retrieval_debug: NotRequired[dict[str, object]]
     comparison_view: NotRequired[dict[str, object]]
@@ -36,6 +36,8 @@ class AgentState(TypedDict):
     pre_retry_verification_debug: NotRequired[dict[str, object]]
     evidence_retry_debug: NotRequired[dict[str, object]]
     evidence_retry_round: NotRequired[int]
+    workflow_route: NotRequired[str]
+    workflow_transition: NotRequired[dict[str, object]]
     debug_summary: NotRequired[dict[str, object]]
     trace_steps: NotRequired[list[dict[str, object]]]
-    retrieved_chunks: NotRequired[list[object]]
+    retrieved_chunks: NotRequired[list[dict[str, object]]]

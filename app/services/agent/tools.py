@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Literal
 
 from sqlalchemy.orm import Session
@@ -12,6 +12,7 @@ from app.services.retrieval.service import RetrievalService
 
 ToolDomain = Literal["procurement", "legal"]
 ToolType = Literal["retrieval", "evidence_compare"]
+ToolSideEffect = Literal["none", "external_write"]
 
 
 DOMAIN_FOCUS: dict[ToolDomain, tuple[str, ...]] = {
@@ -33,6 +34,9 @@ class ToolSpec:
     purpose: str
     input_schema: dict[str, object]
     output_schema: dict[str, object]
+    side_effects: ToolSideEffect
+    requires_human_approval: bool
+    idempotent: bool
 
 
 @dataclass(frozen=True)
@@ -102,9 +106,9 @@ class KnowledgeSearchTool(AgentTool):
         selected_titles = list(dict.fromkeys(chunk.document_title for chunk in retrieved))
         return AgentToolExecution(
             state_updates={
-                "retrieved_chunks": retrieved,
+                "retrieved_chunks": [asdict(chunk) for chunk in retrieved],
                 "retrieval_debug": retrieval_debug,
-                "citations": citations,
+                "citations": [citation.model_dump(mode="json") for citation in citations],
                 "compressed_context": compressed_context,
             },
             output_summary=f"召回 {len(retrieved)} 个片段，生成 {len(citations)} 条引用",
@@ -126,7 +130,7 @@ class EvidenceCompareTool(AgentTool):
         retrieval_service: RetrievalService,
     ) -> AgentToolExecution:
         retrieved = list(state.get("retrieved_chunks", []))
-        document_ids = list(dict.fromkeys(chunk.document_id for chunk in retrieved[:3]))
+        document_ids = list(dict.fromkeys(str(chunk["document_id"]) for chunk in retrieved[:3]))
         if len(document_ids) < 2:
             return AgentToolExecution(
                 state_updates={"comparison_view": {"risk_flags": [], "missing_clauses": {}, "clause_matrix": {}}},
@@ -171,6 +175,9 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "citation_count": "integer",
             "selected_titles": "string[]",
         },
+        side_effects="none",
+        requires_human_approval=False,
+        idempotent=True,
     ),
     "compare_evidence": ToolSpec(
         name="compare_evidence",
@@ -188,6 +195,9 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "clause_count": "integer",
             "skipped": "boolean",
         },
+        side_effects="none",
+        requires_human_approval=False,
+        idempotent=True,
     ),
 }
 
@@ -254,6 +264,12 @@ def get_tool_catalog() -> list[dict[str, object]]:
             "purpose": spec.purpose,
             "input_schema": spec.input_schema,
             "output_schema": spec.output_schema,
+            "execution_policy": {
+                "side_effects": spec.side_effects,
+                "requires_human_approval": spec.requires_human_approval,
+                "idempotent": spec.idempotent,
+                "automatic_execution": spec.side_effects == "none" and not spec.requires_human_approval,
+            },
             "aliases": sorted(alias for alias, (canonical, _) in TOOL_ALIASES.items() if canonical == spec.name),
         }
         for spec in TOOL_SPECS.values()

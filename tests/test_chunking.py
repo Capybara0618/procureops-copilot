@@ -23,12 +23,9 @@ def test_markdown_parser_preserves_heading_path_for_chunks():
     parser = DocumentParser()
     _source_type, sections = parser.parse_bytes(
         name="policy.md",
-        data=(
-            "# 采购制度\n\n"
-            "## 供应商准入\n\n"
-            "### 必备材料\n\n"
-            "供应商需要提供主体信息、官网来源和联系人信息。"
-        ).encode("utf-8"),
+        data=("# 采购制度\n\n## 供应商准入\n\n### 必备材料\n\n供应商需要提供主体信息、官网来源和联系人信息。").encode(
+            "utf-8"
+        ),
     )
 
     chunks = semantic_chunk_sections(sections)

@@ -158,6 +158,8 @@ async def upload_source(
             source_path=stored_path,
         )
     else:
+        if not ingestion_service.settings.allow_remote_ingestion:
+            raise HTTPException(status_code=400, detail="Remote URL ingestion is disabled by configuration.")
         try:
             ingestion_service.parser.validate_remote_url(remote_url or "")
         except ValueError as exc:

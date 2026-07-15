@@ -90,7 +90,11 @@ class ProjectRepository:
         return record
 
     def list_stage_records(self, db: Session, project_id: str) -> list[ProjectStageRecord]:
-        statement = select(ProjectStageRecord).where(ProjectStageRecord.project_id == project_id).order_by(ProjectStageRecord.started_at.asc())
+        statement = (
+            select(ProjectStageRecord)
+            .where(ProjectStageRecord.project_id == project_id)
+            .order_by(ProjectStageRecord.started_at.asc())
+        )
         return list(db.scalars(statement))
 
     def get_active_stage_record(self, db: Session, project_id: str) -> ProjectStageRecord | None:
@@ -130,7 +134,9 @@ class ProjectRepository:
         return db.get(ProjectTask, task_id)
 
     def list_tasks(self, db: Session, project_id: str) -> list[ProjectTask]:
-        statement = select(ProjectTask).where(ProjectTask.project_id == project_id).order_by(ProjectTask.created_at.asc())
+        statement = (
+            select(ProjectTask).where(ProjectTask.project_id == project_id).order_by(ProjectTask.created_at.asc())
+        )
         return list(db.scalars(statement))
 
     def create_vendor_candidate(
@@ -178,7 +184,11 @@ class ProjectRepository:
         return db.get(VendorCandidate, vendor_id)
 
     def list_vendor_candidates(self, db: Session, project_id: str) -> list[VendorCandidate]:
-        statement = select(VendorCandidate).where(VendorCandidate.project_id == project_id).order_by(VendorCandidate.created_at.asc())
+        statement = (
+            select(VendorCandidate)
+            .where(VendorCandidate.project_id == project_id)
+            .order_by(VendorCandidate.created_at.asc())
+        )
         return list(db.scalars(statement))
 
     def create_artifact(
@@ -218,7 +228,11 @@ class ProjectRepository:
         return db.get(ProjectArtifact, artifact_id)
 
     def list_artifacts(self, db: Session, project_id: str) -> list[ProjectArtifact]:
-        statement = select(ProjectArtifact).where(ProjectArtifact.project_id == project_id).order_by(ProjectArtifact.created_at.asc())
+        statement = (
+            select(ProjectArtifact)
+            .where(ProjectArtifact.project_id == project_id)
+            .order_by(ProjectArtifact.created_at.asc())
+        )
         return list(db.scalars(statement))
 
     def create_decision(
@@ -257,7 +271,11 @@ class ProjectRepository:
         return decision
 
     def list_decisions(self, db: Session, project_id: str) -> list[ProjectDecision]:
-        statement = select(ProjectDecision).where(ProjectDecision.project_id == project_id).order_by(ProjectDecision.created_at.desc())
+        statement = (
+            select(ProjectDecision)
+            .where(ProjectDecision.project_id == project_id)
+            .order_by(ProjectDecision.created_at.desc())
+        )
         return list(db.scalars(statement))
 
     def create_risk(
@@ -288,7 +306,9 @@ class ProjectRepository:
         return risk
 
     def list_risks(self, db: Session, project_id: str) -> list[ProjectRisk]:
-        statement = select(ProjectRisk).where(ProjectRisk.project_id == project_id).order_by(ProjectRisk.created_at.desc())
+        statement = (
+            select(ProjectRisk).where(ProjectRisk.project_id == project_id).order_by(ProjectRisk.created_at.desc())
+        )
         return list(db.scalars(statement))
 
     def clear_stage_risks(self, db: Session, project_id: str, stage: str, linked_vendor_id: str = "") -> None:
@@ -299,7 +319,9 @@ class ProjectRepository:
             db.delete(risk)
         db.flush()
 
-    def create_archive_snapshot(self, db: Session, *, project_id: str, stage: str, snapshot_json: str) -> ProjectArchiveSnapshot:
+    def create_archive_snapshot(
+        self, db: Session, *, project_id: str, stage: str, snapshot_json: str
+    ) -> ProjectArchiveSnapshot:
         snapshot = ProjectArchiveSnapshot(project_id=project_id, stage=stage, snapshot_json=snapshot_json)
         db.add(snapshot)
         db.flush()
@@ -314,11 +336,15 @@ class ProjectRepository:
         return list(db.scalars(statement))
 
     def count_open_tasks(self, db: Session, project_id: str) -> int:
-        statement = select(func.count(ProjectTask.id)).where(ProjectTask.project_id == project_id, ProjectTask.status != "done")
+        statement = select(func.count(ProjectTask.id)).where(
+            ProjectTask.project_id == project_id, ProjectTask.status != "done"
+        )
         return int(db.scalar(statement) or 0)
 
     def count_open_risks(self, db: Session, project_id: str) -> int:
-        statement = select(func.count(ProjectRisk.id)).where(ProjectRisk.project_id == project_id, ProjectRisk.status == "open")
+        statement = select(func.count(ProjectRisk.id)).where(
+            ProjectRisk.project_id == project_id, ProjectRisk.status == "open"
+        )
         return int(db.scalar(statement) or 0)
 
     def count_vendors(self, db: Session, project_id: str) -> int:

@@ -59,3 +59,9 @@ def test_tool_catalog_documents_aliases_and_schemas():
     assert "retrieve_legal_redlines" in search_tool["aliases"]
     assert "input_schema" in search_tool
     assert "output_schema" in search_tool
+    assert search_tool["execution_policy"] == {
+        "side_effects": "none",
+        "requires_human_approval": False,
+        "idempotent": True,
+        "automatic_execution": True,
+    }

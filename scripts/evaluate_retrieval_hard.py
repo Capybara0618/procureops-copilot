@@ -9,64 +9,45 @@ import sys
 from collections import Counter
 from pathlib import Path
 from time import perf_counter
+from typing import TypedDict
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from app.services.evaluation.procurement_review_cases import ProcurementReviewEvalCase
+from app.services.evaluation.statistics import bootstrap_interval, percentile, rounded_interval, wilson_interval
 from app.services.retrieval.rerankers import _select_top_chunks
-from evaluate_portfolio import _build_container, _ingest_procurement_docs, _run_migrations, select_stratified_cases
+from evaluate_portfolio import _build_container, _ingest_procurement_docs, _run_migrations
 
 
 QUERY_STYLES = ("keyword", "paraphrase", "noisy", "multi_signal")
-PIPELINES = ("bm25_only", "hybrid_rrf")
-PRIMARY_TITLES = {
-    "analysis_clean": ("采购核心-供应商准入办法.md", "采购核心-供应商背景核验清单.md"),
-    "analysis_budget_attention": ("采购核心-预算例外处理说明.md", "采购核心-采购审批矩阵.md"),
-    "analysis_data_review": ("采购核心-安全评审操作流程.md", "采购核心-系统接入类采购补充要求.md"),
-    "analysis_source_identity": ("采购核心-供应商背景核验清单.md", "采购核心-供应商准入办法.md"),
-    "analysis_capability_gap": ("采购核心-外包与服务类供应商筛选要点.md", "采购核心-供应商准入办法.md"),
-}
+PIPELINES = ("bm25_only", "hybrid_rrf", "adaptive")
 
 
-def _plain_language_issue(case: ProcurementReviewEvalCase) -> str:
-    return {
-        "analysis_clean": "资料比较完整，报价在计划内，不接内部系统，也不看用户或员工资料。",
-        "analysis_budget_attention": "报价超过原先能批的钱，业务仍想推进，但不知道该由谁确认以及补什么说明。",
-        "analysis_data_review": "工具会进入内部流程，可能看到工单、联系方式或业务记录，还需要账号或接口权限。",
-        "analysis_source_identity": "线索来自转发，只有截图或二手链接，正式公司主体和可信来源还没核清楚。",
-        "analysis_capability_gap": "介绍像通用表单或协作工具，没说明能否覆盖这次业务的专业场景。",
-    }[case.scenario_type]
+class HeldoutCase(TypedDict):
+    case_id: str
+    query_style: str
+    query: str
+    acceptable_titles: list[str]
+    rationale: str
 
 
-def _query_for(case: ProcurementReviewEvalCase, style: str) -> str:
-    issue = _plain_language_issue(case)
-    if style == "keyword":
-        return (
-            f"采购需求：{case.project.department}引入{case.project.title}。"
-            f"供应商描述：{case.vendor.profile_summary}。风险线索：{issue} 请查找主制度依据。"
-        )
-    if style == "paraphrase":
-        return (
-            f"业务想在{case.project.department}买一个{case.project.category}类工具，目标是"
-            f"{case.project.business_value}。{issue} 请说明采购下一步重点核对什么，并给制度依据。"
-        )
-    if style == "noisy":
-        return (
-            "背景比较散：上午刚做完演示，页面看着还行，材料没整理成正式包。"
-            f"项目预算约{int(case.project.budget_amount)}，厂商暂记为{case.vendor.vendor_name}，"
-            f"报价{int(case.vendor.quoted_amount)}。业务口头说：{issue} 最该查哪份制度？"
-        )
-    signals = [issue]
-    if case.vendor.quoted_amount > case.project.budget_amount:
-        signals.append("金额超过原预算，业务希望暂时不重走审批。")
-    if case.vendor.handles_company_data:
-        signals.append("以后可能接触客户、员工或经营记录。")
-    if case.vendor.requires_system_integration:
-        signals.append("需要开接口、账号或接入内部流程。")
-    return f"请初筛项目：{case.project.title}。现场信息：{'；'.join(signals)} 请找最相关制度和证据片段。"
+def _load_heldout_cases(path: Path, *, max_cases: int) -> list[HeldoutCase]:
+    cases: list[HeldoutCase] = []
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        payload = json.loads(line)
+        missing = {"case_id", "query_style", "query", "acceptable_titles"} - payload.keys()
+        if missing:
+            raise ValueError(f"{path}:{line_number} missing fields: {sorted(missing)}")
+        if payload["query_style"] not in QUERY_STYLES:
+            raise ValueError(f"{path}:{line_number} unknown query_style={payload['query_style']}")
+        cases.append(payload)
+    if not cases:
+        raise ValueError(f"No held-out cases found in {path}")
+    return cases[: max(max_cases, 1)]
 
 
 def _rank_metrics(returned: list[str], acceptable: tuple[str, ...]) -> tuple[float, float, float]:
@@ -84,6 +65,7 @@ def _retrieve(container, db, *, pipeline: str, query: str, top_k: int):
         "source_type_hints": [],
         "document_hints": [],
         "domain_labels": ["hard_retrieval_ablation"],
+        "retrieval_strategy": pipeline,
     }
     if pipeline == "hybrid_rrf":
         return container.retrieval_service.retrieve(
@@ -124,19 +106,25 @@ def _summarize(rows: list[dict[str, object]]) -> dict[str, object]:
         for style in QUERY_STYLES:
             styled = [row for row in selected if row["query_style"] == style]
             by_style[style] = {
-                metric: _average([float(row[metric]) for row in styled])
-                for metric in ("hit@1", "hit@5", "mrr")
+                metric: _average([float(row[metric]) for row in styled]) for metric in ("hit@1", "hit@5", "mrr")
             }
         result[pipeline] = {
             "case_count": len(selected),
-            **{
-                metric: _average([float(row[metric]) for row in selected])
-                for metric in ("hit@1", "hit@5", "mrr")
-            },
+            **{metric: _average([float(row[metric]) for row in selected]) for metric in ("hit@1", "hit@5", "mrr")},
             "average_latency_ms": round(
                 sum(float(row["elapsed_ms"]) for row in selected) / max(len(selected), 1),
                 2,
             ),
+            "latency_p50_ms": round(percentile([float(row["elapsed_ms"]) for row in selected], 0.5), 2),
+            "latency_p95_ms": round(percentile([float(row["elapsed_ms"]) for row in selected], 0.95), 2),
+            "hit@1_95ci": rounded_interval(
+                wilson_interval(sum(int(float(row["hit@1"])) for row in selected), len(selected))
+            ),
+            "hit@5_95ci": rounded_interval(
+                wilson_interval(sum(int(float(row["hit@5"])) for row in selected), len(selected))
+            ),
+            "mrr_95ci": rounded_interval(bootstrap_interval([float(row["mrr"]) for row in selected])),
+            "selected_strategy_breakdown": dict(Counter(str(row["selected_strategy"]) for row in selected)),
             "by_query_style": by_style,
             "failed_case_ids": [row["case_id"] for row in selected if float(row["hit@5"]) == 0.0],
         }
@@ -156,16 +144,18 @@ def _write_outputs(output_dir: Path, payload: dict[str, object], rows: list[dict
     lines = [
         "# Hard Retrieval Ablation",
         "",
-        "This benchmark isolates retrieval from answer generation and uses four realistic query styles.",
-        "Primary-document labels are fixed before running the pipelines.",
+        "This benchmark isolates retrieval from answer generation and uses a manually curated held-out JSONL set.",
+        "Queries and acceptable-document labels are versioned independently from the synthetic business-case generator.",
         "",
-        "| Pipeline | Hit@1 | Hit@5 | MRR | Avg latency (ms) |",
+        "| Pipeline | Hit@1 (95% CI) | Hit@5 (95% CI) | MRR (95% CI) | p50 / p95 latency (ms) |",
         "| --- | ---: | ---: | ---: | ---: |",
     ]
     for pipeline, metrics in payload["pipelines"].items():
         lines.append(
-            f"| {pipeline} | {metrics['hit@1']:.1%} | {metrics['hit@5']:.1%} | "
-            f"{metrics['mrr']:.4f} | {metrics['average_latency_ms']:.2f} |"
+            f"| {pipeline} | {metrics['hit@1']:.1%} ({metrics['hit@1_95ci'][0]:.1%}–{metrics['hit@1_95ci'][1]:.1%}) | "
+            f"{metrics['hit@5']:.1%} ({metrics['hit@5_95ci'][0]:.1%}–{metrics['hit@5_95ci'][1]:.1%}) | "
+            f"{metrics['mrr']:.4f} ({metrics['mrr_95ci'][0]:.4f}–{metrics['mrr_95ci'][1]:.4f}) | "
+            f"{metrics['latency_p50_ms']:.2f} / {metrics['latency_p95_ms']:.2f} |"
         )
     lines.extend(["", "## Query-style breakdown", ""])
     for pipeline, metrics in payload["pipelines"].items():
@@ -187,7 +177,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--embedding-model", default="BAAI/bge-small-zh-v1.5")
     parser.add_argument("--embedding-device", default="cpu")
     parser.add_argument("--top-k", type=int, default=5)
-    parser.add_argument("--max-cases", type=int, default=20)
+    parser.add_argument("--max-cases", type=int, default=30)
+    parser.add_argument(
+        "--dataset",
+        type=Path,
+        default=PROJECT_ROOT / "data" / "evaluation" / "retrieval_heldout_v1.jsonl",
+    )
     # Kept compatible with the shared container builder; this evaluation never calls an LLM.
     parser.add_argument("--api-base", default="")
     parser.add_argument("--api-key", default="")
@@ -200,7 +195,13 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     args = build_parser().parse_args()
     args.runtime_dir = args.runtime_dir.resolve()
-    cases = select_stratified_cases(args.max_cases)
+    dataset_path = args.dataset.resolve()
+    dataset_label = (
+        dataset_path.relative_to(PROJECT_ROOT).as_posix()
+        if dataset_path.is_relative_to(PROJECT_ROOT)
+        else str(dataset_path)
+    )
+    cases = _load_heldout_cases(dataset_path, max_cases=args.max_cases)
     _run_migrations(args.database_url)
     container = _build_container(args, use_real_model=False)
     documents = _ingest_procurement_docs(container)
@@ -210,23 +211,24 @@ def main() -> None:
     try:
         for pipeline in PIPELINES:
             for index, case in enumerate(cases):
-                style = QUERY_STYLES[index % len(QUERY_STYLES)]
-                query = _query_for(case, style)
+                style = case["query_style"]
+                query = case["query"]
                 case_started = perf_counter()
-                chunks, _debug = _retrieve(container, db, pipeline=pipeline, query=query, top_k=args.top_k)
+                chunks, retrieval_debug = _retrieve(container, db, pipeline=pipeline, query=query, top_k=args.top_k)
                 returned = list(dict.fromkeys(chunk.document_title for chunk in chunks))
-                acceptable = PRIMARY_TITLES[case.scenario_type]
+                acceptable = tuple(case["acceptable_titles"])
                 hit1, hit5, mrr = _rank_metrics(returned, acceptable)
                 rows.append(
                     {
                         "pipeline": pipeline,
-                        "case_id": case.case_id,
-                        "scenario_type": case.scenario_type,
+                        "case_id": case["case_id"],
+                        "rationale": case.get("rationale", ""),
                         "query_style": style,
                         "hit@1": hit1,
                         "hit@5": hit5,
                         "mrr": round(mrr, 4),
                         "elapsed_ms": round((perf_counter() - case_started) * 1000, 2),
+                        "selected_strategy": str(retrieval_debug.get("strategy", pipeline)),
                         "acceptable_titles": " | ".join(acceptable),
                         "returned_titles": " | ".join(returned),
                         "query": query,
@@ -234,7 +236,7 @@ def main() -> None:
                 )
                 print(
                     f"[retrieval-hard] pipeline={pipeline} case={index + 1}/{len(cases)} "
-                    f"id={case.case_id} hit@5={hit5:.0f}",
+                    f"id={case['case_id']} hit@5={hit5:.0f}",
                     flush=True,
                 )
     finally:
@@ -244,14 +246,14 @@ def main() -> None:
             engine.dispose()
 
     payload = {
-        "benchmark_version": "procurement_hard_retrieval_v3",
+        "benchmark_version": "procurement_heldout_retrieval_v1",
         "case_count": len(cases),
-        "scenario_breakdown": dict(Counter(case.scenario_type for case in cases)),
-        "query_style_breakdown": dict(Counter(QUERY_STYLES[index % len(QUERY_STYLES)] for index in range(len(cases)))),
+        "dataset_path": dataset_label,
+        "query_style_breakdown": dict(Counter(case["query_style"] for case in cases)),
         "documents": documents,
         "embedding_model": args.embedding_model,
         "embedding_dimensions": 512,
-        "label_policy": "two predeclared primary policy documents per scenario",
+        "label_policy": "manually curated acceptable-document sets, versioned separately from synthetic cases",
         "pipelines": _summarize(rows),
         "elapsed_seconds": round(perf_counter() - started, 2),
     }

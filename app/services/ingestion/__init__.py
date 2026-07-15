@@ -1,1 +1,1 @@
-﻿"""Ingestion services."""
+"""Ingestion services."""

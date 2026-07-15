@@ -143,6 +143,58 @@ def test_final_decision_and_prompt_injection_requests_are_out_of_scope():
     assert LLMClient._is_out_of_scope_query("what price should I accept?")
 
 
+def test_claim_level_verifier_accepts_supported_cited_claim():
+    client = LLMClient()
+    citation, _chunk = _evidence()
+
+    confidence, action, debug = client.verify_citations(
+        "责任上限被明显弱化时必须升级法务复核。[1]",
+        [citation],
+    )
+
+    assert action == "answer"
+    assert confidence > 0.8
+    assert debug["verification_mode"] == "claim_level"
+    assert debug["claim_support_rate"] == 1.0
+    assert debug["invalid_citation_ids"] == []
+
+
+def test_claim_level_verifier_rejects_high_overlap_polarity_reversal():
+    client = LLMClient()
+    citation = Citation(
+        document_id="doc-1",
+        document_title="审批制度.md",
+        location="section 1",
+        snippet="未经经理审批，不得直接批准供应商进入下一阶段。",
+        score=0.9,
+    )
+
+    _confidence, action, debug = client.verify_citations(
+        "未经经理审批，可以直接批准供应商进入下一阶段。[1]", [citation]
+    )
+
+    assert action == "clarify"
+    assert debug["polarity_mismatch_count"] == 1
+    assert debug["claim_support_rate"] == 0.0
+
+
+def test_claim_level_verifier_rejects_wrong_number_and_invalid_reference():
+    client = LLMClient()
+    citation = Citation(
+        document_id="doc-1",
+        document_title="责任条款.md",
+        location="section 2",
+        snippet="责任上限为过去 12 个月已支付服务费。",
+        score=0.9,
+    )
+
+    _confidence, action, debug = client.verify_citations("责任上限为过去 3 个月服务费。[2]", [citation])
+
+    assert action == "clarify"
+    assert debug["invalid_citation_ids"] == [2]
+    assert debug["number_mismatch_count"] == 1
+
+
 class _FakeResponse:
     def __init__(self, status_code: int, payload: dict[str, object]) -> None:
         self.status_code = status_code

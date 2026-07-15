@@ -1,10 +1,11 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import csv
 import io
 import ipaddress
 import re
 import socket
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,19 @@ class SourceSection:
 class DocumentParser:
     _ocr_engine: Any | None = None
 
+    def __init__(
+        self,
+        *,
+        max_pdf_pages: int = 100,
+        max_docx_uncompressed_bytes: int = 50 * 1024 * 1024,
+        max_parsed_characters: int = 2_000_000,
+        remote_allowed_hosts: tuple[str, ...] = (),
+    ) -> None:
+        self.max_pdf_pages = max_pdf_pages
+        self.max_docx_uncompressed_bytes = max_docx_uncompressed_bytes
+        self.max_parsed_characters = max_parsed_characters
+        self.remote_allowed_hosts = {host.lower() for host in remote_allowed_hosts}
+
     def detect_source_type(self, name: str, remote_url: str | None = None) -> str:
         if remote_url:
             return "html"
@@ -47,16 +61,16 @@ class DocumentParser:
         source_type = self.detect_source_type(name, remote_url)
         if remote_url:
             text = self._fetch_remote_text(remote_url)
-            return "html", self._split_markdown_like(remote_url, text)
+            return "html", self._validate_sections(self._split_markdown_like(remote_url, text))
         if source_type == "pdf":
-            return source_type, self._parse_pdf(data)
+            return source_type, self._validate_sections(self._parse_pdf(data))
         if source_type == "docx":
-            return source_type, self._parse_docx(data)
+            return source_type, self._validate_sections(self._parse_docx(data))
         if source_type == "faq_csv":
-            return source_type, self._parse_faq_csv(data)
+            return source_type, self._validate_sections(self._parse_faq_csv(data))
 
         text = data.decode("utf-8", errors="ignore")
-        return source_type, self._split_markdown_like(name, text)
+        return source_type, self._validate_sections(self._split_markdown_like(name, text))
 
     def parse_bytes_to_markdown(self, *, name: str, data: bytes, remote_url: str | None = None) -> tuple[str, str]:
         source_type, sections = self.parse_bytes(name=name, data=data, remote_url=remote_url)
@@ -85,19 +99,27 @@ class DocumentParser:
         with httpx.Client(timeout=8.0, follow_redirects=False, trust_env=False) as client:
             for _redirect in range(4):
                 self.validate_remote_url(current_url)
-                response = client.get(current_url, headers={"User-Agent": "ProcureOpsCopilot/1.0"})
-                if response.status_code in {301, 302, 303, 307, 308}:
-                    location = response.headers.get("location", "")
-                    if not location:
-                        raise ValueError("Remote source redirect is missing a Location header.")
-                    current_url = urljoin(current_url, location)
-                    continue
-                response.raise_for_status()
-                declared_size = int(response.headers.get("content-length", "0") or 0)
-                if declared_size > 5 * 1024 * 1024 or len(response.content) > 5 * 1024 * 1024:
-                    raise ValueError("Remote source exceeds the 5 MB ingestion limit.")
-                html = response.content.decode("utf-8", errors="ignore")
-                break
+                with client.stream("GET", current_url, headers={"User-Agent": "ProcureOpsCopilot/1.0"}) as response:
+                    if response.status_code in {301, 302, 303, 307, 308}:
+                        location = response.headers.get("location", "")
+                        if not location:
+                            raise ValueError("Remote source redirect is missing a Location header.")
+                        current_url = urljoin(current_url, location)
+                        continue
+                    response.raise_for_status()
+                    content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                    if content_type not in {"text/html", "text/plain", "application/xhtml+xml"}:
+                        raise ValueError(f"Remote source content type is not supported: {content_type or 'missing'}.")
+                    declared_size = int(response.headers.get("content-length", "0") or 0)
+                    if declared_size > 5 * 1024 * 1024:
+                        raise ValueError("Remote source exceeds the 5 MB ingestion limit.")
+                    content = bytearray()
+                    for block in response.iter_bytes():
+                        content.extend(block)
+                        if len(content) > 5 * 1024 * 1024:
+                            raise ValueError("Remote source exceeds the 5 MB ingestion limit.")
+                    html = bytes(content).decode("utf-8", errors="ignore")
+                    break
             else:
                 raise ValueError("Remote source has too many redirects.")
         soup = BeautifulSoup(html, "html.parser")
@@ -109,17 +131,20 @@ class DocumentParser:
                 blocks.append(text)
         return "\n\n".join(blocks)
 
-    @staticmethod
-    def validate_remote_url(url: str) -> None:
+    def validate_remote_url(self, url: str) -> None:
         parsed = urlparse(url.strip())
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
             raise ValueError("Remote source must use a valid http or https URL.")
         if parsed.username or parsed.password:
             raise ValueError("Remote source URLs must not contain credentials.")
+        if self.remote_allowed_hosts and parsed.hostname.lower() not in self.remote_allowed_hosts:
+            raise ValueError("Remote source hostname is not in REMOTE_INGESTION_ALLOWED_HOSTS.")
         try:
             addresses = {
                 item[4][0]
-                for item in socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
+                for item in socket.getaddrinfo(
+                    parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
+                )
             }
         except socket.gaierror as exc:
             raise ValueError("Remote source hostname could not be resolved.") from exc
@@ -136,6 +161,8 @@ class DocumentParser:
             raise RuntimeError("pypdf is required to parse PDF files.") from exc
 
         reader = PdfReader(io.BytesIO(data))
+        if len(reader.pages) > self.max_pdf_pages:
+            raise ValueError(f"PDF exceeds the {self.max_pdf_pages}-page parsing limit.")
         sections: list[SourceSection] = []
         for index, page in enumerate(reader.pages, start=1):
             text = page.extract_text() or ""
@@ -197,9 +224,30 @@ class DocumentParser:
         except ImportError as exc:
             raise RuntimeError("python-docx is required to parse DOCX files.") from exc
 
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                entries = archive.infolist()
+                if len(entries) > 10_000:
+                    raise ValueError("DOCX archive contains too many entries.")
+                total_size = sum(item.file_size for item in entries)
+                if total_size > self.max_docx_uncompressed_bytes:
+                    raise ValueError("DOCX archive exceeds the uncompressed-size limit.")
+                if any(item.flag_bits & 0x1 for item in entries):
+                    raise ValueError("Encrypted DOCX archives are not supported.")
+                if any(".." in Path(item.filename).parts or Path(item.filename).is_absolute() for item in entries):
+                    raise ValueError("DOCX archive contains an unsafe path.")
+        except zipfile.BadZipFile as exc:
+            raise ValueError("DOCX file is not a valid Office archive.") from exc
+
         doc = DocxDocument(io.BytesIO(data))
         lines = [paragraph.text.strip() for paragraph in doc.paragraphs if paragraph.text.strip()]
         return self._split_markdown_like("DOCX", "\n\n".join(lines))
+
+    def _validate_sections(self, sections: list[SourceSection]) -> list[SourceSection]:
+        character_count = sum(len(section.content) for section in sections)
+        if character_count > self.max_parsed_characters:
+            raise ValueError(f"Parsed text exceeds the {self.max_parsed_characters}-character limit.")
+        return sections
 
     def _parse_faq_csv(self, data: bytes) -> list[SourceSection]:
         text_stream = io.StringIO(data.decode("utf-8", errors="ignore"))

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import deque
 from threading import BoundedSemaphore, Lock
 from time import monotonic, perf_counter, sleep
 
@@ -14,6 +15,11 @@ from app.services.retrieval.service import RetrievedChunk
 
 
 SENTENCE_PATTERN = re.compile(r"(?<=[.!?。！？])\s*")
+CITATION_PATTERN = re.compile(r"\[(\d+)\]")
+NUMBER_PATTERN = re.compile(r"(?<!\[)\b\d+(?:\.\d+)?%?\b")
+NEGATIVE_MARKERS = ("不得", "不能", "禁止", "不允许", "无需", "must not", "shall not", "not permitted")
+POSITIVE_MARKERS = ("可以", "允许", "必须", "应当", "需要", "may", "can", "required", "must", "shall")
+NON_EVIDENCE_PREFIXES = ("供应商匹配度审查：", "合同条款对比：", "合同审查结论：", "边界提示：")
 
 
 class LLMClient(LLMProvider):
@@ -60,6 +66,7 @@ class LLMClient(LLMProvider):
         }
         self._consecutive_failures = 0
         self._circuit_open_until = 0.0
+        self._latency_samples_ms: deque[float] = deque(maxlen=512)
 
     def runtime_info(self) -> dict[str, object]:
         with self._metrics_lock:
@@ -71,6 +78,10 @@ class LLMClient(LLMProvider):
             )
             metrics["circuit_open"] = monotonic() < self._circuit_open_until
             metrics["consecutive_failures"] = self._consecutive_failures
+            samples = sorted(self._latency_samples_ms)
+            metrics["latency_sample_count"] = len(samples)
+            metrics["latency_p50_ms"] = round(self._sample_percentile(samples, 0.5), 2)
+            metrics["latency_p95_ms"] = round(self._sample_percentile(samples, 0.95), 2)
         return {
             "provider": "openai_compatible" if self.api_key else "deterministic_fallback",
             "model": self.model if self.api_key else "local-rules-v1",
@@ -146,6 +157,7 @@ class LLMClient(LLMProvider):
                 "decision_source": "model",
             }
         except Exception as exc:
+            self._record_fallback()
             return {**fallback, "model_error": type(exc).__name__}
 
     def build_retrieval_plan(
@@ -180,7 +192,11 @@ class LLMClient(LLMProvider):
             "retrieval_context": context,
             "ranking_query": ranking_query,
             "planner_source": "deterministic_fallback",
+            "retrieval_strategy": "adaptive",
         }
+        if context:
+            plan["planner_source"] = "structured_context_deterministic"
+            return plan
         if not self.api_key:
             return plan
 
@@ -213,6 +229,7 @@ class LLMClient(LLMProvider):
                 plan["document_hints"] = list(dict.fromkeys([*model_hints, *document_hints]))[:12]
             plan["planner_source"] = "model"
         except Exception as exc:
+            self._record_fallback()
             plan["planner_error"] = type(exc).__name__
         return plan
 
@@ -227,7 +244,9 @@ class LLMClient(LLMProvider):
 
         focus_terms = LLMClient._context_list(context, "focus_terms")
         risk_signals = LLMClient._context_list(context, "risk_signals")
-        missing_materials = LLMClient._context_list(context, "missing_fields") or LLMClient._context_list(context, "missing_materials")
+        missing_materials = LLMClient._context_list(context, "missing_fields") or LLMClient._context_list(
+            context, "missing_materials"
+        )
         business_context = LLMClient._context_list(context, "business_context")
         clause_differences = LLMClient._context_list(context, "clause_differences")
         clause_descriptions = LLMClient._context_list(context, "clause_descriptions")
@@ -292,21 +311,13 @@ class LLMClient(LLMProvider):
         business_match = re.search(r"业务场景=([^\n]+)", query)
         business_terms = []
         if business_match:
-            business_terms = [
-                part.strip()
-                for part in re.split(r"[；;|]", business_match.group(1))
-                if part.strip()
-            ]
+            business_terms = [part.strip() for part in re.split(r"[；;|]", business_match.group(1)) if part.strip()]
         business_terms = list(dict.fromkeys(business_terms))[:4]
 
         concern_match = re.search(r"差异描述=([^\n]+)", query)
         concern_phrases = []
         if concern_match:
-            concern_phrases = [
-                part.strip()
-                for part in re.split(r"[；;|]", concern_match.group(1))
-                if part.strip()
-            ]
+            concern_phrases = [part.strip() for part in re.split(r"[；;|]", concern_match.group(1)) if part.strip()]
         concern_phrases = list(dict.fromkeys(concern_phrases))[:4]
 
         summary_match = re.search(r"差异摘要=([^\n]+)", query)
@@ -469,9 +480,11 @@ class LLMClient(LLMProvider):
                         },
                     )
             except Exception as exc:
+                self._record_fallback()
                 generation_error = type(exc).__name__
             else:
                 generation_error = "invalid_or_ungrounded_model_output"
+                self._record_fallback()
         else:
             generation_error = ""
 
@@ -479,14 +492,28 @@ class LLMClient(LLMProvider):
             answer, confidence, action = self._compose_legal_review_answer(query, comparison_view, retrieved_chunks)
         else:
             answer, confidence, action = self._compose_procurement_fit_answer(query, retrieved_chunks)
-        return answer, confidence, action, {
-            "generation_source": "deterministic_fallback",
-            "model_error": generation_error,
-        }
+        return (
+            answer,
+            confidence,
+            action,
+            {
+                "generation_source": "deterministic_fallback",
+                "model_error": generation_error,
+            },
+        )
 
     def verify_citations(self, answer: str, citations: list[Citation]) -> tuple[float, str, dict[str, object]]:
         if not citations:
-            return 0.1, "refuse", {"coverage_ratio": 0.0, "has_conflict": False}
+            return (
+                0.1,
+                "refuse",
+                {
+                    "coverage_ratio": 0.0,
+                    "claim_support_rate": 0.0,
+                    "verification_mode": "no_evidence",
+                    "has_conflict": False,
+                },
+            )
 
         answer_tokens = set(tokenize_text(answer))
         evidence_tokens = set()
@@ -496,17 +523,126 @@ class LLMClient(LLMProvider):
 
         overlap = len(answer_tokens & evidence_tokens) / max(len(answer_tokens), 1)
         has_conflict = self._has_conflict(citations)
+        claim_checks = self._verify_answer_claims(answer, citations)
         debug = {
             "coverage_ratio": round(overlap, 4),
             "citation_count": len(citations),
             "document_count": len(document_titles),
             "has_conflict": has_conflict,
+            **claim_checks,
         }
         if has_conflict:
             return 0.41, "clarify", debug
+        if claim_checks["verification_mode"] == "claim_level" and (
+            claim_checks["invalid_citation_ids"] or float(claim_checks["claim_support_rate"]) < 0.8
+        ):
+            return 0.32, "clarify", debug
         if overlap < 0.18:
             return 0.36, "clarify", debug
-        return min(0.92, 0.58 + overlap), "answer", debug
+        confidence_basis = (
+            float(claim_checks["claim_support_rate"]) if claim_checks["verification_mode"] == "claim_level" else overlap
+        )
+        return min(0.92, 0.58 + confidence_basis * 0.34), "answer", debug
+
+    @classmethod
+    def _verify_answer_claims(cls, answer: str, citations: list[Citation]) -> dict[str, object]:
+        claims = cls._extract_claims(answer)
+        explicit_mode = any(claim["citation_ids"] for claim in claims)
+        invalid_ids: set[int] = set()
+        unsupported: list[dict[str, object]] = []
+        supported_count = 0
+        explicitly_cited_count = 0
+        number_mismatches = 0
+        polarity_mismatches = 0
+
+        for claim in claims:
+            claim_text = str(claim["text"])
+            citation_ids = [int(item) for item in claim["citation_ids"]]
+            valid_ids = [item for item in citation_ids if 1 <= item <= len(citations)]
+            invalid_ids.update(item for item in citation_ids if item not in valid_ids)
+            if citation_ids:
+                explicitly_cited_count += 1
+
+            selected = [citations[index - 1] for index in valid_ids] if valid_ids else list(citations)
+            evidence_text = " ".join(citation.snippet for citation in selected)
+            normalized_claim = CITATION_PATTERN.sub("", claim_text).strip()
+            claim_tokens = set(tokenize_text(normalized_claim))
+            selected_tokens = set(tokenize_text(evidence_text))
+            token_overlap = len(claim_tokens & selected_tokens) / max(len(claim_tokens), 1)
+
+            claim_numbers = set(NUMBER_PATTERN.findall(normalized_claim))
+            evidence_numbers = set(NUMBER_PATTERN.findall(evidence_text))
+            number_mismatch = bool(claim_numbers - evidence_numbers)
+            claim_polarity = cls._deontic_polarity(normalized_claim)
+            evidence_polarity = cls._deontic_polarity(evidence_text)
+            polarity_mismatch = bool(claim_polarity and evidence_polarity and claim_polarity != evidence_polarity)
+            missing_explicit_citation = explicit_mode and not citation_ids
+            supported = (
+                token_overlap >= 0.12
+                and not number_mismatch
+                and not polarity_mismatch
+                and not missing_explicit_citation
+                and not any(item not in valid_ids for item in citation_ids)
+            )
+            if supported:
+                supported_count += 1
+            else:
+                unsupported.append(
+                    {
+                        "claim": claim_text[:240],
+                        "citation_ids": citation_ids,
+                        "token_overlap": round(token_overlap, 4),
+                        "missing_explicit_citation": missing_explicit_citation,
+                        "number_mismatch": number_mismatch,
+                        "polarity_mismatch": polarity_mismatch,
+                    }
+                )
+            number_mismatches += int(number_mismatch)
+            polarity_mismatches += int(polarity_mismatch)
+
+        denominator = max(len(claims), 1)
+        return {
+            "verification_mode": "claim_level" if explicit_mode else "response_level",
+            "claim_count": len(claims),
+            "supported_claim_count": supported_count,
+            "claim_support_rate": round(supported_count / denominator, 4) if claims else 0.0,
+            "explicit_citation_rate": round(explicitly_cited_count / denominator, 4) if claims else 0.0,
+            "invalid_citation_ids": sorted(invalid_ids),
+            "unsupported_claims": unsupported[:5],
+            "number_mismatch_count": number_mismatches,
+            "polarity_mismatch_count": polarity_mismatches,
+        }
+
+    @staticmethod
+    def _extract_claims(answer: str) -> list[dict[str, object]]:
+        claims: list[dict[str, object]] = []
+        for raw_line in answer.splitlines():
+            line = raw_line.strip().lstrip("-*• ")
+            if not line or line.startswith(NON_EVIDENCE_PREFIXES):
+                continue
+            # Models frequently emit `claim。[1]`; move trailing markers before
+            # punctuation so the citation stays attached to the claim when split.
+            normalized_line = re.sub(r"([.!?。！？])((?:\[\d+\])+)", r"\2\1", line)
+            for sentence in SENTENCE_PATTERN.split(normalized_line):
+                text = sentence.strip()
+                if not text:
+                    continue
+                claims.append(
+                    {
+                        "text": text,
+                        "citation_ids": [int(item) for item in CITATION_PATTERN.findall(text)],
+                    }
+                )
+        return claims
+
+    @staticmethod
+    def _deontic_polarity(text: str) -> int:
+        lowered = text.lower()
+        if any(marker in lowered for marker in NEGATIVE_MARKERS):
+            return -1
+        if any(marker in lowered for marker in POSITIVE_MARKERS):
+            return 1
+        return 0
 
     def _chat_json(self, *, system_prompt: str, user_prompt: str) -> str:
         base_url = self.api_base.rstrip("/") if self.api_base else "https://api.openai.com/v1"
@@ -587,13 +723,13 @@ class LLMClient(LLMProvider):
             prompt_tokens = int(usage.get("prompt_tokens", 0) or 0)
             completion_tokens = int(usage.get("completion_tokens", 0) or 0)
             request_cost = (
-                prompt_tokens * self.input_cost_per_million
-                + completion_tokens * self.output_cost_per_million
+                prompt_tokens * self.input_cost_per_million + completion_tokens * self.output_cost_per_million
             ) / 1_000_000
             self._metrics["estimated_cost_usd"] = round(
                 float(self._metrics["estimated_cost_usd"]) + request_cost,
                 8,
             )
+            self._latency_samples_ms.append(elapsed_ms)
             self._consecutive_failures = 0
             self._circuit_open_until = 0.0
 
@@ -603,9 +739,23 @@ class LLMClient(LLMProvider):
             self._metrics["failures"] = int(self._metrics["failures"]) + 1
             self._metrics["last_latency_ms"] = elapsed_ms
             self._metrics["total_latency_ms"] = float(self._metrics["total_latency_ms"]) + elapsed_ms
+            self._latency_samples_ms.append(elapsed_ms)
             self._consecutive_failures += 1
             if self._consecutive_failures >= self.circuit_failure_threshold:
                 self._circuit_open_until = monotonic() + self.circuit_cooldown_seconds
+
+    def _record_fallback(self) -> None:
+        with self._metrics_lock:
+            self._metrics["fallbacks"] = int(self._metrics.get("fallbacks", 0)) + 1
+
+    @staticmethod
+    def _sample_percentile(ordered: list[float], quantile: float) -> float:
+        if not ordered:
+            return 0.0
+        position = (len(ordered) - 1) * quantile
+        lower = int(position)
+        upper = min(lower + 1, len(ordered) - 1)
+        return ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
 
     @staticmethod
     def _retry_delay(attempt: int, exc: Exception) -> float:
@@ -668,8 +818,20 @@ class LLMClient(LLMProvider):
         review_node = str(context.get("review_node", "")).lower()
         normalized = query.lower()
         legal_markers = (
-            "合同", "条款", "红线", "法务", "msa", "赔偿", "责任上限", "审计权",
-            "数据处理协议", "分包", "终止", "适用法律", "争议解决", "redline",
+            "合同",
+            "条款",
+            "红线",
+            "法务",
+            "msa",
+            "赔偿",
+            "责任上限",
+            "审计权",
+            "数据处理协议",
+            "分包",
+            "终止",
+            "适用法律",
+            "争议解决",
+            "redline",
         )
         if "legal" in review_node or any(marker in normalized for marker in legal_markers):
             return "legal_contract_review"

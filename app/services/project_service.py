@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 import re
@@ -328,7 +328,9 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         blockers = self._collect_blockers(project, tasks, artifacts, vendors, project.current_stage)
         return self._serialize_detail(project, tasks, vendors, artifacts, risks, decisions, stages, archives, blockers)
 
-    def get_project_detail_for_user(self, db: Session, project_id: str, current_user: UserProfileRead) -> ProjectDetailRead:
+    def get_project_detail_for_user(
+        self, db: Session, project_id: str, current_user: UserProfileRead
+    ) -> ProjectDetailRead:
         project = self._require_project(db, project_id)
         if not self._can_view_project(db, current_user, project):
             raise PermissionError("Project is not visible to the current account.")
@@ -428,7 +430,9 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         db.commit()
         return self.get_project_detail(db, project.id)
 
-    def manager_decision(self, db: Session, project_id: str, payload: ProjectManagerDecisionRequest) -> ProjectDetailRead:
+    def manager_decision(
+        self, db: Session, project_id: str, payload: ProjectManagerDecisionRequest
+    ) -> ProjectDetailRead:
         project = self._require_project(db, project_id)
         self._require_stage(project, ProcurementStage.manager_review.value)
         self._normalize_optional_approval_stage_requirements(db, project, ProcurementStage.manager_review.value)
@@ -505,7 +509,9 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         db.refresh(task)
         return ProjectTaskRead.model_validate(task)
 
-    def create_vendor_candidate(self, db: Session, project_id: str, payload: VendorCandidateCreate) -> VendorCandidateRead:
+    def create_vendor_candidate(
+        self, db: Session, project_id: str, payload: VendorCandidateCreate
+    ) -> VendorCandidateRead:
         project = self._require_project(db, project_id)
         self._require_stage(project, ProcurementStage.procurement_sourcing.value)
         candidate = self.repository.create_vendor_candidate(
@@ -530,7 +536,9 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         db.commit()
         return VendorCandidateRead.model_validate(candidate)
 
-    def review_vendor(self, db: Session, project_id: str, vendor_id: str, payload: VendorReviewRequest) -> VendorReviewResult:
+    def review_vendor(
+        self, db: Session, project_id: str, vendor_id: str, payload: VendorReviewRequest
+    ) -> VendorReviewResult:
         project = self._require_project(db, project_id)
         self._require_stage(project, ProcurementStage.procurement_sourcing.value)
         vendor = self._require_vendor(db, project.id, vendor_id)
@@ -599,7 +607,9 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         self._require_stage(project, ProcurementStage.procurement_sourcing.value)
         stored_names = self._store_procurement_material_uploads(project.id, uploaded_files)
         materials = self._parse_procurement_materials(uploaded_files, stored_names=stored_names)
-        draft, summary, warnings, supplier_profile = self._extract_vendor_draft_from_materials(project, materials, current_user)
+        draft, summary, warnings, supplier_profile = self._extract_vendor_draft_from_materials(
+            project, materials, current_user
+        )
         material_gate, requirement_checks, supplier_dossier = self._prepare_procurement_review_inputs(
             project=project,
             materials=materials,
@@ -645,7 +655,9 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         self._require_stage(project, ProcurementStage.procurement_sourcing.value)
         stored_names = self._store_procurement_material_uploads(project.id, uploaded_files)
         materials = self._parse_procurement_materials(uploaded_files, stored_names=stored_names)
-        draft, summary, warnings, supplier_profile = self._extract_vendor_draft_from_materials(project, materials, current_user)
+        draft, summary, warnings, supplier_profile = self._extract_vendor_draft_from_materials(
+            project, materials, current_user
+        )
         material_gate, requirement_checks, supplier_dossier = self._prepare_procurement_review_inputs(
             project=project,
             materials=materials,
@@ -723,7 +735,9 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             security_compliance_description=payload.security_compliance_description.strip(),
             quoted_amount=float(payload.quoted_amount or 0),
         )
-        existing_materials = self._materials_from_reads(existing_session.extracted_materials) if existing_session is not None else []
+        existing_materials = (
+            self._materials_from_reads(existing_session.extracted_materials) if existing_session is not None else []
+        )
         if not existing_materials:
             existing_materials = self._build_procurement_form_materials(project, draft)
         material_gate, requirement_checks, supplier_dossier = self._prepare_procurement_review_inputs(
@@ -880,7 +894,9 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             raise ValueError("Uploaded files could not be parsed into usable supplier text.")
         return materials
 
-    def _store_procurement_material_uploads(self, project_id: str, uploaded_files: list[tuple[str, bytes]]) -> list[str]:
+    def _store_procurement_material_uploads(
+        self, project_id: str, uploaded_files: list[tuple[str, bytes]]
+    ) -> list[str]:
         project_dir = self.procurement_material_dir / project_id
         project_dir.mkdir(parents=True, exist_ok=True)
         stored_names: list[str] = []
@@ -911,7 +927,9 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             quoted_amount=draft.quoted_amount,
         )
 
-    def _serialize_procurement_materials(self, materials: list[ProcurementMaterialText]) -> list[ProcurementMaterialRead]:
+    def _serialize_procurement_materials(
+        self, materials: list[ProcurementMaterialText]
+    ) -> list[ProcurementMaterialRead]:
         return [
             ProcurementMaterialRead(
                 name=item.name,
@@ -1271,7 +1289,9 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             vendor.status = VendorCandidateStatus.candidate.value
         return vendor
 
-    def select_vendor(self, db: Session, project_id: str, vendor_id: str, payload: VendorSelectRequest) -> ProjectDetailRead:
+    def select_vendor(
+        self, db: Session, project_id: str, vendor_id: str, payload: VendorSelectRequest
+    ) -> ProjectDetailRead:
         project = self._require_project(db, project_id)
         self._require_stage(project, ProcurementStage.procurement_sourcing.value)
         vendor = self._require_vendor(db, project.id, vendor_id)
@@ -1328,7 +1348,9 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         db.commit()
         return ProjectArtifactRead.model_validate(artifact)
 
-    def update_artifact(self, db: Session, project_id: str, artifact_id: str, payload: ProjectArtifactUpdate) -> ProjectArtifactRead:
+    def update_artifact(
+        self, db: Session, project_id: str, artifact_id: str, payload: ProjectArtifactUpdate
+    ) -> ProjectArtifactRead:
         project = self._require_project(db, project_id)
         artifact = self.repository.get_artifact(db, artifact_id)
         if artifact is None or artifact.project_id != project_id:
@@ -1371,12 +1393,16 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             content_excerpt=text_content[:400],
         )
 
-    def legal_review(self, db: Session, project_id: str, payload: ProjectLegalReviewRequest) -> ProjectLegalReviewResult:
+    def legal_review(
+        self, db: Session, project_id: str, payload: ProjectLegalReviewRequest
+    ) -> ProjectLegalReviewResult:
         project = self._require_project(db, project_id)
         self._require_stage(project, ProcurementStage.legal_review.value)
         selected_vendor = self._require_selected_vendor(db, project)
         self._ensure_legal_review_materials_ready(db, project, selected_vendor)
-        contract_comparison = self._build_uploaded_legal_contract_comparison(db, project=project, vendor=selected_vendor)
+        contract_comparison = self._build_uploaded_legal_contract_comparison(
+            db, project=project, vendor=selected_vendor
+        )
         retrieval_context: dict[str, object] | None = None
         query = payload.query.strip()
         if not query:
@@ -1471,10 +1497,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
 
         chunks = list(
             db.scalars(
-                select(Chunk)
-                .where(Chunk.document_id == document.id)
-                .order_by(Chunk.order_index.asc())
-                .limit(30)
+                select(Chunk).where(Chunk.document_id == document.id).order_by(Chunk.order_index.asc()).limit(30)
             )
         )
         return "\n\n".join(chunk.content.strip() for chunk in chunks if chunk.content.strip())[:12000]
@@ -1792,7 +1815,9 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         if role == "manager":
             return project.department == current_user.department
         if role == "procurement":
-            return self._stage_index(project.current_stage) >= self._stage_index(ProcurementStage.procurement_sourcing.value)
+            return self._stage_index(project.current_stage) >= self._stage_index(
+                ProcurementStage.procurement_sourcing.value
+            )
         if role == "legal":
             if self._stage_index(project.current_stage) >= self._stage_index(ProcurementStage.legal_review.value):
                 return True
@@ -1828,7 +1853,9 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             }:
                 business_input_vendor.vendor_name = project.vendor_name
                 business_input_vendor.profile_summary = project.summary
-        elif business_input_vendor is not None and business_input_vendor.status == VendorCandidateStatus.candidate.value:
+        elif (
+            business_input_vendor is not None and business_input_vendor.status == VendorCandidateStatus.candidate.value
+        ):
             business_input_vendor.status = VendorCandidateStatus.rejected.value
             business_input_vendor.manual_decision = "removed_from_draft"
             business_input_vendor.manual_reason = "业务草稿中移除了初始候选供应商。"
@@ -1923,7 +1950,9 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
                     notes="系统内置流转材料。",
                 )
 
-    def _normalize_optional_approval_stage_requirements(self, db: Session, project: ProcurementProject, stage: str) -> None:
+    def _normalize_optional_approval_stage_requirements(
+        self, db: Session, project: ProcurementProject, stage: str
+    ) -> None:
         if stage not in {ProcurementStage.manager_review.value, ProcurementStage.final_approval.value}:
             return
         for task in self.repository.list_tasks(db, project.id):
@@ -1939,43 +1968,57 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
                 key="title",
                 label="Project title captured",
                 checked=bool(project.title.strip()),
-                detail="Project title is filled in." if project.title.strip() else "Please fill in the procurement project title.",
+                detail="Project title is filled in."
+                if project.title.strip()
+                else "Please fill in the procurement project title.",
             ),
             RequirementCheckRead(
                 key="requester",
                 label="Requester and department captured",
                 checked=bool(project.requester_name.strip()) and bool(project.department.strip()),
-                detail="Requester and department are filled in." if project.requester_name.strip() and project.department.strip() else "Please fill in requester and department.",
+                detail="Requester and department are filled in."
+                if project.requester_name.strip() and project.department.strip()
+                else "Please fill in requester and department.",
             ),
             RequirementCheckRead(
                 key="purpose",
                 label="Procurement purpose described",
                 checked=bool(project.summary.strip()),
-                detail="Procurement purpose and scenario are filled in." if project.summary.strip() else "Please describe the procurement purpose, scope, and business scenario.",
+                detail="Procurement purpose and scenario are filled in."
+                if project.summary.strip()
+                else "Please describe the procurement purpose, scope, and business scenario.",
             ),
             RequirementCheckRead(
                 key="budget",
                 label="Budget captured",
                 checked=project.budget_amount > 0,
-                detail="Budget amount is filled in." if project.budget_amount > 0 else "Please provide a budget amount greater than 0.",
+                detail="Budget amount is filled in."
+                if project.budget_amount > 0
+                else "Please provide a budget amount greater than 0.",
             ),
             RequirementCheckRead(
                 key="business_value",
                 label="Business value described",
                 checked=bool(project.business_value.strip()),
-                detail="Business value is filled in." if project.business_value.strip() else "Please describe the expected business value or benefit.",
+                detail="Business value is filled in."
+                if project.business_value.strip()
+                else "Please describe the expected business value or benefit.",
             ),
             RequirementCheckRead(
                 key="target_go_live_date",
                 label="Go-live target captured",
                 checked=bool(project.target_go_live_date.strip()),
-                detail="Target go-live date is filled in." if project.target_go_live_date.strip() else "Please provide the expected go-live date.",
+                detail="Target go-live date is filled in."
+                if project.target_go_live_date.strip()
+                else "Please provide the expected go-live date.",
             ),
             RequirementCheckRead(
                 key="data_scope",
                 label="Data scope identified",
                 checked=bool(project.data_scope.strip()),
-                detail="Data scope is identified." if project.data_scope.strip() else "Please clarify whether the project involves customer or sensitive data.",
+                detail="Data scope is identified."
+                if project.data_scope.strip()
+                else "Please clarify whether the project involves customer or sensitive data.",
             ),
         ]
 
@@ -1999,10 +2042,15 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         for task in self.repository.list_tasks(db, project.id):
             if task.stage != ProcurementStage.business_draft.value or not task.required:
                 continue
-            task.details = "The system-maintained procurement application form is updated automatically as business fields change."
+            task.details = (
+                "The system-maintained procurement application form is updated automatically as business fields change."
+            )
             task.status = "done" if form_ready else "pending"
         for artifact in self.repository.list_artifacts(db, project.id):
-            if artifact.stage != ProcurementStage.business_draft.value or artifact.artifact_type != "procurement_application_form":
+            if (
+                artifact.stage != ProcurementStage.business_draft.value
+                or artifact.artifact_type != "procurement_application_form"
+            ):
                 continue
             artifact.direction = "internal"
             artifact.version_no = 1
@@ -2019,8 +2067,14 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             return
         self._ensure_stage_defaults(db, project, ProcurementStage.procurement_sourcing.value)
         review = self._structured_review_from_json(vendor.ai_review_json)
-        recommendation = review.recommendation if review is not None else vendor.ai_recommendation or "review_with_risks"
-        conclusion = review.conclusion if review is not None else vendor.ai_review_summary or "Procurement selected the supplier after the sourcing review."
+        recommendation = (
+            review.recommendation if review is not None else vendor.ai_recommendation or "review_with_risks"
+        )
+        conclusion = (
+            review.conclusion
+            if review is not None
+            else vendor.ai_review_summary or "Procurement selected the supplier after the sourcing review."
+        )
         for task in self.repository.list_tasks(db, project.id):
             if task.stage != ProcurementStage.procurement_sourcing.value or not task.required:
                 continue
@@ -2054,7 +2108,10 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             f"Public source: {vendor.source_url}" if (vendor.source_url or "").strip() else "",
         ]
         summary = "; ".join(item for item in contact_bits if item)
-        return summary or "No direct contact details were captured yet. Legal can use the public source as the initial contact path."
+        return (
+            summary
+            or "No direct contact details were captured yet. Legal can use the public source as the initial contact path."
+        )
 
     def _ensure_stage_ready_to_leave(self, db: Session, project: ProcurementProject, stage: str) -> None:
         blockers = self._collect_blockers(
@@ -2163,7 +2220,9 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             trace_id="",
         )
 
-    def _materialize_risks(self, db: Session, project: ProcurementProject, review, *, linked_vendor_id: str) -> list[ProjectRisk]:
+    def _materialize_risks(
+        self, db: Session, project: ProcurementProject, review, *, linked_vendor_id: str
+    ) -> list[ProjectRisk]:
         debug_summary = review.debug_summary or {}
         risk_flags = list(debug_summary.get("risk_flags", []))
         comparison_view = debug_summary.get("comparison_view")
@@ -2216,9 +2275,18 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
     def _risk_severity_from_flag(self, flag: str) -> str:
         if re.search(r"(缺少|弱化|红线|责任上限|数据处理|审计权)", flag):
             return "high"
-        if flag in {"missing_audit_rights", "missing_data_processing_terms", "liability_cap_weakened", "unknown_data_residency"}:
+        if flag in {
+            "missing_audit_rights",
+            "missing_data_processing_terms",
+            "liability_cap_weakened",
+            "unknown_data_residency",
+        }:
             return "high"
-        if flag in {"missing_security_incident_notice", "manual_follow_up_required", "unclear_subprocessor_arrangements"}:
+        if flag in {
+            "missing_security_incident_notice",
+            "manual_follow_up_required",
+            "unclear_subprocessor_arrangements",
+        }:
             return "medium"
         return "low"
 
@@ -2252,7 +2320,9 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             updated_at=project.updated_at,
         )
 
-    def _redact_summary_for_user(self, summary: ProjectSummaryRead, current_user: UserProfileRead) -> ProjectSummaryRead:
+    def _redact_summary_for_user(
+        self, summary: ProjectSummaryRead, current_user: UserProfileRead
+    ) -> ProjectSummaryRead:
         if current_user.role in {"procurement", "legal", "admin"}:
             return summary
         payload = summary.model_dump()
@@ -2301,13 +2371,18 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
 
         if current_user.role == "business":
             payload["vendors"] = []
-            payload["artifacts"] = [artifact for artifact in payload["artifacts"] if artifact["stage"] in {"business_draft", "manager_review"}]
+            payload["artifacts"] = [
+                artifact
+                for artifact in payload["artifacts"]
+                if artifact["stage"] in {"business_draft", "manager_review"}
+            ]
             payload["risks"] = []
             payload["legal_handoff"] = None
             payload["decisions"] = [
                 decision
                 for decision in payload["decisions"]
-                if decision["decision_type"] in {"draft_update", "submit", "withdraw", "manager_review", "final_approval", "cancel"}
+                if decision["decision_type"]
+                in {"draft_update", "submit", "withdraw", "manager_review", "final_approval", "cancel"}
             ]
             payload["latest_legal_review"] = None
         elif current_user.role == "manager":
@@ -2391,7 +2466,8 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             status=project.status,
             current_owner_role=project.current_owner_role,
             chat_session_id=project.chat_session_id,
-            draft_editable=project.current_stage == ProcurementStage.business_draft.value and project.status == "active",
+            draft_editable=project.current_stage == ProcurementStage.business_draft.value
+            and project.status == "active",
             allowed_actions=self._allowed_actions(project, project.current_owner_role),
             application_form_ready=self._application_form_ready(project),
             application_form_summary=self._application_form_summary(project),
@@ -2420,4 +2496,3 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         payload = ProjectDecisionRead.model_validate(decision).model_dump()
         payload["structured_summary"] = self._structured_review_from_json(decision.structured_summary_json)
         return ProjectDecisionRead(**payload)
-

@@ -9,6 +9,7 @@ from app.repositories.document_repository import DocumentRepository
 from app.repositories.evaluation_repository import EvaluationRepository
 from app.repositories.project_repository import ProjectRepository
 from app.services.agent.llm import LLMClient
+from app.services.agent.checkpoints import AgentCheckpointStore
 from app.services.agent.service import ProcureOpsAgentService
 from app.services.auth_service import AuthService
 from app.services.cache_backend import RedisJsonCacheBackend
@@ -48,7 +49,12 @@ def create_container(settings: Settings) -> AppContainer:
     ingestion_service = IngestionService(
         settings=settings,
         repository=document_repository,
-        parser=DocumentParser(),
+        parser=DocumentParser(
+            max_pdf_pages=settings.max_pdf_pages,
+            max_docx_uncompressed_bytes=settings.max_docx_uncompressed_bytes,
+            max_parsed_characters=settings.max_parsed_characters,
+            remote_allowed_hosts=settings.remote_ingestion_allowed_hosts,
+        ),
         embedding_service=embedding_service,
         session_factory=session_factory,
     )
@@ -75,6 +81,7 @@ def create_container(settings: Settings) -> AppContainer:
         chat_repository=ChatRepository(),
         retrieval_service=retrieval_service,
         llm_client=llm_client,
+        checkpoint_store=AgentCheckpointStore(settings.database_url),
     )
     evaluation_service = EvaluationService(
         repository=EvaluationRepository(),

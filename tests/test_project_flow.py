@@ -124,7 +124,9 @@ def test_withdraw_and_manager_return_keep_project_history(client, auth_headers):
     assert project["vendors"] == []
     assert project["application_form_ready"] is False
     assert any(item["key"] == "business_value" and item["checked"] is False for item in project["application_checks"])
-    assert any(item["key"] == "target_go_live_date" and item["checked"] is False for item in project["application_checks"])
+    assert any(
+        item["key"] == "target_go_live_date" and item["checked"] is False for item in project["application_checks"]
+    )
 
     update_response = client.patch(
         f"/projects/{project_id}",
@@ -145,9 +147,15 @@ def test_withdraw_and_manager_return_keep_project_history(client, auth_headers):
     assert updated_project["summary"] == "Updated summary for draft editing."
     assert updated_project["application_form_ready"] is True
     assert all(item["checked"] for item in updated_project["application_checks"])
-    current_task = next(task for task in updated_project["tasks"] if task["stage"] == "business_draft" and task["title"] == "填写并确认采购申请表")
+    current_task = next(
+        task
+        for task in updated_project["tasks"]
+        if task["stage"] == "business_draft" and task["title"] == "填写并确认采购申请表"
+    )
     current_artifact = next(
-        artifact for artifact in updated_project["artifacts"] if artifact["stage"] == "business_draft" and artifact["artifact_type"] == "procurement_application_form"
+        artifact
+        for artifact in updated_project["artifacts"]
+        if artifact["stage"] == "business_draft" and artifact["artifact_type"] == "procurement_application_form"
     )
     assert current_task["status"] == "done"
     assert current_artifact["status"] == "provided"
@@ -246,14 +254,18 @@ def test_multi_vendor_review_and_legal_return_to_procurement(client, auth_header
 
     project = get_project(client, legal_headers, project_id)
     legal_artifacts = [artifact for artifact in project["artifacts"] if artifact["stage"] == "legal_review"]
-    our_contract = next(artifact for artifact in legal_artifacts if artifact["artifact_type"] == "our_procurement_contract")
+    our_contract = next(
+        artifact for artifact in legal_artifacts if artifact["artifact_type"] == "our_procurement_contract"
+    )
     redline_contract = next(
         artifact for artifact in legal_artifacts if artifact["artifact_type"] == "counterparty_redline_contract"
     )
     markdown_upload = client.post(
         f"/projects/{project_id}/artifacts/{our_contract['id']}/upload",
         headers=legal_headers,
-        files={"file": ("our-procurement-contract.md", b"# Our Contract\n\nLiability cap is 12 months.\n", "text/markdown")},
+        files={
+            "file": ("our-procurement-contract.md", b"# Our Contract\n\nLiability cap is 12 months.\n", "text/markdown")
+        },
     )
     assert markdown_upload.status_code == 400
     assert ".pdf" in markdown_upload.text
@@ -261,7 +273,13 @@ def test_multi_vendor_review_and_legal_return_to_procurement(client, auth_header
     first_upload = client.post(
         f"/projects/{project_id}/artifacts/{our_contract['id']}/upload",
         headers=legal_headers,
-        files={"file": ("our-procurement-contract.pdf", make_pdf_bytes("Our Contract\nLiability cap is 12 months."), "application/pdf")},
+        files={
+            "file": (
+                "our-procurement-contract.pdf",
+                make_pdf_bytes("Our Contract\nLiability cap is 12 months."),
+                "application/pdf",
+            )
+        },
     )
     assert first_upload.status_code == 200, first_upload.text
     first_upload_payload = first_upload.json()
@@ -299,7 +317,9 @@ def test_multi_vendor_review_and_legal_return_to_procurement(client, auth_header
         files={
             "file": (
                 "counterparty-redline-contract.pdf",
-                make_pdf_bytes("Counterparty Redline\nLiability cap is limited to 3 months and audit rights are removed."),
+                make_pdf_bytes(
+                    "Counterparty Redline\nLiability cap is limited to 3 months and audit rights are removed."
+                ),
                 "application/pdf",
             )
         },
@@ -427,12 +447,20 @@ def test_legal_detail_self_heals_missing_contract_artifacts(client, auth_headers
     artifact_types = {artifact["artifact_type"] for artifact in legal_artifacts}
     assert "our_procurement_contract" in artifact_types
     assert "counterparty_redline_contract" in artifact_types
-    healed_our_contract = next(artifact for artifact in legal_artifacts if artifact["artifact_type"] == "our_procurement_contract")
+    healed_our_contract = next(
+        artifact for artifact in legal_artifacts if artifact["artifact_type"] == "our_procurement_contract"
+    )
 
     upload_response = client.post(
         f"/projects/{project_id}/artifacts/{healed_our_contract['id']}/upload",
         headers=legal_headers,
-        files={"file": ("healed-our-contract.pdf", make_pdf_bytes("Healed Contract\nThis upload should succeed."), "application/pdf")},
+        files={
+            "file": (
+                "healed-our-contract.pdf",
+                make_pdf_bytes("Healed Contract\nThis upload should succeed."),
+                "application/pdf",
+            )
+        },
     )
     assert upload_response.status_code == 200, upload_response.text
 
@@ -481,12 +509,20 @@ def test_legal_handoff_prefers_uploaded_contract_over_legacy_missing_artifact(cl
 
     project = get_project(client, legal_headers, project_id)
     our_contract = next(
-        artifact for artifact in project["artifacts"] if artifact["stage"] == "legal_review" and artifact["artifact_type"] == "our_procurement_contract"
+        artifact
+        for artifact in project["artifacts"]
+        if artifact["stage"] == "legal_review" and artifact["artifact_type"] == "our_procurement_contract"
     )
     upload_response = client.post(
         f"/projects/{project_id}/artifacts/{our_contract['id']}/upload",
         headers=legal_headers,
-        files={"file": ("our-procurement-contract.pdf", make_pdf_bytes("Our Contract\nUploaded latest contract."), "application/pdf")},
+        files={
+            "file": (
+                "our-procurement-contract.pdf",
+                make_pdf_bytes("Our Contract\nUploaded latest contract."),
+                "application/pdf",
+            )
+        },
     )
     assert upload_response.status_code == 200, upload_response.text
 

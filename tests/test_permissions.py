@@ -67,7 +67,9 @@ def test_admin_can_delete_knowledge_document(client, auth_headers):
     upload = client.post(
         "/knowledge/upload",
         headers=admin_headers,
-        files={"file": ("admin_delete_me.md", "# 删除测试\n\n这是一份待删除的知识文档。".encode("utf-8"), "text/markdown")},
+        files={
+            "file": ("admin_delete_me.md", "# 删除测试\n\n这是一份待删除的知识文档。".encode("utf-8"), "text/markdown")
+        },
         data={"allowed_roles": "employee,admin", "tags": "sample,manual"},
     )
     assert upload.status_code == 200, upload.text

@@ -237,10 +237,14 @@ def _normalize_legacy_procurement_stages(engine) -> None:
             connection.exec_driver_sql(
                 f"UPDATE procurement_projects SET current_stage = '{new_stage}' WHERE current_stage = '{old_stage}'"
             )
-            for table_name in ("project_tasks", "project_artifacts", "project_decisions", "project_risks", "project_stage_records"):
-                connection.exec_driver_sql(
-                    f"UPDATE {table_name} SET stage = '{new_stage}' WHERE stage = '{old_stage}'"
-                )
+            for table_name in (
+                "project_tasks",
+                "project_artifacts",
+                "project_decisions",
+                "project_risks",
+                "project_stage_records",
+            ):
+                connection.exec_driver_sql(f"UPDATE {table_name} SET stage = '{new_stage}' WHERE stage = '{old_stage}'")
             connection.exec_driver_sql(
                 f"UPDATE project_stage_records SET from_stage = '{new_stage}' WHERE from_stage = '{old_stage}'"
             )

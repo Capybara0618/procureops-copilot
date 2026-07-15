@@ -315,7 +315,9 @@ async def upload_project_artifact(
         if artifact.artifact_type == "our_procurement_contract":
             artifact_note = f"已上传 PDF：{original_name}，后台正在进行中文 OCR/Markdown 解析和索引。"
         elif artifact.artifact_type == "counterparty_redline_contract":
-            artifact_note = f"已上传 PDF：{original_name}，后台正在进行中文 OCR/Markdown 解析和索引，完成后可与我方合同对比。"
+            artifact_note = (
+                f"已上传 PDF：{original_name}，后台正在进行中文 OCR/Markdown 解析和索引，完成后可与我方合同对比。"
+            )
         else:
             artifact_note = f"已上传 PDF：{original_name}，后台正在进行中文 OCR/Markdown 解析和索引。"
 
@@ -513,6 +515,7 @@ async def procurement_agent_extract(
     files: list[UploadFile] = File(...),
     db: Session = Depends(get_db),
     project_service: ProjectService = Depends(get_project_service),
+    ingestion_service: IngestionService = Depends(get_ingestion_service),
     current_user: UserProfileRead = Depends(get_current_user),
 ) -> ProcurementAgentExtractResult:
     try:
@@ -520,7 +523,9 @@ async def procurement_agent_extract(
         uploaded_files = []
         for item in files:
             if item.filename:
-                uploaded_files.append((item.filename, await item.read()))
+                content = await item.read()
+                ingestion_service.validate_upload(item.filename, content)
+                uploaded_files.append((item.filename, content))
         return project_service.extract_procurement_vendor_materials(
             db,
             project_id,
@@ -541,6 +546,7 @@ async def procurement_agent_run(
     top_k: int = Form(6),
     db: Session = Depends(get_db),
     project_service: ProjectService = Depends(get_project_service),
+    ingestion_service: IngestionService = Depends(get_ingestion_service),
     current_user: UserProfileRead = Depends(get_current_user),
 ) -> ProcurementAgentRunResult:
     try:
@@ -548,7 +554,9 @@ async def procurement_agent_run(
         uploaded_files = []
         for item in files:
             if item.filename:
-                uploaded_files.append((item.filename, await item.read()))
+                content = await item.read()
+                ingestion_service.validate_upload(item.filename, content)
+                uploaded_files.append((item.filename, content))
         return project_service.procurement_agent_run_from_materials(
             db,
             project_id,

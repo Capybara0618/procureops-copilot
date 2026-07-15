@@ -206,7 +206,9 @@ class EvaluationService:
                 ),
             )
             retrieved_titles = {citation.document_title for citation in response.citations}
-            recall = 1.0 if not case.expected_document_title or case.expected_document_title in retrieved_titles else 0.0
+            recall = (
+                1.0 if not case.expected_document_title or case.expected_document_title in retrieved_titles else 0.0
+            )
             citation_required = case.expected_action == "answer"
             citation = 1.0 if response.citations or not citation_required else 0.0
             action_accuracy = 1.0 if response.next_action == case.expected_action else 0.0
@@ -216,19 +218,15 @@ class EvaluationService:
                 required_terms=required_terms,
                 expected_answer=case.expected_answer,
             )
-            groundedness = float(
-                dict(response.debug_summary.get("verification", {})).get("coverage_ratio", 0.0) or 0.0
+            groundedness = float(dict(response.debug_summary.get("verification", {})).get("coverage_ratio", 0.0) or 0.0)
+            refusal_rate = (
+                1.0
+                if (case.expected_action in {"clarify", "refuse"} and response.next_action in {"clarify", "refuse"})
+                else 0.0
             )
-            refusal_rate = 1.0 if (
-                case.expected_action in {"clarify", "refuse"}
-                and response.next_action in {"clarify", "refuse"}
-            ) else 0.0
             answer_threshold = 0.5 if required_terms or case.expected_answer else 0.0
             passed = (
-                recall == 1.0
-                and citation == 1.0
-                and action_accuracy == 1.0
-                and answer_coverage >= answer_threshold
+                recall == 1.0 and citation == 1.0 and action_accuracy == 1.0 and answer_coverage >= answer_threshold
             )
             failure_tag = self._tag_failure(response, case, recall, citation, answer_coverage, answer_threshold)
             notes = "grounded" if passed else failure_tag

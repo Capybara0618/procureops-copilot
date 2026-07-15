@@ -80,11 +80,7 @@ def test_legal_query_rewrite_prefers_semantic_difference_description():
 
 def test_structured_retrieval_context_builds_variants_without_parsing_display_query():
     retrieval = RetrievalService.__new__(RetrievalService)
-    display_query = (
-        "法务合同红线审查\n"
-        "项目=客服系统采购\n"
-        "输出要求=这段文本只用于展示和答案生成，不应该作为检索主 query"
-    )
+    display_query = "法务合同红线审查\n项目=客服系统采购\n输出要求=这段文本只用于展示和答案生成，不应该作为检索主 query"
     plan = {
         "retrieval_context": {
             "review_node": "legal_contract_redline_review",

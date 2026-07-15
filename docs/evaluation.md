@@ -42,22 +42,29 @@
 
 每例保存调用前后的 request/success/failure、prompt/completion token、耗时和 `trace_id`。这个小样本的作用是证明真实模型路径、结构化输出和观测链路可运行，不用于声称模型具有 100% 泛化准确率。
 
-### 难检索消融
+### 独立留出检索评测（2026-07-15）
 
-为了避免业务回归集的结构化输入掩盖检索差异，另固定 20 条关键词、口语改写、噪声和多风险信号 Query，并在运行前为每种场景声明两份主依据文档。生成答案不参与计分。
+为了减少同源生成造成的数据泄漏，新增 `data/evaluation/retrieval_heldout_v1.jsonl`：30 条人工编写并单独版本化的关键词、口语改写、噪声和多风险 Query，每条独立标注可接受制度文档。它不从 100-case 生成器派生，答案生成不参与计分。二项指标使用 Wilson 95% CI，MRR 使用固定随机种子的 Bootstrap 95% CI。
 
-| Pipeline | Hit@1 | Hit@5 | MRR | 平均检索延迟 |
+| Pipeline | Hit@1 | Hit@5（95% CI） | MRR（95% CI） | p50 / p95 |
 | --- | ---: | ---: | ---: | ---: |
-| BM25 | 50% | 95% | 0.6667 | 16.27 ms |
-| Hybrid RRF | 50% | 100% | 0.6833 | 148.91 ms |
+| BM25 | 80% | 100%（88.65%–100%） | 0.8944（0.8111–0.9667） | 26.20 / 34.13 ms |
+| Hybrid RRF | 80% | 100%（88.65%–100%） | 0.8944（0.8111–0.9667） | 92.88 / 124.88 ms |
+| Adaptive | 80% | 100%（88.65%–100%） | 0.8944（0.8111–0.9667） | 38.50 / 65.11 ms |
 
-Hybrid 修复了 BM25 在一个 multi-signal Case 的 Top-5 漏召回，并小幅提高 MRR，但平均延迟增加约 9 倍。当前小知识库中 BM25 已经很强，因此合理策略是保留轻量路径，并为口语化、复杂或高价值请求启用语义召回，而不是声称 Hybrid 在所有维度都更优。
+在这组小知识库留出集上，Hybrid 没有带来可观测质量收益，平均延迟却从 27.83ms 增至 95.17ms。Adaptive 全部选择了高置信 BM25，保持同等指标且平均 41.78ms，比全量 Hybrid 低约 56.1%。这说明当前路由在该分布上有效，也说明仍需加入更难的低词汇重叠样本，不能据此声称语义召回没有价值。开发机延迟会受运行时负载影响，因此公开比较以同一次产物为准。
+
+### HTTP 并发基准（2026-07-15）
+
+本地 PostgreSQL/Redis、稳定哈希 Embedding、无外部模型调用，使用 `scripts/benchmark_api_load.py` 对 `/chat/query` 发起 40 请求、并发 4：40/40 成功，10.47 RPS，p50 359.87ms、p95 540.71ms、p99 554.20ms。该结果是开发机基准，不是生产 SLO，也不代表外部模型路径延迟。
 
 完整逐例结果：
 
 - `artifacts/evaluation/business_regression_100_2026-07-14/`
 - `artifacts/evaluation/final_2026-07-14/`
 - `artifacts/evaluation/retrieval_hard_2026-07-14/`
+- `artifacts/evaluation/retrieval_heldout_v1/`
+- `artifacts/benchmarks/load_test_40x4.json`
 
 ## 复现命令
 
@@ -72,7 +79,13 @@ uv run python scripts/evaluate_portfolio.py `
 # 独立检索消融，不调用 LLM。
 uv run python scripts/evaluate_retrieval_hard.py `
   --database-url $env:PORTFOLIO_EVAL_DATABASE_URL `
-  --output-dir artifacts/evaluation/retrieval_hard
+  --dataset data/evaluation/retrieval_heldout_v1.jsonl `
+  --output-dir artifacts/evaluation/retrieval_heldout_v1
+
+# 启动本地 API 后运行有界并发基准；Token/密码只放环境变量。
+uv run python scripts/benchmark_api_load.py `
+  --base-url http://127.0.0.1:8000 --requests 40 --concurrency 4 `
+  --output artifacts/benchmarks/load_test_40x4.json
 
 # 真实模型运行：先在进程环境配置 API Base、Key 与 OPENAI_MODEL，再显式授权。
 uv run python scripts/evaluate_portfolio.py `
@@ -97,4 +110,4 @@ uv run python scripts/evaluate_portfolio.py `
 
 ## 面试中应该诚实说明
 
-`grounded_token_coverage` 是低成本、确定性的代理指标，不等于自然语言推理层面的事实一致性。当前 100 例是合成业务契约集，20 例真实模型集规模也较小。生产版本还应增加脱敏真实材料、双人标注、LLM-as-judge（带校准和抽检）、Prompt Injection 集、权限越权集、OCR 扰动和制度冲突样本。
+`grounded_token_coverage` 和当前逐主张启发式验证仍不等于完整自然语言蕴含。100 例是合成业务契约集，30 条留出 Query 为单人标注，20 例真实模型集规模也较小。生产版本还应增加脱敏真实材料、双人标注、校准后 LLM-as-judge、恶意文档 Prompt Injection、权限越权、OCR 扰动和制度冲突样本。

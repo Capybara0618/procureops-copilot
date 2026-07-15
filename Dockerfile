@@ -2,7 +2,8 @@ FROM python:3.11-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app
 
@@ -13,8 +14,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY . /app
-RUN python -m pip install --upgrade pip \
-    && if [ -n "$INSTALL_EXTRAS" ]; then python -m pip install ".[${INSTALL_EXTRAS}]"; else python -m pip install .; fi
+RUN python -m pip install --no-cache-dir "uv==0.10.8" \
+    && EXTRAS_ARGS="" \
+    && for extra in $(echo "$INSTALL_EXTRAS" | tr ',' ' '); do EXTRAS_ARGS="$EXTRAS_ARGS --extra $extra"; done \
+    && uv sync --frozen --no-dev $EXTRAS_ARGS
 
 RUN useradd --create-home --uid 10001 appuser \
     && mkdir -p /app/data/uploads \

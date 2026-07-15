@@ -7,11 +7,21 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_agent_service, get_db, require_roles
 from app.schemas.auth import UserProfileRead
-from app.schemas.trace import TraceRead, TraceSearchResult
+from app.schemas.trace import CheckpointRead, TraceRead, TraceSearchResult
 from app.services.agent.service import ProcureOpsAgentService
 
 
 router = APIRouter(prefix="/trace", tags=["trace"])
+
+
+@router.get("/{trace_id}/checkpoints", response_model=list[CheckpointRead])
+def get_trace_checkpoints(
+    trace_id: str,
+    limit: int = Query(default=100, ge=1, le=200),
+    agent_service: ProcureOpsAgentService = Depends(get_agent_service),
+    _: UserProfileRead = Depends(require_roles("admin")),
+) -> list[CheckpointRead]:
+    return [CheckpointRead(**item) for item in agent_service.list_checkpoints(trace_id, limit=limit)]
 
 
 @router.get("/search", response_model=list[TraceSearchResult])

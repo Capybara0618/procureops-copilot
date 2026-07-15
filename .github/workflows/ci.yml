@@ -21,8 +21,16 @@ jobs:
         run: uv python install ${{ matrix.python-version }}
       - name: Install locked dependencies
         run: uv sync --frozen --extra dev --python ${{ matrix.python-version }}
+      - name: Verify lockfile
+        run: uv lock --check
       - name: Lint
-        run: uv run ruff check app tests
+        run: uv run ruff check app tests scripts
+      - name: Formatting
+        run: uv run ruff format --check app tests scripts
+      - name: Frontend syntax
+        run: find frontend/js -name '*.js' -print0 | xargs -0 -n1 node --check
+      - name: Dependency audit
+        run: uvx pip-audit
       - name: Verify migrations
         env:
           DATABASE_URL: sqlite:///./migration_ci.sqlite3

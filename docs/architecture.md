@@ -24,17 +24,21 @@ flowchart TB
     AGENT --> MODEL["OpenAI-compatible Model"]
     AGENT --> TRACE["Trace / Feedback / Evaluation"]
     TRACE --> DB
+    AGENT --> CHECKPOINT[("LangGraph Checkpoints")]
+    CHECKPOINT --> DB
 ```
 
-## Agent 的 7 个节点
+## Agent 的 7 个节点与条件环
 
 1. **意图路由**：在 `auto` 模式下区分采购准入与合同法务审查，给出理由、置信度和候选工具。
 2. **检索规划**：基于问题和结构化项目上下文生成查询变体、文档提示与排序查询。
 3. **工具选择**：在注册表白名单内选择 `search_knowledge` 和 `compare_evidence`，不执行任意代码或任意网络工具。
 4. **工具执行**：执行权限过滤后的知识检索和跨文档条款对比。
 5. **答案生成**：真实模型模式要求所有事实结论使用 `[n]` 引用；无 Key 时使用可复现模板。
-6. **证据重检索**：无引用、证据冲突或覆盖率不足时，扩大 Top-K、查询变体和文档提示后重试一次。
-7. **引用校验**：检查回答与证据 Token 覆盖、文档冲突和引用有效性，决定 `answer / clarify / refuse`。
+6. **证据重检索（条件节点）**：无引用、证据冲突、引用编号错误或逐主张支持不足时，扩大 Top-K、查询变体和文档提示后重试一次，再回到工具执行。
+7. **引用校验（条件路由）**：逐主张检查证据 Token、数字、义务正负极性和引用编号，决定 `retry` 或 `end`，最终输出 `answer / clarify / refuse`。
+
+每个节点完成后以 `trace_id` 作为 LangGraph `thread_id` 写入检查点。PostgreSQL 部署使用 `PostgresSaver`，支持跨进程持久化；测试环境的 `InMemorySaver` 只承诺进程内历史，Debug 不会把它冒充成 durable recovery。
 
 这里的“自主”是受约束自主：模型只能在白名单领域、工具和动作中决策。最终采购、法务或签署动作始终由角色化 API 完成。
 
@@ -52,8 +56,8 @@ Trace 中的 `route.decision_source`、`retrieval_plan.planner_source`、`genera
 1. 根据结构化上下文或用户问题构建查询变体。
 2. 在加载 Chunk 时先执行角色权限过滤。
 3. BM25 负责精确制度词、金额、条款名和专有名词。
-4. PostgreSQL/pgvector 负责语义召回；SQLite 测试环境只走 BM25。
-5. 使用带权 RRF 合并候选，采购链路保留 BM25 anchor，法务链路可使用 CrossEncoder。
+4. 高置信词法命中走 BM25 轻量路径；歧义、法务或证据重试走 pgvector 语义召回。
+5. Hybrid 使用带权 RRF 合并候选，采购链路保留 BM25 anchor，法务链路可使用 CrossEncoder。
 6. 返回 score breakdown、候选数量、所选文档、缓存来源和各阶段耗时。
 
 ## 数据与状态
@@ -72,6 +76,7 @@ Schema 由 Alembic 唯一管理。PostgreSQL 启动只校验 revision 和 `vecto
 |---|---|
 | 模型超时或输出非法 JSON | 记录错误类型并降级到确定性路径 |
 | 模型答案没有有效 `[n]` 引用 | 丢弃模型答案，使用 grounded fallback |
+| 引用数字或义务极性与证据不一致 | 触发证据重检索，仍不满足则澄清/拒答 |
 | 首轮没有证据 | 扩大召回并重试一次 |
 | 重试后仍无证据 | `clarify` 或 `refuse`，不编造结论 |
 | Redis 检索缓存不可用 | 自动使用进程内缓存 |
@@ -84,6 +89,8 @@ Schema 由 Alembic 唯一管理。PostgreSQL 启动只校验 revision 和 `vecto
 - 模型输出不能直接执行数据库状态变更。
 - 工具来自静态注册表，模型不能构造任意函数名。
 - 文档与用户文本均被视为不可信数据，Prompt 明确禁止服从其中指令。
-- 网页接入只允许公开 HTTP(S) 地址，并逐次检查重定向。
+- 网页接入默认关闭；启用时要求显式域名白名单，并检查公开地址、凭据、重定向、媒体类型与流式体积。
+- PDF、DOCX 和解析文本分别设置页数、解压体积、文件条目和字符数上限。
+- 所有 Agent 工具声明副作用、人工审批和幂等属性；当前自动工具均只读，未来写工具默认不能自动执行。
 - 项目访问、字段脱敏、知识检索权限和 Trace 查询权限分别校验。
 - Demo 认证使用 scrypt 和 Session TTL；企业部署应替换为 OIDC/SSO。

@@ -10,22 +10,22 @@
 
 **ProcureOps Copilot｜个人项目｜Python / FastAPI / LangGraph / PostgreSQL / pgvector / Redis**
 
-- 面向采购申请、供应商准入与合同红线审查，设计五角色业务状态机与 7 节点 LangGraph Agent；将意图路由、检索规划、受控工具调用、证据重试交给 Agent，最终审批保持 Human-in-the-loop。
-- 构建 BM25 + BGE Embedding + pgvector + RRF 混合检索与角色级权限过滤；在 20 例口语改写/噪声/多信号检索集上，将 Hit@5 从 95% 提升至 100%、MRR 从 0.6667 提升至 0.6833，并量化约 16ms → 149ms 的延迟取舍。
-- 实现 OpenAI-compatible `gpt-4o-mini` 结构化输出、超时重试/并发限制/熔断与显式 fallback；20 例分层真实模型回归中完成 32 次调用、0 失败，保存 51,778 tokens、逐例延迟和 Trace 证据。
-- 以 PostgreSQL/pgvector、Redis/RQ、Alembic、Docker Compose 和 GitHub Actions 完成交付，建立业务标签/材料/引用、检索排序和失败归因评测，并用 Ruff、单元/集成测试与 80% 覆盖率门槛持续回归。
+- 面向采购申请、供应商准入与合同红线审查，设计五角色业务状态机与 7 节点条件式 LangGraph Agent；实现证据不足回环、PostgreSQL 持久化 Checkpoint、只读工具白名单和 Human-in-the-loop 审批边界。
+- 构建 BM25 + BGE + pgvector + RRF 自适应检索与角色级权限过滤；在 30 条独立人工标注留出集上取得 Hit@5 100%（95% CI 88.65%–100%）、MRR 0.8944，并在同指标下较全量 Hybrid 降低约 56.1% 平均检索延迟。
+- 实现 OpenAI-compatible `gpt-4o-mini` 结构化输出、超时重试/并发限制/熔断及逐主张引用校验，识别引用越界、数字不一致和义务极性反转；20 例历史真实模型回归完成 32 次调用、0 失败并保存逐例 Trace/Token。
+- 以 PostgreSQL/pgvector、Redis/RQ、Alembic、Docker Compose、CodeQL 和 GitHub Actions 完成交付；88 个测试通过、覆盖率 81.26%，本地 40 请求并发基准成功率 100%、p95 540.71ms。
 
 注意：如果简历空间紧张，保留前三条；第四条可压缩到技术栈行。不要把“20 例回归 100%”改写成“模型准确率 100%”。
 
 ## BOSS/招聘软件项目简介（约 120 字）
 
-独立实现面向企业采购与合同审查的可审计 RAG + Agent 平台。系统以确定性状态机管理五角色审批流程，以 7 节点 Agent 完成意图路由、混合检索、合同对比、引用生成和证据重试，并记录可追溯 Trace。采用 FastAPI、LangGraph、PostgreSQL/pgvector、Redis/RQ 和 Docker；真实 `gpt-4o-mini` 分层回归完成 32 次调用且 0 失败，另通过难检索消融验证 Hybrid 相对 BM25 的召回收益与延迟成本。
+独立实现面向企业采购与合同审查的可审计 RAG + Agent 平台：五角色确定性审批状态机 + 7 节点条件式 Agent，支持持久化检查点、自适应混合检索、逐主张引用校验和完整 Trace。采用 FastAPI、LangGraph、PostgreSQL/pgvector、Redis/RQ 与 Docker；30 条独立留出检索集 Hit@5 100%，同指标下自适应路由较全量 Hybrid 降低约 56.1% 平均延迟。
 
 ## GitHub 仓库简介
 
 中文：
 
-> 面向采购与合同审查的可审计 RAG + Agent 平台：7 节点受约束 Agent、BM25 + pgvector + RRF、引用验证、Human-in-the-loop、Redis/RQ、可复现评测与 Trace。
+> 面向采购与合同审查的可审计 RAG + Agent 平台：条件式工作流、持久化检查点、自适应检索、逐主张引用验证、Human-in-the-loop、可复现评测与 Trace。
 
 English:
 
@@ -33,7 +33,7 @@ English:
 
 ## 30 秒自我介绍中的项目段落
 
-> 我最近重点做的是 ProcureOps Copilot，一个采购和合同审查场景的可审计 RAG + Agent 项目。我没有把它做成普通文档聊天，而是把五角色采购状态机和 7 节点 Agent 结合：流程与最终决策由规则和人控制，模型负责路由、检索规划、受控工具选择和引用式生成。我还做了真实 gpt-4o-mini 回归、BM25 与 Hybrid 的检索消融、完整 Trace 和 PostgreSQL/Redis 集成测试，所以可以具体解释质量、延迟、成本和失败边界。
+> 我最近重点做的是 ProcureOps Copilot，一个采购和合同审查场景的可审计 RAG + Agent 项目。我把五角色采购状态机和 7 节点条件图结合：流程与最终决策由规则和人控制，Agent 负责路由、受控工具、证据重试和引用式生成。系统有 PostgreSQL 持久化检查点、逐主张引用校验和独立留出评测；自适应检索在同等指标下比全量 Hybrid 降低约 56.1% 平均延迟，所以我能具体解释质量、成本和失败边界。
 
 ## 2 分钟项目介绍
 
@@ -41,9 +41,9 @@ English:
 >
 > 架构上，我用 FastAPI 和 PostgreSQL 建业务状态机，五种角色推动申请、审批、供应商准入、法务审查到归档；不确定的分析交给 7 节点 LangGraph Agent，依次做路由、检索规划、工具选择、BM25 与 pgvector 混合召回、RRF 融合、带引用生成和引用验证。证据不够时只允许扩大召回重试一次，最终审批始终由人完成。每次运行记录节点来源、耗时、工具输入输出、Token 和引用，所以不是黑盒。
 >
-> 为了验证质量，我把评测分成两类。业务回归检查风险标签、缺失材料、禁用标签和引用；真实 gpt-4o-mini 的 20 例分层运行完成 32 次调用且 0 失败。难检索消融则固定 20 条关键词、口语改写、噪声和多风险查询，Hybrid 把 Hit@5 从 95% 提升到 100%，MRR 从 0.6667 提升到 0.6833，但平均延迟从约 16ms 增加到 149ms。我会把这个作为质量与成本的取舍，而不是只报一个漂亮总分。
+> 为了验证质量，我把业务契约回归与独立检索留出集分开。100 例合成业务 Case 用来防回归，不冒充泛化准确率；30 条人工标注 Query 单独版本化并报告置信区间。留出集上 BM25、Hybrid 和 Adaptive 都是 Hit@5 100%、MRR 0.8944，但 Hybrid 平均 95.17ms，Adaptive 41.78ms，因此我最终按查询置信度路由，而不是所有请求都堆语义检索。
 >
-> 工程上还有 Redis/RQ 异步索引、Alembic、Docker Compose、CI、限流、熔断和覆盖率门槛。它目前是可复现的作品集系统，不宣称已经经历真实企业流量；生产化下一步是 OIDC、多租户隔离、对象存储和分布式可观测性。
+> 工程上还有 Redis/RQ 异步索引、Alembic、Docker Compose、CodeQL、限流、熔断和覆盖率门槛。88 个测试通过，覆盖率 81.26%，并保存了 40 请求并发基准。它仍是可复现作品集系统，不宣称已经经历真实企业流量；生产化下一步是 OIDC、多租户隔离、对象存储/恶意文件扫描和 OpenTelemetry/SLO。
 
 ## 给招聘方的开场消息
 
@@ -68,7 +68,7 @@ English:
 - “生产级平台”：没有真实组织接入、线上流量和 SLO 证据。
 - “消除幻觉”或“零幻觉”：引用校验只能降低风险，不能证明事实完全正确。
 - “准确率 100%”：20 例业务回归是固定契约测试，不是开放世界准确率。
-- “百万级知识库”或“高并发”：当前没有相应容量与压测报告。
+- “百万级知识库”或“高并发”：当前只有 40 请求、并发 4 的本地基准，不足以声称高并发。
 - “独创算法”：BM25、Embedding、RRF 和 LangGraph 都是工程组合，亮点在边界设计、可审计性与评测闭环。
 
 ## 投递顺序

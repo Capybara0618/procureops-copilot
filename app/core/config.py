@@ -46,6 +46,11 @@ class Settings:
     auth_max_failed_attempts: int
     auth_failure_window_seconds: int
     max_upload_bytes: int
+    allow_remote_ingestion: bool
+    remote_ingestion_allowed_hosts: tuple[str, ...]
+    max_pdf_pages: int
+    max_docx_uncompressed_bytes: int
+    max_parsed_characters: int
     storage_dir: Path
     api_base_url: str
 
@@ -90,31 +95,25 @@ def build_settings(**overrides: object) -> Settings:
             overrides.get("openai_timeout_seconds") or os.getenv("OPENAI_TIMEOUT_SECONDS", "20")
         ),
         openai_max_retries=int(overrides.get("openai_max_retries") or os.getenv("OPENAI_MAX_RETRIES", "2")),
-        openai_max_concurrency=int(
-            overrides.get("openai_max_concurrency") or os.getenv("OPENAI_MAX_CONCURRENCY", "4")
-        ),
+        openai_max_concurrency=int(overrides.get("openai_max_concurrency") or os.getenv("OPENAI_MAX_CONCURRENCY", "4")),
         openai_max_output_tokens=int(
             overrides.get("openai_max_output_tokens") or os.getenv("OPENAI_MAX_OUTPUT_TOKENS", "1200")
         ),
         openai_circuit_failure_threshold=int(
-            overrides.get("openai_circuit_failure_threshold")
-            or os.getenv("OPENAI_CIRCUIT_FAILURE_THRESHOLD", "5")
+            overrides.get("openai_circuit_failure_threshold") or os.getenv("OPENAI_CIRCUIT_FAILURE_THRESHOLD", "5")
         ),
         openai_circuit_cooldown_seconds=float(
-            overrides.get("openai_circuit_cooldown_seconds")
-            or os.getenv("OPENAI_CIRCUIT_COOLDOWN_SECONDS", "30")
+            overrides.get("openai_circuit_cooldown_seconds") or os.getenv("OPENAI_CIRCUIT_COOLDOWN_SECONDS", "30")
         ),
         openai_input_cost_per_million=float(
-            overrides.get("openai_input_cost_per_million")
-            or os.getenv("OPENAI_INPUT_COST_PER_1M", "0")
+            overrides.get("openai_input_cost_per_million") or os.getenv("OPENAI_INPUT_COST_PER_1M", "0")
         ),
         openai_output_cost_per_million=float(
-            overrides.get("openai_output_cost_per_million")
-            or os.getenv("OPENAI_OUTPUT_COST_PER_1M", "0")
+            overrides.get("openai_output_cost_per_million") or os.getenv("OPENAI_OUTPUT_COST_PER_1M", "0")
         ),
-        embedding_backend=str(
-            overrides.get("embedding_backend") or os.getenv("EMBEDDING_BACKEND", "stable_hash")
-        ).strip().lower(),
+        embedding_backend=str(overrides.get("embedding_backend") or os.getenv("EMBEDDING_BACKEND", "stable_hash"))
+        .strip()
+        .lower(),
         embedding_model=str(embedding_model_value),
         embedding_device=str(overrides.get("embedding_device") or os.getenv("EMBEDDING_DEVICE", "cpu")),
         embedding_dimensions=int(
@@ -140,7 +139,9 @@ def build_settings(**overrides: object) -> Settings:
         ).strip(),
         demo_mode=str(overrides.get("demo_mode", os.getenv("DEMO_MODE", "false"))).lower()
         in {"1", "true", "yes", "on"},
-        auth_session_ttl_hours=int(overrides.get("auth_session_ttl_hours") or os.getenv("AUTH_SESSION_TTL_HOURS", "12")),
+        auth_session_ttl_hours=int(
+            overrides.get("auth_session_ttl_hours") or os.getenv("AUTH_SESSION_TTL_HOURS", "12")
+        ),
         auth_max_failed_attempts=int(
             overrides.get("auth_max_failed_attempts") or os.getenv("AUTH_MAX_FAILED_ATTEMPTS", "5")
         ),
@@ -148,6 +149,25 @@ def build_settings(**overrides: object) -> Settings:
             overrides.get("auth_failure_window_seconds") or os.getenv("AUTH_FAILURE_WINDOW_SECONDS", "300")
         ),
         max_upload_bytes=int(overrides.get("max_upload_bytes") or os.getenv("MAX_UPLOAD_BYTES", str(20 * 1024 * 1024))),
+        allow_remote_ingestion=str(
+            overrides.get("allow_remote_ingestion", os.getenv("ALLOW_REMOTE_INGESTION", "false"))
+        ).lower()
+        in {"1", "true", "yes", "on"},
+        remote_ingestion_allowed_hosts=tuple(
+            host.strip().lower()
+            for host in str(
+                overrides.get("remote_ingestion_allowed_hosts") or os.getenv("REMOTE_INGESTION_ALLOWED_HOSTS", "")
+            ).split(",")
+            if host.strip()
+        ),
+        max_pdf_pages=int(overrides.get("max_pdf_pages") or os.getenv("MAX_PDF_PAGES", "100")),
+        max_docx_uncompressed_bytes=int(
+            overrides.get("max_docx_uncompressed_bytes")
+            or os.getenv("MAX_DOCX_UNCOMPRESSED_BYTES", str(50 * 1024 * 1024))
+        ),
+        max_parsed_characters=int(
+            overrides.get("max_parsed_characters") or os.getenv("MAX_PARSED_CHARACTERS", "2000000")
+        ),
         storage_dir=storage_dir,
         api_base_url=str(overrides.get("api_base_url") or os.getenv("API_BASE_URL", "http://localhost:8000")),
     )

@@ -43,13 +43,29 @@ def test_query_returns_citations_trace_and_debug_summary(client, auth_headers):
         "工具选择",
         "工具执行",
         "答案生成",
-        "证据重检索",
         "引用校验",
     ]
     assert trace_payload["debug_summary"]["task_mode"] == "procurement_fit_review"
     assert trace_payload["debug_summary"]["intent"] == "procurement_fit_review"
     assert trace_payload["debug_summary"]["route"]["decision_source"] == "request_constraint"
     assert trace_payload["debug_summary"]["generation"]["generation_source"] == "deterministic_fallback"
+    assert trace_payload["debug_summary"]["workflow_transition"]["to"] == "end"
+    assert trace_payload["debug_summary"]["workflow_transition"]["reason"] == "verified"
+    assert trace_payload["debug_summary"]["checkpoint"] == {
+        "backend": "memory",
+        "durable": False,
+        "fault_recovery": False,
+        "in_process_history": True,
+        "thread_key": "trace_id",
+        "thread_id": payload["trace_id"],
+    }
+
+    checkpoints = client.get(f"/trace/{payload['trace_id']}/checkpoints", headers=admin_headers)
+    assert checkpoints.status_code == 200
+    checkpoint_payload = checkpoints.json()
+    assert len(checkpoint_payload) >= 6
+    assert checkpoint_payload[0]["checkpoint_id"]
+    assert any("verification_debug" in item["updated_channels"] for item in checkpoint_payload)
 
 
 def test_auto_mode_routes_legal_questions_to_contract_review(client, auth_headers):
@@ -92,13 +108,18 @@ def test_low_citation_coverage_triggers_evidence_retry(client, auth_headers, mon
     from app.services.retrieval.service import RetrievedChunk
 
     procurement_headers = auth_headers("procurement")
+    admin_headers = auth_headers("admin")
     container = client.app.dependency_overrides.get(get_container, lambda: client.app.state.container)()
     retrieval_service = container.retrieval_service
     calls = {"count": 0}
 
     def fake_retrieve(db, *, query, user_role, top_k, plan=None):
         calls["count"] += 1
-        content = "无关短句" if calls["count"] == 1 else "供应商主体信息、公开来源、产品服务说明、商务材料和联系人信息是准入必备材料。"
+        content = (
+            "无关短句"
+            if calls["count"] == 1
+            else "供应商主体信息、公开来源、产品服务说明、商务材料和联系人信息是准入必备材料。"
+        )
         return [
             RetrievedChunk(
                 chunk_id=f"c{calls['count']}",
@@ -117,18 +138,20 @@ def test_low_citation_coverage_triggers_evidence_retry(client, auth_headers, mon
     monkeypatch.setattr(
         retrieval_service,
         "to_citations",
-        lambda chunks: []
-        if calls["count"] == 1
-        else [
-            Citation(
-                document_id=chunk.document_id,
-                document_title=chunk.document_title,
-                location=chunk.location,
-                snippet=chunk.content,
-                score=chunk.score,
-            )
-            for chunk in chunks
-        ],
+        lambda chunks: (
+            []
+            if calls["count"] == 1
+            else [
+                Citation(
+                    document_id=chunk.document_id,
+                    document_title=chunk.document_title,
+                    location=chunk.location,
+                    snippet=chunk.content,
+                    score=chunk.score,
+                )
+                for chunk in chunks
+            ]
+        ),
     )
 
     response = client.post(
@@ -150,3 +173,25 @@ def test_low_citation_coverage_triggers_evidence_retry(client, auth_headers, mon
     assert retry_debug["retry_plan"]["top_k"] > 2
     assert payload["debug_summary"]["retrieval"]["call"] == 2
     assert any("#retry1" in item["tool_name"] for item in payload["tool_calls"])
+    assert payload["debug_summary"]["workflow_transition"] == {
+        "from": "citation_verifier",
+        "to": "end",
+        "reason": "verified",
+        "retry_round": 1,
+        "retry_limit": 1,
+    }
+
+    trace = client.get(f"/trace/{payload['trace_id']}", headers=admin_headers)
+    assert trace.status_code == 200
+    assert [step["node_name"] for step in trace.json()["steps"]] == [
+        "意图路由",
+        "检索规划",
+        "工具选择",
+        "工具执行",
+        "答案生成",
+        "引用校验",
+        "证据重检索",
+        "工具执行",
+        "答案生成",
+        "引用校验",
+    ]

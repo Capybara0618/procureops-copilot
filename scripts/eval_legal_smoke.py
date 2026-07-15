@@ -275,7 +275,9 @@ def upload_legal_contracts(
 ) -> dict[str, object]:
     project_id = str(project["id"])
     legal_artifacts = [artifact for artifact in project["artifacts"] if artifact["stage"] == "legal_review"]
-    our_contract = next(artifact for artifact in legal_artifacts if artifact["artifact_type"] == "our_procurement_contract")
+    our_contract = next(
+        artifact for artifact in legal_artifacts if artifact["artifact_type"] == "our_procurement_contract"
+    )
     counterparty_contract = next(
         artifact for artifact in legal_artifacts if artifact["artifact_type"] == "counterparty_redline_contract"
     )
@@ -376,9 +378,7 @@ def main() -> None:
     print(f"  result_file={result_path.resolve()}")
     for item in results:
         print(
-            "  "
-            f"{item['scenario']}: decision={item['actual_decision']} risk={item['actual_risk']} "
-            f"pass={item['pass']}"
+            f"  {item['scenario']}: decision={item['actual_decision']} risk={item['actual_risk']} pass={item['pass']}"
         )
 
 

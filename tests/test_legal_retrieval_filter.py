@@ -20,7 +20,10 @@ def test_legal_task_filters_out_uploaded_project_contracts():
     records = [
         _record(title="法务核心-合同审查红线指引.md", tags="baseline,legal"),
         _record(title="[p1] 我方采购合同.md", tags="project_artifact,p1,our_procurement_contract,legal_contract"),
-        _record(title="[p1] 对方修改后的采购合同.md", tags="project_artifact,p1,counterparty_redline_contract,legal_contract"),
+        _record(
+            title="[p1] 对方修改后的采购合同.md",
+            tags="project_artifact,p1,counterparty_redline_contract,legal_contract",
+        ),
     ]
 
     filtered = RetrievalService._filter_accessible_chunks_for_task(

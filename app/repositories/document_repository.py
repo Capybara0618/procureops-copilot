@@ -177,7 +177,9 @@ class DocumentRepository:
             duplicate=duplicate,
             chunk_count=chunk_count,
             last_error=last_error,
-            completed_at=datetime.utcnow() if status in {IndexingTaskStatus.indexed.value, IndexingTaskStatus.failed.value} else None,
+            completed_at=datetime.utcnow()
+            if status in {IndexingTaskStatus.indexed.value, IndexingTaskStatus.failed.value}
+            else None,
         )
         db.add(task)
         db.flush()
@@ -266,8 +268,7 @@ class DocumentRepository:
                   {document_filter}
                 ORDER BY c.embedding_vector <=> CAST(:embedding AS vector)
                 LIMIT :candidate_limit
-                """
-                .replace("{document_filter}", document_filter)
+                """.replace("{document_filter}", document_filter)
             ),
             {
                 "embedding": json.dumps(embedding),

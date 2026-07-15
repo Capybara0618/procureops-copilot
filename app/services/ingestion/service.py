@@ -126,8 +126,12 @@ class IngestionService:
 
             final_source_path = task.source_path or task.remote_url
             if task.remote_url:
+                if not self.settings.allow_remote_ingestion:
+                    raise ValueError("Remote URL ingestion is disabled by configuration.")
                 data = b""
-                source_type, sections = self.parser.parse_bytes(name=task.source_name, data=data, remote_url=task.remote_url)
+                source_type, sections = self.parser.parse_bytes(
+                    name=task.source_name, data=data, remote_url=task.remote_url
+                )
             else:
                 source_type, sections, final_source_path = self._parse_local_task_source(task_id=task_id, task=task)
             self._publish_task_event(
@@ -249,7 +253,9 @@ class IngestionService:
                 )
             elif task.status == IndexingTaskStatus.failed.value:
                 artifact.status = "uploaded"
-                artifact.notes = self._build_project_artifact_note(artifact, task.source_name, completed=False, error=task.last_error)
+                artifact.notes = self._build_project_artifact_note(
+                    artifact, task.source_name, completed=False, error=task.last_error
+                )
                 db.commit()
                 self._publish_task_event(
                     task_id,
@@ -309,7 +315,9 @@ class IngestionService:
                 self._task_subscribers.pop(task_id, None)
 
     def reindex(self, db: Session, document_ids: list[str]) -> ReindexResponse:
-        documents = self.repository.get_documents(db, document_ids) if document_ids else self.repository.list_documents(db)
+        documents = (
+            self.repository.get_documents(db, document_ids) if document_ids else self.repository.list_documents(db)
+        )
         task_ids: list[str] = []
         for document in documents:
             task = self.repository.create_indexing_task(
@@ -453,7 +461,9 @@ class IngestionService:
         return source_type, sections, str(path)
 
     @staticmethod
-    def _build_project_artifact_note(artifact: ProjectArtifact, source_name: str, *, completed: bool, error: str = "") -> str:
+    def _build_project_artifact_note(
+        artifact: ProjectArtifact, source_name: str, *, completed: bool, error: str = ""
+    ) -> str:
         if completed:
             if artifact.artifact_type == "our_procurement_contract":
                 return f"已上传 PDF：{source_name}，并完成 OCR/Markdown 解析和索引，可作为法务对比基准。"

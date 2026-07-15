@@ -70,7 +70,9 @@ class LegalAnalysisMixin:
             vendor.id,
         )
         our_title = self._legal_artifact_document_title(db, our_artifact, fallback_title="我方采购合同")
-        counterparty_title = self._legal_artifact_document_title(db, counterparty_artifact, fallback_title="对方修改后的采购合同")
+        counterparty_title = self._legal_artifact_document_title(
+            db, counterparty_artifact, fallback_title="对方修改后的采购合同"
+        )
         compact_differences = self._legal_compact_difference_summary(contract_comparison or {})
         semantic_differences = self._legal_semantic_difference_summary(contract_comparison or {})
         key_snippets = self._legal_compact_evidence_summary(contract_comparison or {})
@@ -126,9 +128,7 @@ class LegalAnalysisMixin:
         key_snippets = " | ".join(
             str(item).strip() for item in context.get("contract_snippets", []) if str(item).strip()
         )
-        retrieval_topics = "、".join(
-            str(item).strip() for item in context.get("focus_terms", []) if str(item).strip()
-        )
+        retrieval_topics = "、".join(str(item).strip() for item in context.get("focus_terms", []) if str(item).strip())
         project_context = "；".join(
             str(item).strip() for item in context.get("business_context", []) if str(item).strip()
         )
@@ -344,6 +344,7 @@ class LegalAnalysisMixin:
         if getattr(review, "trace_id", ""):
             return
         review.trace_id = str(uuid.uuid4())
+
     def _build_legal_material_tool_trace(
         self,
         db: Session,
@@ -377,7 +378,9 @@ class LegalAnalysisMixin:
                 purpose="读取对方修改后的采购合同，为后续红线比对提供对照文本。",
                 status="success" if counterparty_artifact and counterparty_artifact.document_id else "fail",
                 input_summary=f"vendor={vendor.vendor_name}",
-                output_summary=self._legal_artifact_summary(db, counterparty_artifact, fallback_title="对方修改后的采购合同"),
+                output_summary=self._legal_artifact_summary(
+                    db, counterparty_artifact, fallback_title="对方修改后的采购合同"
+                ),
             ),
         ]
 
@@ -445,7 +448,12 @@ class LegalAnalysisMixin:
             self.LEGAL_COUNTERPARTY_CONTRACT_ARTIFACT_TYPES,
             vendor.id,
         )
-        if not our_artifact or not counterparty_artifact or not our_artifact.document_id or not counterparty_artifact.document_id:
+        if (
+            not our_artifact
+            or not counterparty_artifact
+            or not our_artifact.document_id
+            or not counterparty_artifact.document_id
+        ):
             return review
 
         document_ids = [our_artifact.document_id, counterparty_artifact.document_id]
@@ -454,7 +462,9 @@ class LegalAnalysisMixin:
             return review
 
         our_title = self._legal_artifact_document_title(db, our_artifact, fallback_title="我方采购合同")
-        counterparty_title = self._legal_artifact_document_title(db, counterparty_artifact, fallback_title="对方修改后的采购合同")
+        counterparty_title = self._legal_artifact_document_title(
+            db, counterparty_artifact, fallback_title="对方修改后的采购合同"
+        )
         comparison_view = contract_comparison or self._compare_uploaded_legal_contracts(
             sections=sections,
             our_document_id=our_artifact.document_id,
@@ -532,7 +542,12 @@ class LegalAnalysisMixin:
             self.LEGAL_COUNTERPARTY_CONTRACT_ARTIFACT_TYPES,
             vendor.id,
         )
-        if not our_artifact or not counterparty_artifact or not our_artifact.document_id or not counterparty_artifact.document_id:
+        if (
+            not our_artifact
+            or not counterparty_artifact
+            or not our_artifact.document_id
+            or not counterparty_artifact.document_id
+        ):
             return {}
         sections = self.agent_service.retrieval_service.fetch_document_sections(
             db,
@@ -545,7 +560,9 @@ class LegalAnalysisMixin:
             our_document_id=our_artifact.document_id,
             counterparty_document_id=counterparty_artifact.document_id,
             our_title=self._legal_artifact_document_title(db, our_artifact, fallback_title="我方采购合同"),
-            counterparty_title=self._legal_artifact_document_title(db, counterparty_artifact, fallback_title="对方修改后的采购合同"),
+            counterparty_title=self._legal_artifact_document_title(
+                db, counterparty_artifact, fallback_title="对方修改后的采购合同"
+            ),
         )
 
     def _legal_comparison_query_lines(self, comparison_view: dict[str, object]) -> list[str]:
@@ -599,7 +616,9 @@ class LegalAnalysisMixin:
             lines.extend(watch_lines[:3])
         if citation_titles:
             lines.append(f"已结合知识库依据：{'、'.join(citation_titles[:5])}。")
-        lines.append("建议动作：优先要求对方恢复被删除或弱化的核心红线条款；如对方坚持修改，应由法务人工确认是否接受该偏离。")
+        lines.append(
+            "建议动作：优先要求对方恢复被删除或弱化的核心红线条款；如对方坚持修改，应由法务人工确认是否接受该偏离。"
+        )
         if base_answer:
             lines.extend(["", "RAG 召回依据摘要：", base_answer])
         return "\n".join(lines)
@@ -614,7 +633,9 @@ class LegalAnalysisMixin:
         counterparty_title: str,
     ) -> dict[str, object]:
         our_text = "\n".join(chunk.content for chunk in sections if chunk.document_id == our_document_id)
-        counterparty_text = "\n".join(chunk.content for chunk in sections if chunk.document_id == counterparty_document_id)
+        counterparty_text = "\n".join(
+            chunk.content for chunk in sections if chunk.document_id == counterparty_document_id
+        )
         clause_matrix: dict[str, dict[str, str]] = {}
         missing_clauses: dict[str, list[str]] = {counterparty_title: []}
         weakened_clauses: dict[str, list[str]] = {counterparty_title: []}
@@ -652,7 +673,9 @@ class LegalAnalysisMixin:
                 missing_clauses[counterparty_title].append(clause_name)
                 if rule.get("critical", True):
                     blocking_clauses[counterparty_title].append(clause_name)
-                    risk_flags.append(f"{counterparty_title} 缺少「{clause_name}」红线条款，建议退回采购补充或要求对方恢复。")
+                    risk_flags.append(
+                        f"{counterparty_title} 缺少「{clause_name}」红线条款，建议退回采购补充或要求对方恢复。"
+                    )
                 else:
                     watch_clauses[counterparty_title].append(clause_name)
             elif counterparty_status == "弱化":
@@ -669,7 +692,9 @@ class LegalAnalysisMixin:
         watch_clauses = {title: clauses for title, clauses in watch_clauses.items() if clauses}
         combined_gaps: dict[str, list[str]] = {}
         for title in set(missing_clauses) | set(weakened_clauses):
-            combined_gaps[title] = list(dict.fromkeys([*missing_clauses.get(title, []), *weakened_clauses.get(title, [])]))
+            combined_gaps[title] = list(
+                dict.fromkeys([*missing_clauses.get(title, []), *weakened_clauses.get(title, [])])
+            )
 
         return {
             "documents": {
@@ -697,6 +722,7 @@ class LegalAnalysisMixin:
     @staticmethod
     def _has_weak_clause_signal(snippet: str, weak_patterns: list[str]) -> bool:
         return has_weak_clause_signal(snippet, weak_patterns)
+
     def _build_legal_structured_review(
         self,
         project: ProcurementProject,
@@ -706,7 +732,9 @@ class LegalAnalysisMixin:
         risk_flags = self._extract_risk_flags(review)
         blocking_risk_flags = [flag for flag in risk_flags if flag != "manual_follow_up_required"]
         watch_risk_flags = [flag for flag in risk_flags if flag == "manual_follow_up_required"]
-        comparison_view = review.debug_summary.get("comparison_view", {}) if isinstance(review.debug_summary, dict) else {}
+        comparison_view = (
+            review.debug_summary.get("comparison_view", {}) if isinstance(review.debug_summary, dict) else {}
+        )
         blocking_clauses = comparison_view.get("blocking_clauses", {}) if isinstance(comparison_view, dict) else {}
         watch_clauses = comparison_view.get("watch_clauses", {}) if isinstance(comparison_view, dict) else {}
         blocking_details: list[str] = []
@@ -737,19 +765,27 @@ class LegalAnalysisMixin:
             blocking_issues.append("当前缺少足够条款引用，建议法务谨慎复核。")
         if review.next_action != "answer":
             blocking_issues.append("模型未形成完全确定结论，建议结合人工判断。")
-        summary = review.answer or ("发现合同红线风险，建议退回采购处理。" if decision_suggestion == "return" else "两份合同已完成初步红线审查。")
+        summary = review.answer or (
+            "发现合同红线风险，建议退回采购处理。"
+            if decision_suggestion == "return"
+            else "两份合同已完成初步红线审查。"
+        )
         if clause_details:
             summary = f"{summary}\n\n合同红线差异摘要：{'；'.join(clause_details[:3])}"
         return StructuredReviewRead(
             review_kind="legal_contract_review",
-            conclusion="发现合同红线风险，建议退回采购处理" if decision_suggestion == "return" else "合同可进入人工法务决策",
+            conclusion="发现合同红线风险，建议退回采购处理"
+            if decision_suggestion == "return"
+            else "合同可进入人工法务决策",
             recommendation=recommendation,
             summary=summary,
             risk_level=risk_level,
             decision_suggestion=decision_suggestion,
             clause_gaps=clause_details,
             blocking_issues=blocking_issues[:6],
-            next_step="法务确认结论后，可直接通过或退回采购。" if decision_suggestion == "approve" else "建议退回采购修订条款或重新处理供应商合同。",
+            next_step="法务确认结论后，可直接通过或退回采购。"
+            if decision_suggestion == "approve"
+            else "建议退回采购修订条款或重新处理供应商合同。",
             check_items=[
                 StructuredCheckItemRead(
                     label="合同材料齐备",
@@ -763,7 +799,11 @@ class LegalAnalysisMixin:
                 ),
                 StructuredCheckItemRead(
                     label="法务建议动作",
-                    status="fail" if decision_suggestion == "return" else "warn" if recommendation == "needs_follow_up" else "pass",
+                    status="fail"
+                    if decision_suggestion == "return"
+                    else "warn"
+                    if recommendation == "needs_follow_up"
+                    else "pass",
                     detail="建议退回采购处理当前合同风险。"
                     if decision_suggestion == "return"
                     else "建议法务复核观察项后再决定是否通过。"

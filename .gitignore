@@ -5,6 +5,7 @@ __pycache__/
 coverage.xml
 htmlcov/
 .pytest_tmp/
+.runtime/
 .mypy_cache/
 .streamlit/
 .agents/

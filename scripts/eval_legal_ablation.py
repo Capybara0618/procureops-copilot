@@ -332,7 +332,11 @@ LEGAL_EVAL_CASES = [
         name="severe_redline",
         expected_decision="return",
         expected_risk="high",
-        acceptable_titles=("法务核心-合同审查红线指引.md", "法务核心-标准主服务协议模板.md", "法务核心-数据处理供应商检查清单.md"),
+        acceptable_titles=(
+            "法务核心-合同审查红线指引.md",
+            "法务核心-标准主服务协议模板.md",
+            "法务核心-数据处理供应商检查清单.md",
+        ),
         expected_clauses=("责任上限", "审计权", "数据处理", "安全事件通知"),
         our_contract_name="我方采购合同-标准版.md",
         counterparty_contract_name="对方回传合同-严重红线版.md",
@@ -360,7 +364,11 @@ LEGAL_EVAL_CASES = [
         name="mostly_clean_watch_item",
         expected_decision="approve",
         expected_risk="medium",
-        acceptable_titles=("法务核心-标准主服务协议模板.md", "法务核心-争议解决补充说明.md", "法务核心-付款条款审查要点.md"),
+        acceptable_titles=(
+            "法务核心-标准主服务协议模板.md",
+            "法务核心-争议解决补充说明.md",
+            "法务核心-付款条款审查要点.md",
+        ),
         expected_clauses=("付款条款", "争议解决与适用法律"),
         our_contract_name="我方采购合同-标准版.md",
         counterparty_contract_name="对方回传合同-轻微修改版.md",
@@ -490,7 +498,11 @@ LEGAL_EVAL_CASES = [
         name="advance_payment_watch",
         expected_decision="approve",
         expected_risk="medium",
-        acceptable_titles=("法务核心-小额试点采购例外审批说明.md", "法务核心-分阶段付款与试运行安排说明.md", "法务核心-付款条款审查要点.md"),
+        acceptable_titles=(
+            "法务核心-小额试点采购例外审批说明.md",
+            "法务核心-分阶段付款与试运行安排说明.md",
+            "法务核心-付款条款审查要点.md",
+        ),
         expected_clauses=("付款条款",),
         our_contract_name="我方采购合同-标准版.md",
         counterparty_contract_name="对方回传合同-预付款版.md",
@@ -537,7 +549,11 @@ LEGAL_EVAL_CASES = [
         name="overseas_law_watch",
         expected_decision="approve",
         expected_risk="medium",
-        acceptable_titles=("法务核心-境外部署项目合同例外备忘录.md", "法务核心-国际业务合同变更处理说明.md", "法务核心-争议解决补充说明.md"),
+        acceptable_titles=(
+            "法务核心-境外部署项目合同例外备忘录.md",
+            "法务核心-国际业务合同变更处理说明.md",
+            "法务核心-争议解决补充说明.md",
+        ),
         expected_clauses=("争议解决与适用法律",),
         our_contract_name="我方采购合同-标准版.md",
         counterparty_contract_name="对方回传合同-境外法律版.md",
@@ -564,7 +580,11 @@ LEGAL_EVAL_CASES = [
         name="pilot_self_assessment_watch",
         expected_decision="approve",
         expected_risk="medium",
-        acceptable_titles=("法务核心-服务商自评材料接收说明.md", "法务核心-第三方安全证明材料适用说明.md", "法务核心-验证性项目供应商审查说明.md"),
+        acceptable_titles=(
+            "法务核心-服务商自评材料接收说明.md",
+            "法务核心-第三方安全证明材料适用说明.md",
+            "法务核心-验证性项目供应商审查说明.md",
+        ),
         expected_clauses=("审计权",),
         our_contract_name="我方采购合同-试运行标准版.md",
         counterparty_contract_name="对方回传合同-试运行自评版.md",
@@ -591,7 +611,11 @@ LEGAL_EVAL_CASES = [
         name="migration_transition_watch",
         expected_decision="approve",
         expected_risk="medium",
-        acceptable_titles=("法务核心-阶段性数据迁移控制说明.md", "法务核心-数据迁移项目特别说明.md", "法务核心-数据处理供应商检查清单.md"),
+        acceptable_titles=(
+            "法务核心-阶段性数据迁移控制说明.md",
+            "法务核心-数据迁移项目特别说明.md",
+            "法务核心-数据处理供应商检查清单.md",
+        ),
         expected_clauses=("数据处理", "安全事件通知"),
         our_contract_name="我方采购合同-迁移项目标准版.md",
         counterparty_contract_name="对方回传合同-迁移过渡版.md",
@@ -913,7 +937,9 @@ def upload_legal_contracts(
 ) -> dict[str, object]:
     project_id = str(project["id"])
     legal_artifacts = [artifact for artifact in project["artifacts"] if artifact["stage"] == "legal_review"]
-    our_contract = next(artifact for artifact in legal_artifacts if artifact["artifact_type"] == "our_procurement_contract")
+    our_contract = next(
+        artifact for artifact in legal_artifacts if artifact["artifact_type"] == "our_procurement_contract"
+    )
     counterparty_contract = next(
         artifact for artifact in legal_artifacts if artifact["artifact_type"] == "counterparty_redline_contract"
     )
@@ -1075,11 +1101,7 @@ def _selected_kb_titles(review: dict[str, object]) -> list[str]:
     debug_summary = review.get("debug_summary", {}) or {}
     retrieval_debug = debug_summary.get("retrieval", {}) if isinstance(debug_summary, dict) else {}
     selected_titles = retrieval_debug.get("selected_titles", []) if isinstance(retrieval_debug, dict) else []
-    titles = [
-        str(title).strip()
-        for title in selected_titles
-        if str(title).strip().startswith(LEGAL_DOC_PREFIX)
-    ]
+    titles = [str(title).strip() for title in selected_titles if str(title).strip().startswith(LEGAL_DOC_PREFIX)]
     if titles:
         return list(dict.fromkeys(titles))
     return _filter_kb_titles(review.get("citations", []))
@@ -1151,7 +1173,9 @@ def run_case(client: TestClient, headers: dict[str, dict[str, str]], *, case: Le
     }
 
 
-def evaluate_pipeline(client: TestClient, headers: dict[str, dict[str, str]], *, strategy: str, cases: list[LegalEvalCase]) -> dict[str, object]:
+def evaluate_pipeline(
+    client: TestClient, headers: dict[str, dict[str, str]], *, strategy: str, cases: list[LegalEvalCase]
+) -> dict[str, object]:
     container = client.app.state.container
     started = time.perf_counter()
     results: list[dict[str, object]] = []
@@ -1210,14 +1234,8 @@ def _primary_rank(case_result: dict[str, object]) -> int | None:
 
 
 def _rerank_promotion_metrics(pipelines: dict[str, dict[str, object]]) -> dict[str, object]:
-    rrf_cases = {
-        str(item["case"]): item
-        for item in pipelines.get("hybrid_rrf", {}).get("cases", [])
-    }
-    rerank_cases = {
-        str(item["case"]): item
-        for item in pipelines.get("hybrid_rrf_rerank", {}).get("cases", [])
-    }
+    rrf_cases = {str(item["case"]): item for item in pipelines.get("hybrid_rrf", {}).get("cases", [])}
+    rerank_cases = {str(item["case"]): item for item in pipelines.get("hybrid_rrf_rerank", {}).get("cases", [])}
     comparable_names = sorted(set(rrf_cases) & set(rerank_cases))
 
     rrf_not_first_but_found = 0
@@ -1268,11 +1286,12 @@ def main() -> None:
         }
         upload_knowledge_base(client, headers["admin"])
         pipelines = {
-            name: evaluate_pipeline(client, headers, strategy=name, cases=benchmark_cases)
-            for name in DEFAULT_PIPELINES
+            name: evaluate_pipeline(client, headers, strategy=name, cases=benchmark_cases) for name in DEFAULT_PIPELINES
         }
         container = client.app.state.container
-        embedding_backend = "sentence_transformer" if container.embedding_service.using_sentence_transformer else "hash_fallback"
+        embedding_backend = (
+            "sentence_transformer" if container.embedding_service.using_sentence_transformer else "hash_fallback"
+        )
         embedding_dim = container.embedding_service.dimensions
 
     result = {

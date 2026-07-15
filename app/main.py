@@ -36,6 +36,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         settings.storage_dir.mkdir(parents=True, exist_ok=True)
         app.state.container = container
         init_db(container.session_factory, embedding_dimensions=settings.embedding_dimensions)
+        container.agent_service.setup_checkpoints()
         container.embedding_service.ensure_ready()
 
         db = container.session_factory()
@@ -51,6 +52,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            container.agent_service.close()
             engine = container.session_factory.kw.get("bind")
             if engine is not None:
                 engine.dispose()
@@ -75,6 +77,17 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         duration_ms = round((perf_counter() - started) * 1000, 2)
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Process-Time-Ms"] = str(duration_ms)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self' https://unpkg.com; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
+            "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+        )
+        if request.url.scheme == "https":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         logger.info(
             "request_complete method=%s path=%s status=%s duration_ms=%s request_id=%s",
             request.method,
