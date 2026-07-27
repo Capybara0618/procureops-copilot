@@ -28,6 +28,25 @@ flowchart TB
     CHECKPOINT --> DB
 ```
 
+## 项目状态机内部边界
+
+```mermaid
+flowchart LR
+    ROUTE["FastAPI Routes"] --> FACADE["ProjectService Facade"]
+    FACADE --> COMMAND["ProjectCommandService"]
+    FACADE --> QUERY["ProjectQueryService"]
+    COMMAND --> WORKFLOW["ProjectWorkflowService"]
+    WORKFLOW --> TRANSITION["Pure Transition Table"]
+    WORKFLOW --> STAGES["Stage Catalog"]
+    COMMAND --> REPO["ProjectRepository"]
+    QUERY --> REPO
+    WORKFLOW --> REPO
+    AGENT_PATH["Procurement / Legal Agent"] --> EVIDENCE["Evidence, Risk, Recommendation"]
+    EVIDENCE --> FACADE
+```
+
+确定性命令、查询读模型、阶段门禁和合法跳转分别位于独立服务。Command Service 不注册为 Agent 工具，模型证据只能返回给角色工作台，后续状态变更必须由人工操作对应 API。`ProjectService` 暂时作为路由兼容入口并承接尚未迁出的 Agent 编排。完整决策和兼容理由见 [ADR-0001](adr/0001-project-orchestration-boundaries.md)。
+
 ## Agent 的 9 个节点与条件环
 
 1. **意图路由**：在 `auto` 模式下区分采购准入与合同法务审查，给出理由、置信度和候选工具。

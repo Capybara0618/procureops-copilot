@@ -70,10 +70,14 @@ app/
 ├─ schemas/project.py              # Workspace/采购/法务高级 DTO
 ├─ services/project_application.py # 申请字段与完整性规则
 ├─ services/project_stages.py      # 唯一阶段目录、任务模板和角色动作
+├─ services/project_transitions.py # 纯状态转移表：source/action/target/role
+├─ services/project_workflow.py    # 阶段默认值、门禁、阻塞项与状态变更
+├─ services/project_commands.py    # 创建、审批、退回、取消、签署
+├─ services/project_query.py       # 概要、Workspace、阶段上下文与角色脱敏
 ├─ services/project_domain.py      # 采购/法务领域值对象
 ├─ services/project_procurement.py # 供应商材料与准入分析
 ├─ services/project_legal.py       # 合同条款与法务审查
-├─ services/project_service.py     # 兼容 Facade 与流程编排；不要从这里开始阅读
+├─ services/project_service.py     # API 兼容 Facade + 尚未迁出的 Agent 编排
 └─ services/agent/
    ├─ workflow.py                  # 9 节点 Agentic RAG 图
    ├─ evidence.py                  # 证据台账和执行预算
@@ -85,12 +89,18 @@ app/
 
 1. `project_core.py`：先看系统让用户输入什么。
 2. `project_application.py`：再看提交需要满足什么。
-3. `project_stages.py`：理解六阶段输入、边界、门禁和输出。
-4. `agent/workflow.py`：最后看 Agent 如何辅助分析。
+3. `project_stages.py`：理解六阶段输入、边界和输出。
+4. `project_transitions.py`：看哪些角色可以执行哪些跳转。
+5. `project_commands.py`：看确定性流程怎样落库。
+6. `project_workflow.py`：看任务、材料和门禁怎样阻止错误流转。
+7. `project_query.py`：看 Workspace 和角色脱敏。
+8. `agent/workflow.py`：最后看 Agent 如何辅助分析。
 
-不要从 `entities.py` 或完整 Workspace DTO 开始阅读；它们是持久化和高级工作台模型，不代表用户操作复杂度。
+不要从 `entities.py`、完整 Workspace DTO 或 `project_service.py` 开始阅读；它们是持久化、兼容入口和高级工作台模型，不代表业务主线。
 
-`project_service.py` 仍保留历史流程编排和兼容入口，因此文件较长；阶段定义和权限映射已经迁出。新增业务规则不得继续直接堆入该文件，应分别进入 application、stages、procurement、legal 或 agent 模块。
+`project_service.py` 已迁出确定性命令、查询脱敏、门禁和状态转移，但仍保留供应商材料 Agent 与法务分析编排。新增确定性流程规则不得再写入该文件；供应商和法务编排将在后续分别迁入独立服务。
+
+详细依赖决策见 [ADR-0001：项目编排边界](adr/0001-project-orchestration-boundaries.md)。
 
 ## 前端入口
 

@@ -15,10 +15,7 @@ from app.models.entities import (
     ProcurementProject,
     ProcurementStage,
     ProjectArtifact,
-    ProjectArchiveSnapshot,
     ProjectRisk,
-    ProjectStageRecord,
-    ProjectTask,
     VendorCandidate,
     VendorCandidateStatus,
 )
@@ -34,7 +31,6 @@ from app.schemas.project import (
     ProcurementAgentReviewRequest,
     ProcurementAgentReviewResult,
     ProcurementRequirementCheckRead,
-    ProjectArchiveSnapshotRead,
     ProjectArtifactCreate,
     ProjectArtifactPreviewRead,
     ProjectArtifactRead,
@@ -51,7 +47,6 @@ from app.schemas.project import (
     ProjectManagerDecisionRequest,
     ProjectRiskRead,
     ProjectSignRequest,
-    ProjectStageRecordRead,
     ProjectSubmitRequest,
     ProjectSummaryRead,
     ProjectTaskCreate,
@@ -60,7 +55,6 @@ from app.schemas.project import (
     ProjectTimelineEvent,
     ProjectUpdate,
     ProjectWithdrawRequest,
-    RequirementCheckRead,
     SupplierDossierRead,
     SupplierProfileRead,
     StructuredReviewRead,
@@ -74,10 +68,10 @@ from app.schemas.project_core import ProjectOverviewRead
 from app.schemas.project_stage import (
     ProjectStageContextRead,
     ProjectStageDefinitionRead,
-    ProjectStageReadinessRead,
 )
 from app.services.agent.service import ProcureOpsAgentService
 from app.services.ingestion.connectors import DocumentParser
+from app.services.project_commands import ProjectCommandService
 from app.services.project_domain import (
     ProcurementAgentVendorDraft,
     ProcurementMaterialGate,
@@ -86,22 +80,13 @@ from app.services.project_domain import (
     SupplierDossier,
     SupplierProfileInsights,
 )
-from app.services.project_application import ProjectApplicationPolicy
 from app.services.project_legal import LegalAnalysisMixin
 from app.services.project_procurement import ProcurementAnalysisMixin
-from app.services.project_stages import (
-    PUBLIC_STAGE_DEFINITIONS,
-    PUBLIC_STAGE_ORDER,
-    STAGE_BLUEPRINTS as PROJECT_STAGE_BLUEPRINTS,
-    allowed_actions_for,
-    get_stage_definition,
-    stage_progress_index,
-)
+from app.services.project_query import ProjectQueryService
+from app.services.project_workflow import ProjectWorkflowService
 
 
 class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
-    STAGE_ORDER = list(PUBLIC_STAGE_ORDER)
-
     LEGAL_OUR_CONTRACT_ARTIFACT_TYPES = ("our_procurement_contract", "standard_contract_dispatch")
     LEGAL_COUNTERPARTY_CONTRACT_ARTIFACT_TYPES = ("counterparty_redline_contract", "vendor_redline_contract")
     LEGAL_DEFAULT_REVIEW_QUERY = (
@@ -122,8 +107,6 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         "争议解决与适用法律": "适用法律或争议解决地点偏向境外",
     }
 
-    STAGE_BLUEPRINTS = PROJECT_STAGE_BLUEPRINTS
-
     def __init__(
         self,
         *,
@@ -137,6 +120,27 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         self.procurement_material_dir = base_storage_dir / "procurement_materials"
         self.procurement_material_dir.mkdir(parents=True, exist_ok=True)
         self.document_parser = DocumentParser()
+        self.workflow = ProjectWorkflowService(
+            repository=repository,
+            collect_legal_material_blockers=self._collect_legal_material_blockers,
+            sync_legal_review_handoff_state=self._sync_legal_review_handoff_state,
+        )
+        self.query = ProjectQueryService(
+            repository=repository,
+            workflow=self.workflow,
+            build_legal_handoff=self._build_legal_handoff,
+            latest_legal_review=self._latest_legal_review,
+            read_procurement_session=self._procurement_material_session_from_json,
+            serialize_vendor=self._serialize_vendor,
+            serialize_decision=self._serialize_decision,
+            sync_legal_review_handoff_state=self._sync_legal_review_handoff_state,
+        )
+        self.commands = ProjectCommandService(
+            repository=repository,
+            workflow=self.workflow,
+            query=self.query,
+            sync_business_input_vendor=self._sync_business_input_vendor,
+        )
 
     def create_project(
         self,
@@ -147,38 +151,13 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         requester_name: str = "",
         department: str = "",
     ) -> ProjectDetailRead:
-        project = self.repository.create_project(
+        return self.commands.create_project(
             db,
+            payload,
             created_by_user_id=created_by_user_id,
-            title=payload.title,
             requester_name=requester_name,
             department=department,
-            vendor_name="",
-            category=payload.category,
-            budget_amount=payload.budget_amount,
-            currency="CNY",
-            summary=payload.summary,
-            business_value="",
-            target_go_live_date="",
-            data_scope=payload.data_scope,
         )
-        self.repository.create_stage_record(
-            db,
-            project_id=project.id,
-            stage=ProcurementStage.business_draft.value,
-            from_stage="",
-            to_stage=ProcurementStage.business_draft.value,
-            action="create",
-            actor_role="business",
-            reason="",
-            status="active",
-            owner_role=self.STAGE_BLUEPRINTS[ProcurementStage.business_draft.value].owner_role,
-        )
-        self._ensure_stage_defaults(db, project, ProcurementStage.business_draft.value)
-        self._sync_business_draft_form_state(db, project)
-        self._refresh_active_stage_blocking_reason(db, project)
-        db.commit()
-        return self.get_project_detail(db, project.id)
 
     def create_demo_project(self, db: Session, *, created_by_user_id: str = "") -> ProjectDetailRead:
         detail = self.create_project(
@@ -232,53 +211,18 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         return self.get_project_detail(db, detail.id)
 
     def list_projects(self, db: Session) -> list[ProjectSummaryRead]:
-        summaries: list[ProjectSummaryRead] = []
-        for project in self.repository.list_projects(db):
-            summaries.append(self._serialize_summary(db, project))
-        return summaries
+        return self.query.list_projects(db)
 
     def list_projects_for_user(self, db: Session, current_user: UserProfileRead) -> list[ProjectSummaryRead]:
-        return [
-            self._redact_summary_for_user(self._serialize_summary(db, project), current_user)
-            for project in self.repository.list_projects(db)
-            if self._can_view_project(db, current_user, project)
-        ]
+        return self.query.list_projects_for_user(db, current_user)
 
     def get_project_detail(self, db: Session, project_id: str) -> ProjectDetailRead:
-        project = self._require_project(db, project_id)
-        self._normalize_optional_approval_stage_requirements(db, project, project.current_stage)
-        self._ensure_stage_defaults(db, project, project.current_stage)
-        if project.current_stage == ProcurementStage.final_approval.value:
-            # Legacy projects may still be parked in final_approval. Pre-create signing tasks/artifacts
-            # so admins can finish them from the streamlined signing workspace.
-            self._ensure_stage_defaults(db, project, ProcurementStage.signing.value)
-        self._sync_business_draft_form_state(db, project)
-        if project.current_stage == ProcurementStage.legal_review.value and project.selected_vendor_id:
-            try:
-                selected_vendor = self._require_selected_vendor(db, project)
-            except ValueError:
-                selected_vendor = None
-            if selected_vendor is not None:
-                self._sync_legal_review_handoff_state(db, project, selected_vendor)
-        db.commit()
-        db.refresh(project)
-        tasks = self.repository.list_tasks(db, project.id)
-        vendors = self.repository.list_vendor_candidates(db, project.id)
-        artifacts = self.repository.list_artifacts(db, project.id)
-        risks = self.repository.list_risks(db, project.id)
-        decisions = self.repository.list_decisions(db, project.id)
-        stages = self.repository.list_stage_records(db, project.id)
-        archives = self.repository.list_archive_snapshots(db, project.id)
-        blockers = self._collect_blockers(project, tasks, artifacts, vendors, project.current_stage)
-        return self._serialize_detail(project, tasks, vendors, artifacts, risks, decisions, stages, archives, blockers)
+        return self.query.get_project_detail(db, project_id)
 
     def get_project_detail_for_user(
         self, db: Session, project_id: str, current_user: UserProfileRead
     ) -> ProjectDetailRead:
-        project = self._require_project(db, project_id)
-        if not self._can_view_project(db, current_user, project):
-            raise PermissionError("Project is not visible to the current account.")
-        return self._redact_detail_for_user(self.get_project_detail(db, project_id), current_user)
+        return self.query.get_project_detail_for_user(db, project_id, current_user)
 
     def get_project_overview_for_user(
         self,
@@ -286,30 +230,10 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         project_id: str,
         current_user: UserProfileRead,
     ) -> ProjectOverviewRead:
-        detail = self.get_project_detail_for_user(db, project_id, current_user)
-        selected_vendor = next(
-            (vendor.vendor_name for vendor in detail.vendors if vendor.id == detail.selected_vendor_id),
-            "",
-        )
-        return ProjectOverviewRead(
-            id=detail.id,
-            title=detail.title,
-            current_stage=detail.current_stage,
-            status=detail.status,
-            risk_level=detail.risk_level,
-            current_owner_role=detail.current_owner_role,
-            budget_amount=detail.budget_amount,
-            currency=detail.currency,
-            summary=detail.summary,
-            data_scope=detail.data_scope,
-            selected_vendor_name=selected_vendor,
-            blockers=detail.blocker_summary,
-            allowed_actions=detail.allowed_actions,
-            updated_at=detail.updated_at,
-        )
+        return self.query.get_project_overview_for_user(db, project_id, current_user)
 
     def get_stage_catalog(self) -> list[ProjectStageDefinitionRead]:
-        return [ProjectStageDefinitionRead.from_definition(definition) for definition in PUBLIC_STAGE_DEFINITIONS]
+        return self.query.get_stage_catalog()
 
     def get_project_stage_context_for_user(
         self,
@@ -317,160 +241,21 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         project_id: str,
         current_user: UserProfileRead,
     ) -> ProjectStageContextRead:
-        detail = self.get_project_detail_for_user(db, project_id, current_user)
-        definition = get_stage_definition(detail.current_stage)
-        required_tasks = [task for task in detail.tasks if task.stage == detail.current_stage and task.required]
-        required_artifacts = [
-            artifact for artifact in detail.artifacts if artifact.stage == detail.current_stage and artifact.required
-        ]
-        return ProjectStageContextRead(
-            current=ProjectStageDefinitionRead.from_definition(definition),
-            stages=self.get_stage_catalog(),
-            progress_index=stage_progress_index(detail.current_stage),
-            blockers=detail.blocker_summary,
-            allowed_actions=detail.allowed_actions,
-            readiness=ProjectStageReadinessRead(
-                required_tasks=len(required_tasks),
-                completed_tasks=sum(task.status == "done" for task in required_tasks),
-                required_artifacts=len(required_artifacts),
-                provided_artifacts=sum(artifact.status in {"provided", "approved"} for artifact in required_artifacts),
-                ready_to_advance=definition.terminal or (detail.status == "active" and not detail.blocker_summary),
-            ),
-        )
+        return self.query.get_project_stage_context_for_user(db, project_id, current_user)
 
     def update_project(self, db: Session, project_id: str, payload: ProjectUpdate) -> ProjectDetailRead:
-        project = self._require_project(db, project_id)
-        if project.current_stage != ProcurementStage.business_draft.value or project.status != "active":
-            raise ValueError("Project basic information can only be edited in active business draft stage.")
-
-        for field_name in ProjectApplicationPolicy.editable_fields:
-            value = getattr(payload, field_name)
-            if value is not None:
-                setattr(project, field_name, value)
-
-        self._sync_business_input_vendor(db, project)
-        self._sync_business_draft_form_state(db, project)
-        self._record_manual_decision(
-            db,
-            project=project,
-            subject_type="project",
-            subject_id=project.id,
-            decision_type="draft_update",
-            decision_by="business",
-            manual_decision="updated",
-            summary="业务申请草稿已更新。",
-            reason="",
-        )
-        self._refresh_active_stage_blocking_reason(db, project)
-        db.commit()
-        return self.get_project_detail(db, project.id)
+        return self.commands.update_project(db, project_id, payload)
 
     def submit_project(self, db: Session, project_id: str, payload: ProjectSubmitRequest) -> ProjectDetailRead:
-        project = self._require_project(db, project_id)
-        self._require_stage(project, ProcurementStage.business_draft.value)
-        self._ensure_stage_ready_to_leave(db, project, ProcurementStage.business_draft.value)
-        self._record_manual_decision(
-            db,
-            project=project,
-            subject_type="project",
-            subject_id=project.id,
-            decision_type="submit",
-            decision_by=payload.actor_role,
-            manual_decision="submitted",
-            summary="业务申请已提交，进入上级审批。",
-            reason=payload.reason,
-        )
-        self._move_project_to_stage(
-            db,
-            project=project,
-            target_stage=ProcurementStage.manager_review.value,
-            action="submit",
-            actor_role=payload.actor_role,
-            reason=payload.reason,
-        )
-        db.commit()
-        return self.get_project_detail(db, project.id)
+        return self.commands.submit_project(db, project_id, payload)
 
     def withdraw_project(self, db: Session, project_id: str, payload: ProjectWithdrawRequest) -> ProjectDetailRead:
-        project = self._require_project(db, project_id)
-        if project.current_stage not in {ProcurementStage.business_draft.value, ProcurementStage.manager_review.value}:
-            raise ValueError("Project can only be withdrawn before manager approval.")
-        self._record_manual_decision(
-            db,
-            project=project,
-            subject_type="project",
-            subject_id=project.id,
-            decision_type="withdraw",
-            decision_by=payload.actor_role,
-            manual_decision="withdrawn",
-            summary="业务申请已撤回到草稿。",
-            reason=payload.reason,
-        )
-        if project.current_stage != ProcurementStage.business_draft.value:
-            self._move_project_to_stage(
-                db,
-                project=project,
-                target_stage=ProcurementStage.business_draft.value,
-                action="withdraw",
-                actor_role=payload.actor_role,
-                reason=payload.reason,
-            )
-        else:
-            self._refresh_active_stage_blocking_reason(db, project)
-        db.commit()
-        return self.get_project_detail(db, project.id)
+        return self.commands.withdraw_project(db, project_id, payload)
 
     def manager_decision(
         self, db: Session, project_id: str, payload: ProjectManagerDecisionRequest
     ) -> ProjectDetailRead:
-        project = self._require_project(db, project_id)
-        self._require_stage(project, ProcurementStage.manager_review.value)
-        self._normalize_optional_approval_stage_requirements(db, project, ProcurementStage.manager_review.value)
-        if payload.decision == "approve":
-            self._ensure_stage_ready_to_leave(db, project, ProcurementStage.manager_review.value)
-            self._record_manual_decision(
-                db,
-                project=project,
-                subject_type="project",
-                subject_id=project.id,
-                decision_type="manager_review",
-                decision_by=payload.actor_role,
-                manual_decision="approved",
-                summary="上级审批通过，进入采购筛选。",
-                reason=payload.reason,
-            )
-            self._move_project_to_stage(
-                db,
-                project=project,
-                target_stage=ProcurementStage.procurement_sourcing.value,
-                action="manager_approve",
-                actor_role=payload.actor_role,
-                reason=payload.reason,
-            )
-        else:
-            if not payload.reason.strip():
-                raise ValueError("Manager return reason is required.")
-            self._record_manual_decision(
-                db,
-                project=project,
-                subject_type="project",
-                subject_id=project.id,
-                decision_type="manager_review",
-                decision_by=payload.actor_role,
-                manual_decision="returned",
-                summary="上级审批退回草稿。",
-                reason=payload.reason,
-            )
-            self._move_project_to_stage(
-                db,
-                project=project,
-                target_stage=ProcurementStage.business_draft.value,
-                action="manager_return",
-                actor_role=payload.actor_role,
-                reason=payload.reason,
-            )
-        db.commit()
-        return self.get_project_detail(db, project.id)
+        return self.commands.manager_decision(db, project_id, payload)
 
     def create_task(self, db: Session, project_id: str, payload: ProjectTaskCreate) -> ProjectTaskRead:
         project = self._require_project(db, project_id)
@@ -484,7 +269,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             assignee_role=payload.assignee_role,
             required=payload.required,
         )
-        self._refresh_active_stage_blocking_reason(db, project)
+        self.workflow.refresh_active_stage_blocking_reason(db, project)
         db.commit()
         return ProjectTaskRead.model_validate(task)
 
@@ -494,7 +279,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         if task is None or task.project_id != project_id:
             raise ValueError("Project task not found.")
         task.status = payload.status
-        self._refresh_active_stage_blocking_reason(db, project)
+        self.workflow.refresh_active_stage_blocking_reason(db, project)
         db.commit()
         db.refresh(task)
         return ProjectTaskRead.model_validate(task)
@@ -503,7 +288,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         self, db: Session, project_id: str, payload: VendorCandidateCreate
     ) -> VendorCandidateRead:
         project = self._require_project(db, project_id)
-        self._require_stage(project, ProcurementStage.procurement_sourcing.value)
+        self.workflow.require_stage(project, ProcurementStage.procurement_sourcing.value)
         candidate = self.repository.create_vendor_candidate(
             db,
             project_id=project.id,
@@ -522,7 +307,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             security_compliance_description=payload.security_compliance_description,
             quoted_amount=float(payload.quoted_amount or 0),
         )
-        self._refresh_active_stage_blocking_reason(db, project)
+        self.workflow.refresh_active_stage_blocking_reason(db, project)
         db.commit()
         return VendorCandidateRead.model_validate(candidate)
 
@@ -530,7 +315,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         self, db: Session, project_id: str, vendor_id: str, payload: VendorReviewRequest
     ) -> VendorReviewResult:
         project = self._require_project(db, project_id)
-        self._require_stage(project, ProcurementStage.procurement_sourcing.value)
+        self.workflow.require_stage(project, ProcurementStage.procurement_sourcing.value)
         vendor = self._require_vendor(db, project.id, vendor_id)
         review = self.agent_service.query(
             db,
@@ -575,7 +360,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         self.repository.clear_stage_risks(db, project.id, project.current_stage, linked_vendor_id=vendor.id)
         risks = self._materialize_risks(db, project, review, linked_vendor_id=vendor.id)
         project.risk_level = self._derive_risk_level(risks, review.next_action)
-        self._refresh_active_stage_blocking_reason(db, project)
+        self.workflow.refresh_active_stage_blocking_reason(db, project)
         db.commit()
         return VendorReviewResult(
             project=self.get_project_detail(db, project.id),
@@ -594,7 +379,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         current_user: UserProfileRead,
     ) -> ProcurementAgentExtractResult:
         project = self._require_project(db, project_id)
-        self._require_stage(project, ProcurementStage.procurement_sourcing.value)
+        self.workflow.require_stage(project, ProcurementStage.procurement_sourcing.value)
         stored_names = self._store_procurement_material_uploads(project.id, uploaded_files)
         materials = self._parse_procurement_materials(uploaded_files, stored_names=stored_names)
         draft, summary, warnings, supplier_profile = self._extract_vendor_draft_from_materials(
@@ -642,7 +427,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         current_user: UserProfileRead,
     ) -> ProcurementAgentRunResult:
         project = self._require_project(db, project_id)
-        self._require_stage(project, ProcurementStage.procurement_sourcing.value)
+        self.workflow.require_stage(project, ProcurementStage.procurement_sourcing.value)
         stored_names = self._store_procurement_material_uploads(project.id, uploaded_files)
         materials = self._parse_procurement_materials(uploaded_files, stored_names=stored_names)
         draft, summary, warnings, supplier_profile = self._extract_vendor_draft_from_materials(
@@ -704,7 +489,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         current_user: UserProfileRead,
     ) -> ProcurementAgentReviewResult:
         project = self._require_project(db, project_id)
-        self._require_stage(project, ProcurementStage.procurement_sourcing.value)
+        self.workflow.require_stage(project, ProcurementStage.procurement_sourcing.value)
         existing_session = self._procurement_material_session_from_json(project.procurement_materials_json)
         supplier_profile = payload.supplier_profile
         if supplier_profile is None and existing_session is not None:
@@ -1283,7 +1068,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         self, db: Session, project_id: str, vendor_id: str, payload: VendorSelectRequest
     ) -> ProjectDetailRead:
         project = self._require_project(db, project_id)
-        self._require_stage(project, ProcurementStage.procurement_sourcing.value)
+        self.workflow.require_stage(project, ProcurementStage.procurement_sourcing.value)
         vendor = self._require_vendor(db, project.id, vendor_id)
         for item in self.repository.list_vendor_candidates(db, project.id):
             if item.id == vendor.id:
@@ -1294,7 +1079,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
                 item.status = VendorCandidateStatus.shortlisted.value
         project.selected_vendor_id = vendor.id
         project.vendor_name = vendor.vendor_name
-        self._record_manual_decision(
+        self.commands.record_manual_decision(
             db,
             project=project,
             subject_type="vendor",
@@ -1306,8 +1091,8 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             reason=payload.reason,
         )
         self._sync_procurement_selection_state(db, project, vendor)
-        self._ensure_stage_ready_to_leave(db, project, ProcurementStage.procurement_sourcing.value)
-        self._move_project_to_stage(
+        self.workflow.ensure_stage_ready_to_leave(db, project, ProcurementStage.procurement_sourcing.value)
+        self.workflow.move_project_to_stage(
             db,
             project=project,
             target_stage=ProcurementStage.legal_review.value,
@@ -1334,7 +1119,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             status=payload.status,
             notes=payload.notes,
         )
-        self._refresh_active_stage_blocking_reason(db, project)
+        self.workflow.refresh_active_stage_blocking_reason(db, project)
         db.commit()
         return ProjectArtifactRead.model_validate(artifact)
 
@@ -1356,7 +1141,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             artifact.document_id = payload.document_id
         if payload.linked_vendor_id:
             artifact.linked_vendor_id = payload.linked_vendor_id
-        self._refresh_active_stage_blocking_reason(db, project)
+        self.workflow.refresh_active_stage_blocking_reason(db, project)
         db.commit()
         db.refresh(artifact)
         return ProjectArtifactRead.model_validate(artifact)
@@ -1387,7 +1172,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         self, db: Session, project_id: str, payload: ProjectLegalReviewRequest
     ) -> ProjectLegalReviewResult:
         project = self._require_project(db, project_id)
-        self._require_stage(project, ProcurementStage.legal_review.value)
+        self.workflow.require_stage(project, ProcurementStage.legal_review.value)
         selected_vendor = self._require_selected_vendor(db, project)
         self._ensure_legal_review_materials_ready(db, project, selected_vendor)
         contract_comparison = self._build_uploaded_legal_contract_comparison(
@@ -1462,7 +1247,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         self.repository.clear_stage_risks(db, project.id, project.current_stage, linked_vendor_id=selected_vendor.id)
         risks = self._materialize_risks(db, project, review, linked_vendor_id=selected_vendor.id)
         project.risk_level = structured_review.risk_level or self._derive_risk_level(risks, review.next_action)
-        self._refresh_active_stage_blocking_reason(db, project)
+        self.workflow.refresh_active_stage_blocking_reason(db, project)
         db.commit()
         return ProjectLegalReviewResult(
             project=self.get_project_detail(db, project.id),
@@ -1493,199 +1278,19 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         return "\n\n".join(chunk.content.strip() for chunk in chunks if chunk.content.strip())[:12000]
 
     def legal_decision(self, db: Session, project_id: str, payload: ProjectLegalDecisionRequest) -> ProjectDetailRead:
-        project = self._require_project(db, project_id)
-        self._require_stage(project, ProcurementStage.legal_review.value)
-        selected_vendor = self._require_selected_vendor(db, project)
-        if payload.decision == "approve":
-            self._ensure_stage_ready_to_leave(db, project, ProcurementStage.legal_review.value)
-            selected_vendor.manual_decision = "approved"
-            selected_vendor.manual_reason = payload.reason
-            self._record_manual_decision(
-                db,
-                project=project,
-                subject_type="vendor",
-                subject_id=selected_vendor.id,
-                decision_type="legal_review",
-                decision_by=payload.actor_role,
-                manual_decision="approved",
-                summary="法务审查通过，提交签署。",
-                reason=payload.reason,
-            )
-            self._move_project_to_stage(
-                db,
-                project=project,
-                target_stage=ProcurementStage.signing.value,
-                action="legal_approve",
-                actor_role=payload.actor_role,
-                reason=payload.reason,
-            )
-        else:
-            if not payload.reason.strip():
-                raise ValueError("Legal rejection reason is required.")
-            selected_vendor.status = VendorCandidateStatus.legal_rejected.value
-            selected_vendor.manual_decision = "legal_rejected"
-            selected_vendor.manual_reason = payload.reason
-            project.selected_vendor_id = ""
-            project.vendor_name = ""
-            self._record_manual_decision(
-                db,
-                project=project,
-                subject_type="vendor",
-                subject_id=selected_vendor.id,
-                decision_type="legal_review",
-                decision_by=payload.actor_role,
-                manual_decision="returned_to_procurement",
-                summary="法务审查未通过，退回采购重新筛选供应商。",
-                reason=payload.reason,
-            )
-            self._move_project_to_stage(
-                db,
-                project=project,
-                target_stage=ProcurementStage.procurement_sourcing.value,
-                action="legal_return",
-                actor_role=payload.actor_role,
-                reason=payload.reason,
-            )
-        db.commit()
-        return self.get_project_detail(db, project.id)
+        return self.commands.legal_decision(db, project_id, payload)
 
     def final_approve(self, db: Session, project_id: str, payload: ProjectFinalApproveRequest) -> ProjectDetailRead:
-        project = self._require_project(db, project_id)
-        self._require_stage(project, ProcurementStage.final_approval.value)
-        self._normalize_optional_approval_stage_requirements(db, project, ProcurementStage.final_approval.value)
-        self._ensure_stage_ready_to_leave(db, project, ProcurementStage.final_approval.value)
-        self._record_manual_decision(
-            db,
-            project=project,
-            subject_type="project",
-            subject_id=project.id,
-            decision_type="final_approval",
-            decision_by=payload.actor_role,
-            manual_decision="approved",
-            summary="终审已通过，进入签署归档。",
-            reason=payload.reason,
-        )
-        self._move_project_to_stage(
-            db,
-            project=project,
-            target_stage=ProcurementStage.signing.value,
-            action="final_approve",
-            actor_role=payload.actor_role,
-            reason=payload.reason,
-        )
-        db.commit()
-        return self.get_project_detail(db, project.id)
+        return self.commands.final_approve(db, project_id, payload)
 
     def final_return(self, db: Session, project_id: str, payload: ProjectFinalReturnRequest) -> ProjectDetailRead:
-        project = self._require_project(db, project_id)
-        self._require_stage(project, ProcurementStage.final_approval.value)
-        selected_vendor = self._require_selected_vendor(db, project)
-        self._record_manual_decision(
-            db,
-            project=project,
-            subject_type="project",
-            subject_id=project.id,
-            decision_type="final_return",
-            decision_by=payload.actor_role,
-            manual_decision=f"returned_to_{payload.target_stage}",
-            summary=f"终审退回到 {payload.target_stage}。",
-            reason=payload.reason,
-        )
-        if payload.target_stage == ProcurementStage.procurement_sourcing.value:
-            selected_vendor.status = VendorCandidateStatus.shortlisted.value
-            selected_vendor.manual_decision = "returned_by_final_approval"
-            selected_vendor.manual_reason = payload.reason
-            project.selected_vendor_id = ""
-            project.vendor_name = ""
-        self._move_project_to_stage(
-            db,
-            project=project,
-            target_stage=payload.target_stage,
-            action="final_return",
-            actor_role=payload.actor_role,
-            reason=payload.reason,
-        )
-        db.commit()
-        return self.get_project_detail(db, project.id)
+        return self.commands.final_return(db, project_id, payload)
 
     def cancel_project(self, db: Session, project_id: str, payload: ProjectCancelRequest) -> ProjectDetailRead:
-        project = self._require_project(db, project_id)
-        if project.status != "active" or project.current_stage == ProcurementStage.completed.value:
-            raise ValueError("Only active unfinished projects can be cancelled.")
-        active_record = self.repository.get_active_stage_record(db, project.id)
-        if active_record is not None:
-            active_record.status = "completed"
-            active_record.ended_at = datetime.now(UTC).replace(tzinfo=None)
-            active_record.blocking_reason = payload.reason
-        project.status = "cancelled"
-        self.repository.create_stage_record(
-            db,
-            project_id=project.id,
-            stage=project.current_stage,
-            from_stage=project.current_stage,
-            to_stage=project.current_stage,
-            action="cancel",
-            actor_role=payload.actor_role,
-            reason=payload.reason,
-            status="completed",
-            owner_role=project.current_owner_role,
-        ).ended_at = datetime.now(UTC).replace(tzinfo=None)
-        self._record_manual_decision(
-            db,
-            project=project,
-            subject_type="project",
-            subject_id=project.id,
-            decision_type="cancel",
-            decision_by=payload.actor_role,
-            manual_decision="cancelled",
-            summary="项目已取消。",
-            reason=payload.reason,
-        )
-        db.commit()
-        return self.get_project_detail(db, project.id)
+        return self.commands.cancel_project(db, project_id, payload)
 
     def sign_project(self, db: Session, project_id: str, payload: ProjectSignRequest) -> ProjectDetailRead:
-        project = self._require_project(db, project_id)
-        if project.current_stage == ProcurementStage.final_approval.value:
-            self._ensure_stage_defaults(db, project, ProcurementStage.signing.value)
-            self._move_project_to_stage(
-                db,
-                project=project,
-                target_stage=ProcurementStage.signing.value,
-                action="legacy_final_approval_to_signing",
-                actor_role=payload.actor_role,
-                reason=payload.reason or "历史最终审批项目转入签署阶段。",
-            )
-        self._require_stage(project, ProcurementStage.signing.value)
-        self._ensure_stage_ready_to_leave(db, project, ProcurementStage.signing.value)
-        self._record_manual_decision(
-            db,
-            project=project,
-            subject_type="project",
-            subject_id=project.id,
-            decision_type="signing",
-            decision_by=payload.actor_role,
-            manual_decision="signed",
-            summary="项目已完成签署并归档。",
-            reason=payload.reason,
-        )
-        self._move_project_to_stage(
-            db,
-            project=project,
-            target_stage=ProcurementStage.completed.value,
-            action="sign_complete",
-            actor_role=payload.actor_role,
-            reason=payload.reason,
-        )
-        snapshot = self.get_project_detail(db, project.id)
-        self.repository.create_archive_snapshot(
-            db,
-            project_id=project.id,
-            stage=ProcurementStage.completed.value,
-            snapshot_json=json.dumps(snapshot.model_dump(mode="json"), ensure_ascii=False),
-        )
-        db.commit()
-        return self.get_project_detail(db, project.id)
+        return self.commands.sign_project(db, project_id, payload)
 
     def get_timeline(self, db: Session, project_id: str) -> list[ProjectTimelineEvent]:
         project = self._require_project(db, project_id)
@@ -1740,21 +1345,13 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         return [ProjectRiskRead.model_validate(risk) for risk in self.repository.list_risks(db, project_id)]
 
     def _require_project(self, db: Session, project_id: str) -> ProcurementProject:
-        project = self.repository.get_project(db, project_id)
-        if project is None:
-            raise ValueError("Procurement project not found.")
-        return project
+        return self.workflow.require_project(db, project_id)
 
     def _require_vendor(self, db: Session, project_id: str, vendor_id: str) -> VendorCandidate:
-        vendor = self.repository.get_vendor_candidate(db, vendor_id)
-        if vendor is None or vendor.project_id != project_id:
-            raise ValueError("Vendor candidate not found.")
-        return vendor
+        return self.workflow.require_vendor(db, project_id, vendor_id)
 
     def _require_selected_vendor(self, db: Session, project: ProcurementProject) -> VendorCandidate:
-        if not project.selected_vendor_id:
-            raise ValueError("No selected vendor for this project.")
-        return self._require_vendor(db, project.id, project.selected_vendor_id)
+        return self.workflow.require_selected_vendor(db, project)
 
     def assert_can_create_project(self, current_user: UserProfileRead) -> None:
         if current_user.role not in {"business", "admin"}:
@@ -1788,32 +1385,8 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         if current_user.role not in allowed_roles:
             raise PermissionError("Current account cannot edit tasks or materials in this stage.")
 
-    def _stage_index(self, stage: str) -> int:
-        try:
-            return stage_progress_index(stage)
-        except ValueError:
-            return -1
-
     def _can_view_project(self, db: Session, current_user: UserProfileRead, project: ProcurementProject) -> bool:
-        role = current_user.role
-        if role == "admin":
-            return True
-        if role == "business":
-            return project.created_by_user_id == current_user.id or project.department == current_user.department
-        if role == "manager":
-            return project.department == current_user.department
-        if role == "procurement":
-            return self._stage_index(project.current_stage) >= self._stage_index(
-                ProcurementStage.procurement_sourcing.value
-            )
-        if role == "legal":
-            if self._stage_index(project.current_stage) >= self._stage_index(ProcurementStage.legal_review.value):
-                return True
-            return any(
-                record.stage == ProcurementStage.legal_review.value or record.owner_role == "legal"
-                for record in self.repository.list_stage_records(db, project.id)
-            )
-        return False
+        return self.query.can_view_project(db, current_user, project)
 
     def _sync_business_input_vendor(self, db: Session, project: ProcurementProject) -> None:
         vendors = self.repository.list_vendor_candidates(db, project.id)
@@ -1848,140 +1421,6 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             business_input_vendor.manual_decision = "removed_from_draft"
             business_input_vendor.manual_reason = "业务草稿中移除了初始候选供应商。"
 
-    def _require_stage(self, project: ProcurementProject, stage: str) -> None:
-        if project.current_stage != stage:
-            raise ValueError(f"Project must be in '{stage}' stage.")
-
-    def _move_project_to_stage(
-        self,
-        db: Session,
-        *,
-        project: ProcurementProject,
-        target_stage: str,
-        action: str,
-        actor_role: str,
-        reason: str,
-    ) -> None:
-        previous_stage = project.current_stage
-        active_record = self.repository.get_active_stage_record(db, project.id)
-        if active_record is not None:
-            active_record.status = "completed"
-            active_record.ended_at = datetime.now(UTC).replace(tzinfo=None)
-        owner_role = get_stage_definition(target_stage).owner_role
-        project.current_stage = target_stage
-        project.current_owner_role = owner_role
-        project.status = "completed" if target_stage == ProcurementStage.completed.value else "active"
-        record = self.repository.create_stage_record(
-            db,
-            project_id=project.id,
-            stage=target_stage,
-            from_stage=previous_stage,
-            to_stage=target_stage,
-            action=action,
-            actor_role=actor_role,
-            reason=reason,
-            status="completed" if target_stage == ProcurementStage.completed.value else "active",
-            owner_role=owner_role,
-        )
-        if target_stage == ProcurementStage.completed.value:
-            record.ended_at = datetime.now(UTC).replace(tzinfo=None)
-        self._ensure_stage_defaults(db, project, target_stage)
-        if target_stage == ProcurementStage.legal_review.value and project.selected_vendor_id:
-            try:
-                selected_vendor = self._require_selected_vendor(db, project)
-            except ValueError:
-                selected_vendor = None
-            if selected_vendor is not None:
-                self._sync_legal_review_handoff_state(db, project, selected_vendor)
-        self._refresh_active_stage_blocking_reason(db, project)
-
-    def _ensure_stage_defaults(self, db: Session, project: ProcurementProject, stage: str) -> None:
-        blueprint = self.STAGE_BLUEPRINTS.get(stage)
-        if blueprint is None:
-            return
-        self._normalize_optional_approval_stage_requirements(db, project, stage)
-        if stage in {ProcurementStage.manager_review.value, ProcurementStage.final_approval.value}:
-            return
-        existing_tasks = {(task.stage, task.title) for task in self.repository.list_tasks(db, project.id)}
-        existing_artifacts = {
-            (artifact.stage, artifact.title, artifact.linked_vendor_id)
-            for artifact in self.repository.list_artifacts(db, project.id)
-        }
-        linked_vendor_id = project.selected_vendor_id if stage == ProcurementStage.legal_review.value else ""
-        for task_type, title, assignee_role in blueprint.required_tasks:
-            if (stage, title) not in existing_tasks:
-                self.repository.create_task(
-                    db,
-                    project_id=project.id,
-                    stage=stage,
-                    task_type=task_type,
-                    title=title,
-                    details="",
-                    assignee_role=assignee_role,
-                    required=True,
-                )
-        for artifact_type, title, direction in blueprint.required_artifacts:
-            if (stage, title, linked_vendor_id) not in existing_artifacts:
-                self.repository.create_artifact(
-                    db,
-                    project_id=project.id,
-                    stage=stage,
-                    artifact_type=artifact_type,
-                    title=title,
-                    required=True,
-                    document_id="",
-                    linked_vendor_id=linked_vendor_id,
-                    direction=direction,
-                    version_no=1,
-                    status="missing",
-                    notes="系统内置流转材料。",
-                )
-
-    def _normalize_optional_approval_stage_requirements(
-        self, db: Session, project: ProcurementProject, stage: str
-    ) -> None:
-        if stage not in {ProcurementStage.manager_review.value, ProcurementStage.final_approval.value}:
-            return
-        for task in self.repository.list_tasks(db, project.id):
-            if task.stage == stage and task.required:
-                task.required = False
-        for artifact in self.repository.list_artifacts(db, project.id):
-            if artifact.stage == stage and artifact.required:
-                artifact.required = False
-
-    def _build_application_checks(self, project: ProcurementProject) -> list[RequirementCheckRead]:
-        return ProjectApplicationPolicy.checks(project)
-
-    def _application_form_ready(self, project: ProcurementProject) -> bool:
-        return ProjectApplicationPolicy.ready(project)
-
-    def _application_form_summary(self, project: ProcurementProject) -> str:
-        return ProjectApplicationPolicy.summary(project)
-
-    def _sync_business_draft_form_state(self, db: Session, project: ProcurementProject) -> None:
-        if project.current_stage != ProcurementStage.business_draft.value:
-            return
-        self._ensure_stage_defaults(db, project, ProcurementStage.business_draft.value)
-        form_ready = self._application_form_ready(project)
-        summary = self._application_form_summary(project)
-        for task in self.repository.list_tasks(db, project.id):
-            if task.stage != ProcurementStage.business_draft.value or not task.required:
-                continue
-            task.details = (
-                "The system-maintained procurement application form is updated automatically as business fields change."
-            )
-            task.status = "done" if form_ready else "pending"
-        for artifact in self.repository.list_artifacts(db, project.id):
-            if (
-                artifact.stage != ProcurementStage.business_draft.value
-                or artifact.artifact_type != "procurement_application_form"
-            ):
-                continue
-            artifact.direction = "internal"
-            artifact.version_no = 1
-            artifact.notes = summary
-            artifact.status = "provided" if form_ready else "missing"
-
     def _sync_procurement_selection_state(
         self,
         db: Session,
@@ -1990,7 +1429,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
     ) -> None:
         if project.current_stage != ProcurementStage.procurement_sourcing.value:
             return
-        self._ensure_stage_defaults(db, project, ProcurementStage.procurement_sourcing.value)
+        self.workflow.ensure_stage_defaults(db, project, ProcurementStage.procurement_sourcing.value)
         review = self._structured_review_from_json(vendor.ai_review_json)
         recommendation = (
             review.recommendation if review is not None else vendor.ai_recommendation or "review_with_risks"
@@ -2038,52 +1477,6 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             or "No direct contact details were captured yet. Legal can use the public source as the initial contact path."
         )
 
-    def _ensure_stage_ready_to_leave(self, db: Session, project: ProcurementProject, stage: str) -> None:
-        blockers = self._collect_blockers(
-            project,
-            self.repository.list_tasks(db, project.id),
-            self.repository.list_artifacts(db, project.id),
-            self.repository.list_vendor_candidates(db, project.id),
-            stage,
-        )
-        if blockers:
-            raise ValueError("Current stage still has unresolved blockers.")
-
-    def _collect_blockers(
-        self,
-        project: ProcurementProject,
-        tasks: list[ProjectTask],
-        artifacts: list[ProjectArtifact],
-        vendors: list[VendorCandidate],
-        current_stage: str,
-    ) -> list[str]:
-        if project.status in {"cancelled", "completed"}:
-            return []
-        blockers: list[str] = []
-        if current_stage == ProcurementStage.business_draft.value:
-            for item in self._build_application_checks(project):
-                if not item.checked:
-                    blockers.append(f"采购申请未完成：{item.label}")
-            return blockers
-        for task in tasks:
-            if task.stage == current_stage and task.required and task.status != "done":
-                blockers.append(f"Task pending: {task.title}")
-        if current_stage != ProcurementStage.legal_review.value:
-            for artifact in artifacts:
-                if artifact.stage != current_stage or not artifact.required:
-                    continue
-                if artifact.status not in {"provided", "approved"}:
-                    blockers.append(f"Artifact missing: {artifact.title}")
-        if current_stage == ProcurementStage.procurement_sourcing.value and not project.selected_vendor_id:
-            blockers.append("Target vendor has not been selected.")
-        if current_stage == ProcurementStage.legal_review.value:
-            if not project.selected_vendor_id:
-                blockers.append("No selected vendor is attached to legal review.")
-            blockers.extend(self._collect_legal_material_blockers(artifacts, project.selected_vendor_id))
-        if current_stage == ProcurementStage.final_approval.value and not project.selected_vendor_id:
-            blockers.append("Final approval requires a selected vendor.")
-        return blockers
-
     def _has_stage_artifact(
         self,
         artifacts: list[ProjectArtifact],
@@ -2091,59 +1484,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         artifact_type: str | tuple[str, ...],
         linked_vendor_id: str,
     ) -> bool:
-        artifact_types = {artifact_type} if isinstance(artifact_type, str) else set(artifact_type)
-        for artifact in artifacts:
-            if artifact.stage != stage or artifact.artifact_type not in artifact_types:
-                continue
-            if linked_vendor_id and artifact.linked_vendor_id not in {"", linked_vendor_id}:
-                continue
-            if artifact.status in {"provided", "approved"}:
-                return True
-        return False
-
-    def _refresh_active_stage_blocking_reason(self, db: Session, project: ProcurementProject) -> None:
-        active_record = self.repository.get_active_stage_record(db, project.id)
-        if active_record is None:
-            return
-        self._normalize_optional_approval_stage_requirements(db, project, project.current_stage)
-        self._sync_business_draft_form_state(db, project)
-        blockers = self._collect_blockers(
-            project,
-            self.repository.list_tasks(db, project.id),
-            self.repository.list_artifacts(db, project.id),
-            self.repository.list_vendor_candidates(db, project.id),
-            project.current_stage,
-        )
-        active_record.blocking_reason = " | ".join(blockers[:5]) if blockers else ""
-
-    def _record_manual_decision(
-        self,
-        db: Session,
-        *,
-        project: ProcurementProject,
-        subject_type: str,
-        subject_id: str,
-        decision_type: str,
-        decision_by: str,
-        manual_decision: str,
-        summary: str,
-        reason: str,
-    ) -> None:
-        self.repository.create_decision(
-            db,
-            project_id=project.id,
-            stage=project.current_stage,
-            subject_type=subject_type,
-            subject_id=subject_id,
-            decision_type=decision_type,
-            decision_by=decision_by,
-            ai_recommendation="",
-            manual_decision=manual_decision,
-            decision_summary=summary,
-            structured_summary_json="{}",
-            reason=reason,
-            trace_id="",
-        )
+        return self.workflow.has_stage_artifact(artifacts, stage, artifact_type, linked_vendor_id)
 
     def _materialize_risks(
         self, db: Session, project: ProcurementProject, review, *, linked_vendor_id: str
@@ -2223,158 +1564,8 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             return "medium"
         return "low"
 
-    def _serialize_summary(self, db: Session, project: ProcurementProject) -> ProjectSummaryRead:
-        return ProjectSummaryRead(
-            id=project.id,
-            title=project.title,
-            department=project.department,
-            vendor_name=project.vendor_name,
-            budget_amount=project.budget_amount,
-            currency=project.currency,
-            current_stage=project.current_stage,
-            risk_level=project.risk_level,
-            status=project.status,
-            updated_at=project.updated_at,
-        )
-
-    def _redact_summary_for_user(
-        self, summary: ProjectSummaryRead, current_user: UserProfileRead
-    ) -> ProjectSummaryRead:
-        return summary
-
     def _allowed_actions(self, project: ProcurementProject, viewer_role: str) -> list[str]:
-        if project.status == "cancelled":
-            return []
-        return allowed_actions_for(project.current_stage, viewer_role)
-
-    def _redact_detail_for_user(self, detail: ProjectDetailRead, current_user: UserProfileRead) -> ProjectDetailRead:
-        if current_user.role == "admin":
-            payload = detail.model_dump()
-            payload["allowed_actions"] = self._allowed_actions(detail, current_user.role)
-            return ProjectDetailRead(**payload)
-
-        payload = detail.model_dump()
-        payload["allowed_actions"] = self._allowed_actions(detail, current_user.role)
-        payload["archives"] = []
-
-        if current_user.role == "business":
-            payload["vendors"] = []
-            payload["artifacts"] = [
-                artifact
-                for artifact in payload["artifacts"]
-                if artifact["stage"] in {"business_draft", "manager_review"}
-            ]
-            payload["risks"] = []
-            payload["legal_handoff"] = None
-            payload["decisions"] = [
-                decision
-                for decision in payload["decisions"]
-                if decision["decision_type"]
-                in {"draft_update", "submit", "withdraw", "manager_review", "final_approval", "cancel"}
-            ]
-            payload["latest_legal_review"] = None
-        elif current_user.role == "manager":
-            payload["vendors"] = [
-                vendor
-                for vendor in payload["vendors"]
-                if not detail.selected_vendor_id or vendor["id"] == detail.selected_vendor_id
-            ]
-            payload["artifacts"] = [
-                artifact
-                for artifact in payload["artifacts"]
-                if artifact["artifact_type"]
-                not in {
-                    "standard_contract_dispatch",
-                    "vendor_redline_contract",
-                    "our_procurement_contract",
-                    "counterparty_redline_contract",
-                }
-            ]
-            payload["legal_handoff"] = None
-        elif current_user.role == "legal":
-            payload["vendors"] = [
-                vendor
-                for vendor in payload["vendors"]
-                if not detail.selected_vendor_id or vendor["id"] == detail.selected_vendor_id
-            ]
-
-        if current_user.role in {"business", "manager"}:
-            for vendor in payload["vendors"]:
-                vendor["procurement_notes"] = ""
-                vendor["data_processing_description"] = ""
-                vendor["integration_description"] = ""
-                vendor["security_compliance_description"] = ""
-                vendor["source_url"] = ""
-                vendor["ai_review_trace_id"] = ""
-            for risk in payload["risks"]:
-                risk["trace_id"] = ""
-            for decision in payload["decisions"]:
-                decision["trace_id"] = ""
-        if current_user.role != "admin":
-            for vendor in payload["vendors"]:
-                vendor["ai_review_trace_id"] = ""
-            for risk in payload["risks"]:
-                risk["trace_id"] = ""
-            for decision in payload["decisions"]:
-                decision["trace_id"] = ""
-
-        return ProjectDetailRead.model_validate(payload)
-
-    def _serialize_detail(
-        self,
-        project: ProcurementProject,
-        tasks: list[ProjectTask],
-        vendors: list[VendorCandidate],
-        artifacts: list[ProjectArtifact],
-        risks: list[ProjectRisk],
-        decisions: list,
-        stages: list[ProjectStageRecord],
-        archives: list[ProjectArchiveSnapshot],
-        blockers: list[str],
-    ) -> ProjectDetailRead:
-        latest_legal_review = self._latest_legal_review(decisions)
-        procurement_material_session = self._procurement_material_session_from_json(project.procurement_materials_json)
-        legal_handoff = self._build_legal_handoff(project, vendors, artifacts)
-        return ProjectDetailRead(
-            id=project.id,
-            revision=project.revision,
-            title=project.title,
-            requester_name=project.requester_name,
-            department=project.department,
-            vendor_name=project.vendor_name,
-            selected_vendor_id=project.selected_vendor_id,
-            category=project.category,
-            budget_amount=project.budget_amount,
-            currency=project.currency,
-            summary=project.summary,
-            business_value=project.business_value,
-            target_go_live_date=project.target_go_live_date,
-            data_scope=project.data_scope,
-            current_stage=project.current_stage,
-            risk_level=project.risk_level,
-            status=project.status,
-            current_owner_role=project.current_owner_role,
-            chat_session_id=project.chat_session_id,
-            draft_editable=project.current_stage == ProcurementStage.business_draft.value
-            and project.status == "active",
-            allowed_actions=self._allowed_actions(project, project.current_owner_role),
-            application_form_ready=self._application_form_ready(project),
-            application_form_summary=self._application_form_summary(project),
-            application_checks=self._build_application_checks(project),
-            procurement_material_session=procurement_material_session,
-            latest_legal_review=latest_legal_review,
-            legal_handoff=legal_handoff,
-            blocker_summary=blockers,
-            tasks=[ProjectTaskRead.model_validate(task) for task in tasks],
-            vendors=[self._serialize_vendor(vendor) for vendor in vendors],
-            artifacts=[ProjectArtifactRead.model_validate(artifact) for artifact in artifacts],
-            risks=[ProjectRiskRead.model_validate(risk) for risk in risks],
-            decisions=[self._serialize_decision(decision) for decision in decisions],
-            stages=[ProjectStageRecordRead.model_validate(stage) for stage in stages],
-            archives=[ProjectArchiveSnapshotRead.model_validate(archive) for archive in archives],
-            created_at=project.created_at,
-            updated_at=project.updated_at,
-        )
+        return self.query.allowed_actions(project, viewer_role)
 
     def _serialize_vendor(self, vendor: VendorCandidate) -> VendorCandidateRead:
         payload = VendorCandidateRead.model_validate(vendor).model_dump()
