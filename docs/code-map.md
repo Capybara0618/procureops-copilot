@@ -75,9 +75,13 @@ app/
 ├─ services/project_commands.py    # 创建、审批、退回、取消、签署
 ├─ services/project_query.py       # 概要、Workspace、阶段上下文与角色脱敏
 ├─ services/project_domain.py      # 采购/法务领域值对象
-├─ services/project_procurement.py # 供应商材料与准入分析
-├─ services/project_legal.py       # 合同条款与法务审查
-├─ services/project_service.py     # API 兼容 Facade + 尚未迁出的 Agent 编排
+├─ services/project_procurement.py # 采购准入的纯分析策略
+├─ services/project_procurement_service.py # 材料解析、采购 Agent 与选商编排
+├─ services/project_legal.py       # 合同条款的纯分析策略
+├─ services/project_legal_service.py # 合同材料、法务 Agent 与审查编排
+├─ services/project_review_support.py # 风险、证据和工具轨迹共享适配
+├─ services/project_workspace.py   # 任务、附件、合同预览、时间线
+├─ services/project_service.py     # API 兼容 Facade 与组合根
 └─ services/agent/
    ├─ workflow.py                  # 9 节点 Agentic RAG 图
    ├─ evidence.py                  # 证据台账和执行预算
@@ -94,13 +98,14 @@ app/
 5. `project_commands.py`：看确定性流程怎样落库。
 6. `project_workflow.py`：看任务、材料和门禁怎样阻止错误流转。
 7. `project_query.py`：看 Workspace 和角色脱敏。
-8. `agent/workflow.py`：最后看 Agent 如何辅助分析。
+8. `project_procurement_service.py` / `project_legal_service.py`：看两个 Agent 如何接入业务。
+9. `agent/workflow.py`：最后看 Agentic RAG 如何辅助分析。
 
 不要从 `entities.py`、完整 Workspace DTO 或 `project_service.py` 开始阅读；它们是持久化、兼容入口和高级工作台模型，不代表业务主线。
 
-`project_service.py` 已迁出确定性命令、查询脱敏、门禁和状态转移，但仍保留供应商材料 Agent 与法务分析编排。新增确定性流程规则不得再写入该文件；供应商和法务编排将在后续分别迁入独立服务。
+`project_service.py` 已迁出确定性命令、查询脱敏、门禁、状态转移、工作区以及采购/法务 Agent 编排。新增业务规则不得再写入该文件；它只负责保持 API 兼容并装配各项能力。
 
-详细依赖决策见 [ADR-0001：项目编排边界](adr/0001-project-orchestration-boundaries.md)。
+详细依赖决策见 [ADR-0001：项目编排边界](adr/0001-project-orchestration-boundaries.md) 与 [ADR-0002：Agent 审查服务边界](adr/0002-agent-review-service-boundaries.md)。
 
 ## 前端入口
 

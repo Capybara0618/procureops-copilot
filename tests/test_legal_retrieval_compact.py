@@ -1,13 +1,13 @@
-from app.services.project_service import ProjectService
+from app.services.project_legal_service import LegalReviewService
 from app.services.retrieval.embeddings import EmbeddingService
 from app.services.retrieval.service import RetrievalService
 
 
 def test_build_default_legal_review_query_is_semantic_and_structured():
-    service = ProjectService.__new__(ProjectService)
+    service = LegalReviewService.__new__(LegalReviewService)
     service.LEGAL_OUR_CONTRACT_ARTIFACT_TYPES = ("our_procurement_contract",)
     service.LEGAL_COUNTERPARTY_CONTRACT_ARTIFACT_TYPES = ("counterparty_redline_contract",)
-    service.LEGAL_CONCERN_DESCRIPTIONS = ProjectService.LEGAL_CONCERN_DESCRIPTIONS
+    service.LEGAL_CONCERN_DESCRIPTIONS = LegalReviewService.LEGAL_CONCERN_DESCRIPTIONS
     service.repository = type("Repo", (), {"list_artifacts": lambda self, db, project_id: []})()
     service._artifact_for_vendor = lambda *args, **kwargs: None
     service._legal_artifact_document_title = lambda *args, fallback_title, **kwargs: fallback_title

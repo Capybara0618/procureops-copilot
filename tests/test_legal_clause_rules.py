@@ -1,9 +1,9 @@
-from app.services.project_service import ProjectService
+from app.services.project_legal_service import LegalReviewService
 from app.services.retrieval.service import RetrievedChunk
 
 
 def test_convenience_termination_restriction_is_detected_as_weakened():
-    service = ProjectService.__new__(ProjectService)
+    service = LegalReviewService.__new__(LegalReviewService)
     sections = [
         RetrievedChunk(
             chunk_id="our-1",
@@ -39,7 +39,7 @@ def test_convenience_termination_restriction_is_detected_as_weakened():
 
 
 def test_audit_self_assessment_only_is_detected_as_weakened():
-    service = ProjectService.__new__(ProjectService)
+    service = LegalReviewService.__new__(LegalReviewService)
     sections = [
         RetrievedChunk(
             chunk_id="our-1",

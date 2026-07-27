@@ -78,8 +78,8 @@ def _require_project_artifact_task(
     current_user: UserProfileRead,
 ) -> IndexingTaskRead:
     project_service.get_project_detail_for_user(db, project_id, current_user)
-    artifact = project_service.repository.get_artifact(db, artifact_id)
-    if artifact is None or artifact.project_id != project_id:
+    artifact = project_service.get_artifact(db, project_id, artifact_id)
+    if artifact is None:
         raise HTTPException(status_code=404, detail="Project artifact not found.")
     task = ingestion_service.get_task(db, task_id)
     if task is None:
@@ -327,8 +327,8 @@ async def upload_project_artifact(
     try:
         project_service.assert_can_work_on_current_stage(db, project_id, current_user)
         project_service.get_project_detail_for_user(db, project_id, current_user)
-        artifact = project_service.repository.get_artifact(db, artifact_id)
-        if artifact is None or artifact.project_id != project_id:
+        artifact = project_service.get_artifact(db, project_id, artifact_id)
+        if artifact is None:
             raise ValueError("Project artifact not found.")
 
         original_name = Path(file.filename or "contract.bin").name

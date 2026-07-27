@@ -4,7 +4,10 @@ import ast
 from pathlib import Path
 
 from app.services.project_commands import ProjectCommandService
+from app.services.project_legal_service import LegalReviewService
+from app.services.project_procurement_service import ProcurementReviewService
 from app.services.project_query import ProjectQueryService
+from app.services.project_workspace import ProjectWorkspaceService
 from app.services.project_workflow import ProjectWorkflowService
 
 
@@ -30,7 +33,13 @@ def test_transition_table_has_no_database_repository_or_agent_dependency():
 
 
 def test_query_and_command_services_do_not_import_agent_runtime():
-    for filename in ("project_query.py", "project_commands.py", "project_workflow.py"):
+    for filename in (
+        "project_query.py",
+        "project_commands.py",
+        "project_workflow.py",
+        "project_review_support.py",
+        "project_workspace.py",
+    ):
         modules = imported_modules(ROOT / f"app/services/{filename}")
         assert not any(".agent" in module for module in modules)
 
@@ -46,3 +55,27 @@ def test_facade_composes_explicit_project_services(client):
     assert isinstance(facade.commands, ProjectCommandService)
     assert isinstance(facade.query, ProjectQueryService)
     assert isinstance(facade.workflow, ProjectWorkflowService)
+    assert isinstance(facade.procurement, ProcurementReviewService)
+    assert isinstance(facade.legal, LegalReviewService)
+    assert isinstance(facade.workspace, ProjectWorkspaceService)
+
+
+def test_project_facade_does_not_inherit_agent_analysis_mixins():
+    tree = ast.parse((ROOT / "app/services/project_service.py").read_text(encoding="utf-8"))
+    facade = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "ProjectService")
+    assert facade.bases == []
+
+
+def test_project_facade_contains_no_agent_analysis_implementation():
+    source = (ROOT / "app/services/project_service.py").read_text(encoding="utf-8")
+    forbidden_methods = {
+        "_run_procurement_agent_review",
+        "_build_vendor_structured_review",
+        "_compare_uploaded_legal_contracts",
+        "_build_legal_structured_review",
+        "_materialize_risks",
+    }
+    tree = ast.parse(source)
+    facade = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "ProjectService")
+    facade_methods = {node.name for node in facade.body if isinstance(node, ast.FunctionDef)}
+    assert facade_methods.isdisjoint(forbidden_methods)

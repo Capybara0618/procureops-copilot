@@ -47,4 +47,4 @@ FastAPI 路由暂时继续依赖 `ProjectService`，避免一次重构同时修�
 
 ## 后续
 
-`ProjectService` 仍保留供应商材料 Agent 编排与法务审查适配。下一轮应继续拆出 `ProcurementReviewService` 和 `LegalReviewService`；在此之前不得把新的确定性流程规则重新写回 Facade。
+供应商材料 Agent 与法务审查适配已在 ADR-0002 中分别迁入 `ProcurementReviewService` 和 `LegalReviewService`。`ProjectService` 现在仅保留 API 兼容入口与依赖装配；新的确定性流程规则和 Agent 分析实现都不得写回 Facade。

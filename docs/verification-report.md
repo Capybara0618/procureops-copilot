@@ -9,10 +9,10 @@
 | `ruff check app tests scripts` | 通过 |
 | `ruff check app tests scripts migrations` | 通过 |
 | `ruff format --check app tests scripts migrations` | 通过 |
-| 全量 pytest + coverage gate | 118 passed，3 skipped，81.77% coverage（门槛 80%） |
+| 全量 pytest + coverage gate | 120 passed，3 skipped，81.89% coverage（门槛 80%） |
 | 精简字段契约 | OpenAPI 创建模型固定为 5 个字段；概要响应与 Workspace 集合自动化隔离 |
 | 六阶段边界契约 | 公开阶段顺序、负责人、Agent/人工职责、角色动作和遗留阶段隔离均有自动化覆盖 |
-| 状态机架构契约 | 12 条合法跳转逐条覆盖；非法动作、错误目标、错误角色和 Agent→Command 依赖均自动拒绝 |
+| 状态机架构契约 | 12 条合法跳转逐条覆盖；非法动作、错误目标、错误角色和 Agent→Command 依赖均自动拒绝；Facade 不再继承 Agent 分析 Mixin |
 | Agentic RAG 回归 | 问题分解、证据台账、缺口重规划、预算停止均有自动化覆盖 |
 | 文档版本与并发回归 | 原子版本切换、失败回退、同名上传隔离、项目乐观锁均通过 |
 | SQLite Alembic upgrade → downgrade → upgrade | 通过，当前 revision `20260727_0002` |

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
@@ -31,9 +30,6 @@ from app.services.project_stages import allowed_actions_for, get_stage_definitio
 from app.services.project_workflow import ProjectWorkflowService
 
 
-BusinessVendorSynchronizer = Callable[[Session, ProcurementProject], None]
-
-
 class ProjectCommandService:
     """Executes deterministic project commands; model output cannot call this service."""
 
@@ -43,12 +39,10 @@ class ProjectCommandService:
         repository: ProjectRepository,
         workflow: ProjectWorkflowService,
         query: ProjectQueryService,
-        sync_business_input_vendor: BusinessVendorSynchronizer,
     ) -> None:
         self.repository = repository
         self.workflow = workflow
         self.query = query
-        self.sync_business_input_vendor = sync_business_input_vendor
 
     def create_project(
         self,
@@ -105,7 +99,7 @@ class ProjectCommandService:
             value = getattr(payload, field_name)
             if value is not None:
                 setattr(project, field_name, value)
-        self.sync_business_input_vendor(db, project)
+        self._sync_business_input_vendor(db, project)
         self.workflow.sync_business_draft_form_state(db, project)
         self.record_manual_decision(
             db,
@@ -121,6 +115,39 @@ class ProjectCommandService:
         self.workflow.refresh_active_stage_blocking_reason(db, project)
         db.commit()
         return self.query.get_project_detail(db, project.id)
+
+    def _sync_business_input_vendor(self, db: Session, project: ProcurementProject) -> None:
+        vendors = self.repository.list_vendor_candidates(db, project.id)
+        business_input_vendor = next((vendor for vendor in vendors if vendor.source_platform == "business_input"), None)
+        if project.vendor_name:
+            if business_input_vendor is None:
+                self.repository.create_vendor_candidate(
+                    db,
+                    project_id=project.id,
+                    vendor_name=project.vendor_name,
+                    source_platform="business_input",
+                    source_url="",
+                    contact_name="",
+                    contact_email="",
+                    contact_phone="",
+                    profile_summary=project.summary,
+                    procurement_notes="业务草稿更新时同步的初始候选供应商。",
+                    handles_company_data=bool(project.data_scope and project.data_scope != "none"),
+                    requires_system_integration=project.category in {"software", "customer-support-saas"},
+                    quoted_amount=float(project.budget_amount or 0),
+                )
+            elif business_input_vendor.status in {
+                VendorCandidateStatus.candidate.value,
+                VendorCandidateStatus.shortlisted.value,
+            }:
+                business_input_vendor.vendor_name = project.vendor_name
+                business_input_vendor.profile_summary = project.summary
+        elif (
+            business_input_vendor is not None and business_input_vendor.status == VendorCandidateStatus.candidate.value
+        ):
+            business_input_vendor.status = VendorCandidateStatus.rejected.value
+            business_input_vendor.manual_decision = "removed_from_draft"
+            business_input_vendor.manual_reason = "业务草稿中移除了初始候选供应商。"
 
     def submit_project(
         self,

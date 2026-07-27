@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 from app.schemas.chat import QueryResponse
 from app.services.ingestion.service import IngestionService
-from app.services.project_service import ProjectService
+from app.services.project_legal_service import LegalReviewService
 
 
 def test_persist_upload_sanitizes_windows_unsafe_filename(tmp_path: Path):
@@ -32,7 +32,7 @@ def test_persist_upload_never_overwrites_same_named_files(tmp_path: Path):
 
 
 def test_non_critical_watch_items_do_not_force_return():
-    service = ProjectService.__new__(ProjectService)
+    service = LegalReviewService.__new__(LegalReviewService)
     review = QueryResponse(
         session_id="s1",
         answer="已完成初步合同审查。",

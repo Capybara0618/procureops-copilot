@@ -35,17 +35,24 @@ flowchart LR
     ROUTE["FastAPI Routes"] --> FACADE["ProjectService Facade"]
     FACADE --> COMMAND["ProjectCommandService"]
     FACADE --> QUERY["ProjectQueryService"]
+    FACADE --> WORKSPACE["ProjectWorkspaceService"]
+    FACADE --> PROCUREMENT["ProcurementReviewService"]
+    FACADE --> LEGAL["LegalReviewService"]
     COMMAND --> WORKFLOW["ProjectWorkflowService"]
     WORKFLOW --> TRANSITION["Pure Transition Table"]
     WORKFLOW --> STAGES["Stage Catalog"]
     COMMAND --> REPO["ProjectRepository"]
     QUERY --> REPO
+    WORKSPACE --> REPO
     WORKFLOW --> REPO
-    AGENT_PATH["Procurement / Legal Agent"] --> EVIDENCE["Evidence, Risk, Recommendation"]
-    EVIDENCE --> FACADE
+    PROCUREMENT --> AGENT_PATH["Agent Runtime"]
+    LEGAL --> AGENT_PATH
+    AGENT_PATH --> EVIDENCE["Evidence, Risk, Recommendation"]
+    EVIDENCE --> HUMAN["Human Decision"]
+    HUMAN --> COMMAND
 ```
 
-确定性命令、查询读模型、阶段门禁和合法跳转分别位于独立服务。Command Service 不注册为 Agent 工具，模型证据只能返回给角色工作台，后续状态变更必须由人工操作对应 API。`ProjectService` 暂时作为路由兼容入口并承接尚未迁出的 Agent 编排。完整决策和兼容理由见 [ADR-0001](adr/0001-project-orchestration-boundaries.md)。
+确定性命令、查询读模型、工作区、阶段门禁和合法跳转分别位于独立服务。采购与法务 Agent 编排也已从 Facade 迁入各自的审查服务。Command Service 不注册为 Agent 工具，模型证据只能返回给角色工作台，后续状态变更必须由人工操作对应 API。`ProjectService` 仅作为路由兼容入口和组合根。完整决策见 [ADR-0001](adr/0001-project-orchestration-boundaries.md) 与 [ADR-0002](adr/0002-agent-review-service-boundaries.md)。
 
 ## Agent 的 9 个节点与条件环
 

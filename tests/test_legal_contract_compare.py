@@ -1,9 +1,9 @@
-from app.services.project_service import ProjectService
+from app.services.project_legal_service import LegalReviewService
 from app.services.retrieval.service import RetrievedChunk
 
 
 def test_uploaded_legal_contract_comparison_detects_weakened_redlines():
-    service = ProjectService.__new__(ProjectService)
+    service = LegalReviewService.__new__(LegalReviewService)
     sections = [
         RetrievedChunk(
             chunk_id="our-1",
@@ -50,7 +50,7 @@ def test_uploaded_legal_contract_comparison_detects_weakened_redlines():
 
 
 def test_legal_comparison_query_lines_use_contract_differences():
-    service = ProjectService.__new__(ProjectService)
+    service = LegalReviewService.__new__(LegalReviewService)
     comparison = {
         "weakened_clauses": {"对方修改后的采购合同": ["责任上限"]},
         "strict_missing_clauses": {"对方修改后的采购合同": ["审计权"]},
