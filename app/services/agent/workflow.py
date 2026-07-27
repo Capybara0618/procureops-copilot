@@ -208,6 +208,7 @@ class KnowledgeGraphBuilder:
                 action_query,
                 str(state.get("task_mode", "procurement_fit_review")),
                 int(state.get("top_k", 5) or 5),
+                use_model=False,
             )
             context_hints = [
                 str(item)
@@ -463,7 +464,6 @@ class KnowledgeGraphBuilder:
         return state
 
     def plan_reviser(self, state: AgentState) -> AgentState:
-        budget = dict(state.get("execution_budget", {}))
         revised, revision_debug = self.llm_client.revise_investigation_plan(
             goal=str(state.get("goal", state["query"])),
             task_mode=str(state.get("task_mode", "procurement_fit_review")),
@@ -471,7 +471,6 @@ class KnowledgeGraphBuilder:
             observations=list(state.get("observations", [])),
             tool_catalog=list(state.get("tool_catalog", [])),
             revision_reason=str(state.get("revision_reason", "new_observation")),
-            max_investigations=int(budget.get("max_investigations", 6) or 6),
         )
         state["investigation_plan"] = revised
         history = list(dict(state.get("plan_revision_debug", {})).get("history", []))
@@ -552,10 +551,15 @@ class KnowledgeGraphBuilder:
             state["next_action"] = verified_action
         state["final_answer"] = answer
         existing_outcome = dict(state.get("run_outcome", {}))
+        final_reason = "verified"
+        if reason:
+            final_reason = (
+                "execution_budget_exhausted" if existing_outcome.get("status") == "budget_exhausted" else reason
+            )
         state["run_outcome"] = {
             **existing_outcome,
             "status": "completed" if not reason else "completed_with_evidence_gap",
-            "reason": "verified" if not reason else ("execution_budget_exhausted" if not can_revise else reason),
+            "reason": final_reason,
             "verification_action": verified_action,
         }
         state["model_runtime"] = self.llm_client.runtime_info()

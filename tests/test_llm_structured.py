@@ -225,6 +225,75 @@ def test_fallback_investigation_plan_is_derived_from_actual_legal_risks():
     assert liability_debug["planning_source"] == "deterministic_fallback"
 
 
+def test_model_planner_normalizes_catalog_display_name_to_canonical_tool(monkeypatch):
+    client = LLMClient(api_key="secret", model="review-model")
+    monkeypatch.setattr(
+        client,
+        "_chat_json_object",
+        lambda **_: {
+            "goal": "核验责任上限",
+            "investigations": [
+                {
+                    "question": "责任上限是否突破红线",
+                    "required_evidence": "合同红线制度",
+                    "recommended_tool": "知识检索",
+                    "query": "责任上限 合同红线",
+                    "priority": 1,
+                }
+            ],
+        },
+    )
+
+    _goal, plan, debug = client.create_investigation_plan(
+        query="核验责任上限",
+        task_mode="legal_contract_review",
+        retrieval_context={},
+        tool_catalog=[
+            {
+                "name": "search_knowledge",
+                "display_name": "知识检索",
+            }
+        ],
+    )
+
+    assert plan[0]["recommended_tool"] == "search_knowledge"
+    assert debug["planning_source"] == "model"
+
+
+def test_investigation_plan_deduplicates_same_topic_and_keeps_distinct_tools():
+    plan = [
+        {
+            "id": "inv-1",
+            "question": "责任上限修改是否符合内部规定",
+            "required_evidence": "责任限制红线",
+            "recommended_tool": "search_knowledge",
+            "query": "责任上限 红线",
+        },
+        {
+            "id": "inv-2",
+            "question": "责任上限变化是否存在风险",
+            "required_evidence": "责任上限制度",
+            "recommended_tool": "search_knowledge",
+            "query": "责任上限 风险",
+        },
+        {
+            "id": "inv-3",
+            "question": "责任上限证据是否冲突",
+            "required_evidence": "多份合同证据",
+            "recommended_tool": "compare_evidence",
+            "query": "责任上限 对比",
+        },
+    ]
+
+    deduplicated = LLMClient._dedupe_investigation_plan(plan, task_mode="legal_contract_review")
+
+    assert [item["recommended_tool"] for item in deduplicated] == [
+        "search_knowledge",
+        "compare_evidence",
+    ]
+    assert [item["id"] for item in deduplicated] == ["inv-1", "inv-2"]
+
+
 def test_fallback_action_selection_changes_after_observation_updates_plan():
     client = LLMClient()
     plan = [
@@ -298,6 +367,32 @@ def test_observation_success_is_not_automatically_treated_as_evidence():
 
     assert evaluation["status"] == "missing"
     assert debug["evaluation_source"] == "deterministic_fallback"
+
+
+def test_known_missing_supplier_material_is_blocked_instead_of_retried():
+    client = LLMClient()
+
+    evaluation, _debug = client.evaluate_investigation_observation(
+        investigation={
+            "question": "CloudDesk 是否提供 SOC 2 报告",
+            "required_evidence": "SOC 2 报告",
+        },
+        action={"tool_name": "inspect_supplier_profile"},
+        execution={
+            "status": "success",
+            "tool_name": "inspect_supplier_profile",
+            "output_summary": "供应商材料检查完成",
+            "output": {
+                "fact_count": 4,
+                "missing_materials": ["SOC 2 报告"],
+                "risk_signals": [],
+            },
+        },
+        evidence_assessment={},
+    )
+
+    assert evaluation["status"] == "blocked"
+    assert "人工补充" in evaluation["evidence_gap"]
 
 
 class _FakeResponse:

@@ -84,7 +84,7 @@
 - `Action Selector`：根据当前计划和已有观察选择一个下一工具
 - `Tool Executor`：真正去拿知识内容
 - `Observation Evaluator`：判断工具结果是否真的满足证据要求
-- `Plan Reviser`：缺证据时修改查询、工具或新增调查项
+- `Plan Reviser`：缺证据时修改未解决调查项的查询或工具
 - `Answer Composer`：根据证据组织答案
 - `Citation Verifier`：检查答案是不是有证据支撑
 

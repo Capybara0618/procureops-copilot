@@ -21,15 +21,9 @@ class LLMProvider(Protocol):
         task_mode: str,
         top_k: int,
         retrieval_context: dict[str, object] | None = None,
-    ) -> dict[str, object]: ...
-
-    def decompose_question(
-        self,
         *,
-        query: str,
-        task_mode: str,
-        retrieval_context: dict[str, object] | None = None,
-    ) -> tuple[list[dict[str, object]], dict[str, object]]: ...
+        use_model: bool = True,
+    ) -> dict[str, object]: ...
 
     def compose_answer(
         self,

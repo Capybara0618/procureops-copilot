@@ -54,6 +54,19 @@ Agentic RAG 还单独观察以下过程指标，避免只凭最终答案宣称�
 
 每例保存调用前后的 request/success/failure、prompt/completion token、耗时和 `trace_id`。这个小样本早于 2026-07-27 的 Plan-Act-Observe 运行时升级，作用是证明当时的真实模型路径、结构化输出和观测链路可运行；不能作为新版多轮规划质量证据，也不用于声称模型具有 100% 泛化准确率。
 
+### 新版 Agentic RAG 真实模型冒烟（2026-07-27）
+
+使用 OpenAI-compatible 网关与 `gpt-4o-mini`，在全新 SQLite 数据库中写入最小采购/法务知识库并执行两个端到端场景。两例都由模型生成输入驱动的调查计划、逐轮选择工具、评估检索观察并生成结论；供应商画像和合同差异等源事实检查使用确定性 guardrail，避免模型把“读取成功”误判为“证据充分”。
+
+| 场景 | 结果 | 实际工具 | 模型路径 |
+| --- | --- | --- | --- |
+| 采购数据接入风险 | `clarify`，`unsupported_claim` | `search_knowledge`、`inspect_supplier_profile` | model planning / action / observation / generation |
+| 法务责任上限红线 | `answer`，`verified` | `search_knowledge`、`compare_evidence`、`inspect_contract_changes` | model planning / action / observation / generation |
+
+本次共 32 次模型请求，32 次成功、0 失败、0 重试，合计 38,516 tokens；模型调用 p50 3.46s、p95 6.49s，完整双场景耗时 126.74s。采购场景没有为了“通过”而隐藏缺口，最终校验发现主张支持不足后返回澄清。该结果证明真实模型控制环路可运行，不是准确率评测；样本规模仅 2，且中转网关延迟较高。
+
+脱敏原始报告：`artifacts/evaluation/agentic_runtime_smoke_2026-07-27.json`。
+
 ### 独立留出检索评测（2026-07-15）
 
 为了减少同源生成造成的数据泄漏，新增 `data/evaluation/retrieval_heldout_v1.jsonl`：30 条人工编写并单独版本化的关键词、口语改写、噪声和多风险 Query，每条独立标注可接受制度文档。它不从 100-case 生成器派生，答案生成不参与计分。二项指标使用 Wilson 95% CI，MRR 使用固定随机种子的 Bootstrap 95% CI。
@@ -103,6 +116,12 @@ uv run python scripts/benchmark_api_load.py `
 uv run python scripts/evaluate_portfolio.py `
   --allow-real-model --max-cases 20 `
   --output-dir artifacts/evaluation/real_model
+
+# 新版 Plan-Act-Observe 双场景冒烟；报告不保存凭据。
+$env:OPENAI_MODEL = "gpt-4o-mini"
+uv run python scripts/smoke_agentic_runtime.py `
+  --case both `
+  --output artifacts/evaluation/agentic_runtime_smoke_2026-07-27.json
 ```
 
 `full_agent` 没有 `--allow-real-model`、API Base 或 Key 时会拒绝启动，避免误消费配额或把 fallback 结果当成真实模型结果。不要把 Key 写入脚本、命令历史或仓库文件。
