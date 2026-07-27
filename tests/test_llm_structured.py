@@ -38,7 +38,6 @@ def test_configured_model_drives_structured_route_plan_and_grounded_generation(m
                 "task_mode": "legal_contract_review",
                 "confidence": 0.93,
                 "reason": "contract redline request",
-                "tool_sequence": ["search_knowledge", "compare_evidence"],
             }
         if "plan evidence retrieval" in system_prompt:
             return {

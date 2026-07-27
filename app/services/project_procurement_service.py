@@ -734,9 +734,6 @@ class ProcurementReviewService(ProcurementAnalysisMixin, ProjectReviewSupport):
                 user_role=current_user.role,
                 top_k=max(1, min(int(top_k), 10)),
                 task_mode="procurement_fit_review",
-                tool_sequence=[
-                    "retrieve_procurement_knowledge",
-                ],
                 retrieval_context=retrieval_context,
             ),
             current_user=current_user,

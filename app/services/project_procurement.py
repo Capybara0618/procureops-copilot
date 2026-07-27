@@ -1884,7 +1884,7 @@ class ProcurementAnalysisMixin:
         )
         citations = self.agent_service.retrieval_service.to_citations(retrieved)
         retrieval_trace = self._build_tool_call_read(
-            tool_name="retrieve_procurement_knowledge",
+            tool_name="search_knowledge",
             purpose="预检未通过时仍召回采购制度依据，供采购查看风险原因和补充方向。",
             status="success" if citations else "warn",
             input_summary=f"query={query[:80]} top_k={plan.get('top_k')}",

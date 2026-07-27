@@ -138,13 +138,7 @@ class KnowledgeGraphBuilder:
 
     def tool_selector(self, state: AgentState) -> AgentState:
         task_mode = str(state.get("task_mode", "procurement_fit_review"))
-        requested_tools = [tool_name for tool_name in list(state.get("requested_tools", [])) if tool_name]
-        if requested_tools:
-            tool_sequence = requested_tools
-        else:
-            routed_tools = list(dict(state.get("route_decision", {})).get("tool_sequence", []))
-            tool_sequence = routed_tools or list(TASK_TOOL_DEFAULTS.get(task_mode, ["search_knowledge"]))
-        state["tool_sequence"] = tool_sequence
+        state["tool_sequence"] = list(TASK_TOOL_DEFAULTS.get(task_mode, ["search_knowledge"]))
         state["tool_catalog"] = get_tool_catalog()
         return state
 

@@ -69,7 +69,6 @@ class ProcureOpsAgentService:
                 "user_role": current_user.role,
                 "top_k": request.top_k,
                 "task_mode": request.task_mode,
-                "requested_tools": list(request.tool_sequence or []),
                 "retrieval_context": retrieval_context or {},
                 "history": [{"role": msg.role, "content": msg.content} for msg in history_messages[-6:]],
                 "trace_id": trace_id,

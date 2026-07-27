@@ -12,7 +12,6 @@ class AgentState(TypedDict):
     task_mode: str
     history: list[dict[str, str]]
     trace_id: str
-    requested_tools: list[str]
     retrieval_context: NotRequired[dict[str, object]]
     route_decision: NotRequired[dict[str, object]]
     sub_questions: NotRequired[list[dict[str, object]]]

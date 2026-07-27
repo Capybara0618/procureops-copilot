@@ -35,7 +35,6 @@ class QueryRequest(BaseModel):
     user_role: str = "manager"
     top_k: int = Field(default=5, ge=1, le=10)
     task_mode: TaskMode = "auto"
-    tool_sequence: list[str] = Field(default_factory=list)
     retrieval_context: RetrievalContext | None = None
 
 

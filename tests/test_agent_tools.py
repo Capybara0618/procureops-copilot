@@ -7,14 +7,14 @@ def test_tool_registry_exposes_canonical_tools_only():
     assert set(registry) == {"search_knowledge", "compare_evidence"}
 
 
-def test_legacy_procurement_and_legal_tool_names_resolve_to_domain_invocations():
+def test_canonical_tools_resolve_to_domain_invocations():
     procurement = resolve_tool_invocation(
-        tool_name="retrieve_procurement_knowledge",
+        tool_name="search_knowledge",
         task_mode="procurement_fit_review",
         retrieval_plan={"top_k": 5, "document_hints": ["policy"], "source_type_hints": ["markdown"]},
     )
     legal = resolve_tool_invocation(
-        tool_name="compare_legal_clauses",
+        tool_name="compare_evidence",
         task_mode="legal_contract_review",
         retrieval_plan={"top_k": 6},
     )
@@ -30,9 +30,9 @@ def test_legacy_procurement_and_legal_tool_names_resolve_to_domain_invocations()
     assert legal.input_args["document_ids"] == "<from_retrieved_chunks>"
 
 
-def test_tool_call_read_keeps_legacy_fields_and_structured_metadata():
+def test_tool_call_read_keeps_structured_metadata():
     tool_call = build_tool_call(
-        tool_name="retrieve_legal_redlines",
+        tool_name="search_knowledge",
         canonical_tool_name="search_knowledge",
         tool_type="retrieval",
         domain="legal",
@@ -44,19 +44,18 @@ def test_tool_call_read_keeps_legacy_fields_and_structured_metadata():
         output={"retrieved_count": 2},
     )
 
-    assert tool_call.tool_name == "retrieve_legal_redlines"
+    assert tool_call.tool_name == "search_knowledge"
     assert tool_call.canonical_tool_name == "search_knowledge"
     assert tool_call.domain == "legal"
     assert tool_call.input_args["domain"] == "legal"
     assert tool_call.output["retrieved_count"] == 2
 
 
-def test_tool_catalog_documents_aliases_and_schemas():
+def test_tool_catalog_documents_schemas_and_execution_policy():
     catalog = get_tool_catalog()
     search_tool = next(item for item in catalog if item["name"] == "search_knowledge")
 
-    assert "retrieve_procurement_knowledge" in search_tool["aliases"]
-    assert "retrieve_legal_redlines" in search_tool["aliases"]
+    assert "aliases" not in search_tool
     assert "input_schema" in search_tool
     assert "output_schema" in search_tool
     assert search_tool["execution_policy"] == {

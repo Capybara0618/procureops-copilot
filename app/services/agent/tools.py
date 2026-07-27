@@ -201,13 +201,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
     ),
 }
 
-TOOL_ALIASES: dict[str, tuple[str, ToolDomain]] = {
-    "retrieve_procurement_knowledge": ("search_knowledge", "procurement"),
-    "compare_procurement_evidence": ("compare_evidence", "procurement"),
-    "retrieve_legal_redlines": ("search_knowledge", "legal"),
-    "compare_legal_clauses": ("compare_evidence", "legal"),
-}
-
 
 def infer_domain(task_mode: str) -> ToolDomain:
     return TASK_MODE_DOMAIN.get(task_mode, "procurement")
@@ -226,8 +219,8 @@ def resolve_tool_invocation(
     task_mode: str,
     retrieval_plan: dict[str, object] | None = None,
 ) -> ToolInvocation | None:
-    canonical_name, domain = TOOL_ALIASES.get(tool_name, (tool_name, infer_domain(task_mode)))
-    spec = TOOL_SPECS.get(canonical_name)
+    domain = infer_domain(task_mode)
+    spec = TOOL_SPECS.get(tool_name)
     if spec is None:
         return None
 
@@ -247,7 +240,7 @@ def resolve_tool_invocation(
 
     return ToolInvocation(
         requested_name=tool_name,
-        canonical_name=canonical_name,
+        canonical_name=tool_name,
         spec=spec,
         domain=domain,
         focus=focus,
@@ -270,7 +263,6 @@ def get_tool_catalog() -> list[dict[str, object]]:
                 "idempotent": spec.idempotent,
                 "automatic_execution": spec.side_effects == "none" and not spec.requires_human_approval,
             },
-            "aliases": sorted(alias for alias, (canonical, _) in TOOL_ALIASES.items() if canonical == spec.name),
         }
         for spec in TOOL_SPECS.values()
     ]

@@ -119,10 +119,6 @@ class LegalReviewService(LegalAnalysisMixin, ProjectReviewSupport):
                 user_role=payload.user_role,
                 top_k=payload.top_k,
                 task_mode="legal_contract_review",
-                tool_sequence=[
-                    "retrieve_legal_redlines",
-                    "compare_legal_clauses",
-                ],
                 retrieval_context=retrieval_context,
             ),
             current_user=UserProfileRead(
