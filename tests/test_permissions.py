@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 
 def test_business_cannot_access_admin_knowledge_endpoints(client, auth_headers):
@@ -116,7 +116,7 @@ def test_expired_session_is_rejected_and_removed(client):
             container.auth_service.session_token_digest(token),
         )
         assert session is not None
-        session.created_at = datetime.utcnow() - timedelta(days=2)
+        session.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=2)
         db.commit()
     finally:
         db.close()

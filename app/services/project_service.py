@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import select
@@ -900,7 +900,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         project_dir = self.procurement_material_dir / project_id
         project_dir.mkdir(parents=True, exist_ok=True)
         stored_names: list[str] = []
-        timestamp = datetime.utcnow().strftime("%Y%m%d%H%M%S")
+        timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
         for index, (file_name, content) in enumerate(uploaded_files, start=1):
             safe_name = Path(file_name or f"material_{index}.bin").name
             safe_name = re.sub(r"[^0-9A-Za-z._-]+", "_", safe_name).strip("._") or f"material_{index}.bin"
@@ -1625,7 +1625,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         active_record = self.repository.get_active_stage_record(db, project.id)
         if active_record is not None:
             active_record.status = "completed"
-            active_record.ended_at = datetime.utcnow()
+            active_record.ended_at = datetime.now(UTC).replace(tzinfo=None)
             active_record.blocking_reason = payload.reason
         project.status = "cancelled"
         self.repository.create_stage_record(
@@ -1639,7 +1639,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             reason=payload.reason,
             status="completed",
             owner_role=project.current_owner_role,
-        ).ended_at = datetime.utcnow()
+        ).ended_at = datetime.now(UTC).replace(tzinfo=None)
         self._record_manual_decision(
             db,
             project=project,
@@ -1878,7 +1878,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         active_record = self.repository.get_active_stage_record(db, project.id)
         if active_record is not None:
             active_record.status = "completed"
-            active_record.ended_at = datetime.utcnow()
+            active_record.ended_at = datetime.now(UTC).replace(tzinfo=None)
         blueprint = self.STAGE_BLUEPRINTS.get(target_stage)
         owner_role = blueprint.owner_role if blueprint else "admin"
         project.current_stage = target_stage
@@ -1897,7 +1897,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             owner_role=owner_role,
         )
         if target_stage == ProcurementStage.completed.value:
-            record.ended_at = datetime.utcnow()
+            record.ended_at = datetime.now(UTC).replace(tzinfo=None)
         self._ensure_stage_defaults(db, project, target_stage)
         if target_stage == ProcurementStage.legal_review.value and project.selected_vendor_id:
             try:
@@ -2301,6 +2301,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
     def _serialize_summary(self, db: Session, project: ProcurementProject) -> ProjectSummaryRead:
         return ProjectSummaryRead(
             id=project.id,
+            revision=project.revision,
             title=project.title,
             requester_name=project.requester_name,
             department=project.department,
@@ -2449,6 +2450,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         legal_handoff = self._build_legal_handoff(project, vendors, artifacts)
         return ProjectDetailRead(
             id=project.id,
+            revision=project.revision,
             title=project.title,
             requester_name=project.requester_name,
             department=project.department,

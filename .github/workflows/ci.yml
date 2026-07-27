@@ -6,11 +6,27 @@ on:
   pull_request:
 
 jobs:
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install locked frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck and build frontend
+        working-directory: frontend
+        run: npm run build
+
   quality-and-tests:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.10", "3.11"]
+        python-version: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -27,8 +43,6 @@ jobs:
         run: uv run ruff check app tests scripts
       - name: Formatting
         run: uv run ruff format --check app tests scripts
-      - name: Frontend syntax
-        run: find frontend/js -name '*.js' -print0 | xargs -0 -n1 node --check
       - name: Dependency audit
         run: uvx pip-audit
       - name: Verify migrations
@@ -89,8 +103,8 @@ jobs:
           enable-cache: true
       - name: Install Python and locked dependencies
         run: |
-          uv python install 3.11
-          uv sync --frozen --extra dev --python 3.11
+          uv python install 3.12
+          uv sync --frozen --extra dev --python 3.12
       - name: Migrate PostgreSQL
         run: uv run alembic upgrade head
       - name: Run PostgreSQL, pgvector and Redis integration tests

@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 class Citation(BaseModel):
     document_id: str
     document_title: str
+    document_version: int = 1
+    authority_level: str = "internal_policy"
     location: str
     snippet: str
     score: float

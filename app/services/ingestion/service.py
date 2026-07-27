@@ -7,12 +7,13 @@ from queue import Queue
 import re
 from threading import Lock
 from pathlib import Path
+import uuid
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import BASE_DIR, Settings
 from app.core.security import expand_role_scope, normalize_roles
-from app.models.entities import IndexingTaskStatus, ProjectArtifact
+from app.models.entities import DocumentVersion, IndexingTaskStatus, ProjectArtifact
 from app.repositories.document_repository import DocumentRepository
 from app.schemas.knowledge import (
     DeleteKnowledgeSourcesResponse,
@@ -63,7 +64,7 @@ class IngestionService:
         source_type = self.parser.detect_source_type(name, remote_url)
         sha256 = hashlib.sha256(data if data else (remote_url or name).encode("utf-8")).hexdigest()
         role_scope = expand_role_scope(allowed_roles)
-        document, duplicate = self.repository.create_or_update_document_stub(
+        document, document_version, duplicate = self.repository.create_or_update_document_stub(
             db,
             title=Path(name).name,
             source_type=source_type,
@@ -76,6 +77,7 @@ class IngestionService:
         task = self.repository.create_indexing_task(
             db,
             document_id=document.id,
+            document_version_id=document_version.id,
             source_name=Path(name).name,
             source_type=source_type,
             source_path=source_path or "",
@@ -86,9 +88,6 @@ class IngestionService:
             status=IndexingTaskStatus.indexed.value if duplicate else IndexingTaskStatus.uploaded.value,
             duplicate=duplicate,
         )
-        if duplicate:
-            document.status = IndexingTaskStatus.indexed.value
-            document.parse_status = IndexingTaskStatus.indexed.value
         self._publish_task_event(
             task.id,
             event="task_submitted",
@@ -111,7 +110,8 @@ class IngestionService:
 
             self.repository.update_indexing_task(db, task_id=task_id, status=IndexingTaskStatus.indexing.value)
             document = self.repository.get_document(db, task.document_id)
-            if document is not None:
+            document_version = db.get(DocumentVersion, task.document_version_id) if task.document_version_id else None
+            if document is not None and (document_version is None or document.version == document_version.version):
                 document.status = IndexingTaskStatus.indexing.value
                 document.parse_status = IndexingTaskStatus.indexing.value
             db.commit()
@@ -169,6 +169,7 @@ class IngestionService:
             self.repository.finalize_document_index(
                 db,
                 document_id=task.document_id,
+                document_version_id=task.document_version_id,
                 chunks=chunks,
                 source_type=source_type,
                 source_path=final_source_path,
@@ -202,7 +203,12 @@ class IngestionService:
                     last_error=str(exc),
                 )
                 if task.document_id:
-                    self.repository.mark_document_failed(db, document_id=task.document_id, error=str(exc))
+                    self.repository.mark_document_failed(
+                        db,
+                        document_id=task.document_id,
+                        document_version_id=task.document_version_id,
+                        error=str(exc),
+                    )
                 db.commit()
                 failed_task = self.repository.get_indexing_task(db, task_id)
                 self._publish_task_event(
@@ -270,10 +276,14 @@ class IngestionService:
             raise indexing_error
 
     def persist_upload(self, name: str, data: bytes) -> str:
-        self.settings.storage_dir.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256(data).hexdigest()
+        upload_dir = self.settings.storage_dir / digest[:2] / digest[2:4]
+        upload_dir.mkdir(parents=True, exist_ok=True)
         safe_name = self._sanitize_filename(name)
-        target = self.settings.storage_dir / safe_name
-        target.write_bytes(data)
+        target = upload_dir / f"{uuid.uuid4().hex}_{safe_name}"
+        temporary = target.with_suffix(f"{target.suffix}.part")
+        temporary.write_bytes(data)
+        temporary.replace(target)
         return str(target)
 
     def validate_upload(self, name: str, data: bytes, *, allowed_suffixes: set[str] | None = None) -> None:
@@ -320,9 +330,13 @@ class IngestionService:
         )
         task_ids: list[str] = []
         for document in documents:
+            document_version = self.repository.get_current_document_version(db, document)
+            if document_version is None:
+                continue
             task = self.repository.create_indexing_task(
                 db,
                 document_id=document.id,
+                document_version_id=document_version.id,
                 source_name=document.title,
                 source_type=document.source_type,
                 source_path=document.source_path if not document.source_path.startswith("http") else "",

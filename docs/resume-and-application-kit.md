@@ -2,7 +2,7 @@
 
 ## 项目名称
 
-**ProcureOps Copilot｜可审计采购与合同审查 RAG + Agent 平台**
+**ProcureOps Copilot｜可审计采购与合同审查 Agentic RAG 平台**
 
 项目链接填写 GitHub 仓库地址；演示链接只在录屏真实可访问后添加。
 
@@ -10,16 +10,16 @@
 
 **ProcureOps Copilot｜个人项目｜Python / FastAPI / LangGraph / PostgreSQL / pgvector / Redis**
 
-- 面向采购申请、供应商准入与合同红线审查，设计五角色业务状态机与 7 节点条件式 LangGraph Agent；实现证据不足回环、PostgreSQL 持久化 Checkpoint、只读工具白名单和 Human-in-the-loop 审批边界。
+- 面向采购申请、供应商准入与合同红线审查，设计五角色业务状态机与 9 节点 LangGraph Agentic RAG；实现复杂问题分解、子问题证据台账、缺口驱动动态重规划、有界执行预算和 Human-in-the-loop 审批边界。
 - 构建 BM25 + BGE + pgvector + RRF 自适应检索与角色级权限过滤；在 30 条独立人工标注留出集上取得 Hit@5 100%（95% CI 88.65%–100%）、MRR 0.8944，并在同指标下较全量 Hybrid 降低约 56.1% 平均检索延迟。
 - 实现 OpenAI-compatible `gpt-4o-mini` 结构化输出、超时重试/并发限制/熔断及逐主张引用校验，识别引用越界、数字不一致和义务极性反转；20 例历史真实模型回归完成 32 次调用、0 失败并保存逐例 Trace/Token。
-- 以 PostgreSQL/pgvector、Redis/RQ、Alembic、Docker Compose、CodeQL 和 GitHub Actions 完成交付；88 个测试通过、覆盖率 81.26%，本地 40 请求并发基准成功率 100%、p95 540.71ms。
+- 设计文档版本暂存—原子切换—失败回退机制，引用携带版本与权威等级；以乐观锁防止采购项目并发覆盖，并用 PostgreSQL/pgvector、Redis/RQ、Alembic、Vite、Docker 与 CI 完成交付。
 
 注意：如果简历空间紧张，保留前三条；第四条可压缩到技术栈行。不要把“20 例回归 100%”改写成“模型准确率 100%”。
 
 ## BOSS/招聘软件项目简介（约 120 字）
 
-独立实现面向企业采购与合同审查的可审计 RAG + Agent 平台：五角色确定性审批状态机 + 7 节点条件式 Agent，支持持久化检查点、自适应混合检索、逐主张引用校验和完整 Trace。采用 FastAPI、LangGraph、PostgreSQL/pgvector、Redis/RQ 与 Docker；30 条独立留出检索集 Hit@5 100%，同指标下自适应路由较全量 Hybrid 降低约 56.1% 平均延迟。
+独立实现面向企业采购与合同审查的可审计 Agentic RAG：五角色审批状态机 + 9 节点 LangGraph，支持问题分解、证据台账、缺口重规划、执行预算、版本化引用与完整 Trace。采用 FastAPI、PostgreSQL/pgvector、Redis/RQ 与 Docker；30 条独立留出检索集 Hit@5 100%，同指标下自适应路由较全量 Hybrid 降低约 56.1% 平均延迟。
 
 ## GitHub 仓库简介
 
@@ -29,25 +29,25 @@
 
 English:
 
-> Auditable RAG + Agent platform for procurement and contract review, featuring a constrained 7-node workflow, hybrid retrieval, citation validation, human-in-the-loop decisions, durable background jobs, and reproducible evaluation.
+> Auditable Agentic RAG platform for procurement and contract review, featuring a constrained 9-node workflow, evidence-ledger-driven replanning, hybrid retrieval, versioned citations, human-in-the-loop decisions, and reproducible evaluation.
 
 ## 30 秒自我介绍中的项目段落
 
-> 我最近重点做的是 ProcureOps Copilot，一个采购和合同审查场景的可审计 RAG + Agent 项目。我把五角色采购状态机和 7 节点条件图结合：流程与最终决策由规则和人控制，Agent 负责路由、受控工具、证据重试和引用式生成。系统有 PostgreSQL 持久化检查点、逐主张引用校验和独立留出评测；自适应检索在同等指标下比全量 Hybrid 降低约 56.1% 平均延迟，所以我能具体解释质量、成本和失败边界。
+> 我最近重点做的是 ProcureOps Copilot，一个采购和合同审查场景的可审计 Agentic RAG 项目。我把五角色采购状态机和 9 节点条件图结合：Agent 会拆解复杂问题、选择受控工具、建立证据台账并围绕缺口重规划，同时由预算和人工审批限制自主性。系统有持久化检查点、版本化引用和独立留出评测；自适应检索在同等指标下比全量 Hybrid 降低约 56.1% 平均延迟，所以我能具体解释质量、成本和失败边界。
 
 ## 2 分钟项目介绍
 
 > 我选择采购与合同审查，是因为这个场景不仅要回答问题，还涉及角色权限、材料完整性、制度证据、合同版本和人工审批。普通 RAG Demo 很难说明结论为何可信。
 >
-> 架构上，我用 FastAPI 和 PostgreSQL 建业务状态机，五种角色推动申请、审批、供应商准入、法务审查到归档；不确定的分析交给 7 节点 LangGraph Agent，依次做路由、检索规划、工具选择、BM25 与 pgvector 混合召回、RRF 融合、带引用生成和引用验证。证据不够时只允许扩大召回重试一次，最终审批始终由人完成。每次运行记录节点来源、耗时、工具输入输出、Token 和引用，所以不是黑盒。
+> 架构上，我用 FastAPI 和 PostgreSQL 建业务状态机，五种角色推动申请、审批、供应商准入、法务审查到归档；不确定的分析交给 9 节点 LangGraph Agent。它先把复杂问题拆成带证据要求的子问题，再规划并执行 BM25/pgvector/RRF 检索，建立子问题—引用—文档版本台账；缺证据时只在轮次、工具调用和 Top-K 预算内定向重规划。最终审批始终由人完成，每次运行记录节点来源、耗时、预算、工具输入输出、Token 和引用。
 >
 > 为了验证质量，我把业务契约回归与独立检索留出集分开。100 例合成业务 Case 用来防回归，不冒充泛化准确率；30 条人工标注 Query 单独版本化并报告置信区间。留出集上 BM25、Hybrid 和 Adaptive 都是 Hit@5 100%、MRR 0.8944，但 Hybrid 平均 95.17ms，Adaptive 41.78ms，因此我最终按查询置信度路由，而不是所有请求都堆语义检索。
 >
-> 工程上还有 Redis/RQ 异步索引、Alembic、Docker Compose、CodeQL、限流、熔断和覆盖率门槛。88 个测试通过，覆盖率 81.26%，并保存了 40 请求并发基准。它仍是可复现作品集系统，不宣称已经经历真实企业流量；生产化下一步是 OIDC、多租户隔离、对象存储/恶意文件扫描和 OpenTelemetry/SLO。
+> 工程上还有 Redis/RQ 异步索引、Alembic、Docker Compose、CodeQL、限流、熔断和覆盖率门槛，并保存了 40 请求并发基准。它仍是可复现作品集系统，不宣称已经经历真实企业流量；生产化下一步是 OIDC、多租户隔离、对象存储/恶意文件扫描和 OpenTelemetry/SLO。
 
 ## 给招聘方的开场消息
 
-> 您好，我在寻找 Agent 开发实习。近期独立完成了一个采购/合同审查场景的可审计 RAG + Agent 项目：不是单纯文档问答，而是包含五角色流程、7 节点受约束 Agent、混合检索、引用验证、Trace、真实模型回归与检索消融。我比较关注 Agent 自主性与确定性业务边界、评测可复现性和工程可靠性。项目仓库：`<GitHub URL>`。如果岗位方向匹配，希望有机会进一步交流。
+> 您好，我在寻找 Agent 开发实习。近期独立完成了一个采购/合同审查场景的可审计 Agentic RAG 项目：不是单纯文档问答，而是包含五角色流程、9 节点受约束 Agent、问题分解、证据台账、动态重规划、引用验证、Trace、真实模型回归与检索消融。我比较关注 Agent 自主性与确定性业务边界、评测可复现性和工程可靠性。项目仓库：`<GitHub URL>`。如果岗位方向匹配，希望有机会进一步交流。
 
 ## 针对 JD 的三种强调方式
 

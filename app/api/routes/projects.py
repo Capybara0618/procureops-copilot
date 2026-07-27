@@ -5,12 +5,11 @@ import json
 from pathlib import Path
 from queue import Empty, Queue
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import (
-    get_auth_service,
     get_current_user,
     get_db,
     get_ingestion_service,
@@ -54,7 +53,6 @@ from app.schemas.project import (
     VendorSelectRequest,
 )
 from app.services.ingestion.service import IngestionService
-from app.services.auth_service import AuthService
 from app.services.project_service import ProjectService
 from app.services.task_queue import TaskDispatcher
 
@@ -383,15 +381,11 @@ async def stream_project_artifact_upload_task(
     project_id: str,
     artifact_id: str,
     task_id: str,
-    token: str = Query(default=""),
     db: Session = Depends(get_db),
     project_service: ProjectService = Depends(get_project_service),
     ingestion_service: IngestionService = Depends(get_ingestion_service),
-    auth_service: AuthService = Depends(get_auth_service),
+    current_user: UserProfileRead = Depends(get_current_user),
 ) -> StreamingResponse:
-    if not token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Please sign in first.")
-    current_user = auth_service.get_user_by_token(db, token)
     task = _require_project_artifact_task(
         db,
         project_service=project_service,

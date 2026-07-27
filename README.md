@@ -1,15 +1,16 @@
 # ProcureOps Copilot
 
-面向企业采购、供应商准入与合同法务审查的 **可审计 RAG + Agent 协同平台**。
+面向企业采购、供应商准入与合同法务审查的 **可审计 Agentic RAG 协同平台**。
 
 它不是“上传 PDF 后聊天”的通用 Demo，而是把业务申请、经理审批、供应商比选、合同红线审查、人工决策和签署归档串成一条完整流程；Agent 在采购和法务节点中负责路由、证据检索、跨文档对比、结构化生成、证据重试与引用校验，但不替代人类做最终批准或法律判断。
 
 ## 为什么值得展示
 
 - **真实业务闭环**：业务、经理、采购、法务、管理员五种角色共同推进采购项目。
-- **真正有分支的 Agent**：7 节点 LangGraph 通过条件边决定结束或证据重检索；重试会真实回到工具执行与答案生成，不是节点函数里的隐藏调用。
+- **可验证的 Agentic RAG**：复杂问题先拆成证据子问题，9 节点 LangGraph 建立证据台账；缺口会驱动定向重检索，并受轮次、工具调用和 Top-K 预算约束。
 - **可审计且可恢复**：每次运行保存 `trace_id`、条件转移、工具输入输出、检索得分、节点耗时和逐主张引用验证；PostgreSQL 使用持久化 Checkpointer，SQLite 明确只提供进程内历史。
-- **证据不足会自我修正**：引用缺失、冲突或覆盖率不足时扩大召回范围重试；仍不足则转为澄清或拒答。
+- **证据不足会自我修正**：引用缺失、冲突或子问题覆盖不足时，优先为缺失子问题改写查询并重新规划；预算耗尽后转为澄清或拒答。
+- **知识版本可治理**：文档版本独立留痕，新版本索引成功后才原子切换；失败时继续服务上一可用版本，引用携带版本号与权威等级。
 - **检索链路可解释**：自适应选择 BM25 或 pgvector + RRF，法务/歧义/重试场景优先 Hybrid，并返回路由原因、score breakdown 与分阶段耗时。
 - **质量可以量化**：内置基准样本、Recall@K、动作准确率、答案关键点覆盖、Grounded Token Coverage、Pass Rate 和失败归因。
 - **具备工程交付形态**：Alembic、Redis、PostgreSQL/pgvector、Docker Compose、健康检查、CI、Ruff 和 80% 覆盖率门槛。
@@ -19,15 +20,16 @@
 ```mermaid
 flowchart LR
     A["用户问题 + 项目上下文"] --> B["意图路由"]
-    B --> C["检索规划"]
-    C --> D["工具选择"]
-    D --> E["知识检索 / 证据对比"]
-    E --> F["Grounded Answer"]
-    F --> G{"引用充分?"}
-    G -- 否 --> H["扩大 Top-K 与查询变体"]
-    H --> E
-    G -- 是 --> I["引用校验"]
-    I --> J["人工确认 / 流程推进"]
+    B --> C["问题分解"]
+    C --> D["检索规划"]
+    D --> E["受控工具选择与执行"]
+    E --> F["子问题证据台账"]
+    F --> G["Grounded Answer"]
+    G --> H{"引用与证据覆盖充分?"}
+    H -- 否且预算充足 --> I["围绕证据缺口重规划"]
+    I --> E
+    H -- 是或预算耗尽 --> J["回答 / 澄清 / 拒答"]
+    J --> K["人工确认 / 流程推进"]
 ```
 
 Trace 会明确记录每个决策来自 `model`、`request_constraint`、`policy_guardrail` 还是 `deterministic_fallback`，避免把规则结果包装成模型能力。
@@ -49,6 +51,8 @@ Trace 会明确记录每个决策来自 `model`、`request_constraint`、`policy
 - Markdown、CSV FAQ、PDF、扫描 PDF OCR、DOCX、纯文本和默认关闭的受控网页接入
 - 标题层级保留、句子边界切块、Chunk overlap 和 SHA-256 去重
 - BM25、pgvector cosine search、RRF、自适应检索路由、领域提示和可选 reranker
+- 问题分解、子问题级证据覆盖、动态重规划与有界执行预算
+- 文档版本、来源权威等级、成功后切换和失败回退
 - 内存 + Redis 两级检索缓存及 Embedding LRU 缓存
 - 稳定哈希 fallback embedding，跨进程结果可复现
 
@@ -82,6 +86,10 @@ Compose 会启动 API、独立 RQ Worker、PostgreSQL/pgvector 和 Redis，并�
 
 ```powershell
 uv sync --extra dev
+cd frontend
+npm ci
+npm run build
+cd ..
 docker compose up -d postgres redis
 $env:DATABASE_URL = "postgresql+psycopg://postgres:postgres@localhost:5432/knowledgeops"
 $env:REDIS_URL = "redis://localhost:6379/0"
@@ -160,11 +168,11 @@ uv run alembic downgrade base
 ## 技术栈
 
 - 后端：FastAPI、SQLAlchemy 2、Pydantic 2、Alembic
-- Agent：LangGraph、OpenAI-compatible structured output、本地确定性 fallback
+- Agent：LangGraph、问题分解、证据台账、动态重规划、执行预算、OpenAI-compatible structured output
 - RAG：BM25、pgvector、RRF、Sentence Transformers、CrossEncoder
 - 基础设施：PostgreSQL 16、pgvector、Redis 7、Docker Compose
 - 文档：pypdf、PyMuPDF、RapidOCR、python-docx、BeautifulSoup
-- 前端：React 18 + HTM 的轻量单页控制台
+- 前端：Vite 8、React 19、TypeScript 构建入口、HTM 组件
 - 质量：pytest、pytest-cov、Ruff、GitHub Actions
 
 ## 深入阅读

@@ -58,6 +58,8 @@ class RetrievedChunk:
     heading: str
     score: float
     score_breakdown: dict[str, float] = field(default_factory=dict)
+    document_version: int = 1
+    authority_level: str = "internal_policy"
 
 
 @dataclass
@@ -72,6 +74,8 @@ class ChunkRecord:
     heading: str
     searchable_text: str
     tokens: list[str]
+    document_version: int = 1
+    authority_level: str = "internal_policy"
 
 
 class RetrievalService:
@@ -411,6 +415,8 @@ class RetrievalService:
                         **chunk.score_breakdown,
                         "legal_shortlist_bonus": round(score - float(chunk.score), 6),
                     },
+                    document_version=chunk.document_version,
+                    authority_level=chunk.authority_level,
                 )
             )
 
@@ -419,7 +425,7 @@ class RetrievalService:
 
     def _load_accessible_chunks(self, db: Session, *, user_role: str) -> list[ChunkRecord]:
         records: list[ChunkRecord] = []
-        for chunk, document in self.repository.fetch_chunks(db):
+        for chunk, document, version in self.repository.fetch_chunks(db):
             if not can_access(user_role, document.allowed_roles.split(",")):
                 continue
             searchable_text = f"{document.title} {chunk.heading} {chunk.content} {chunk.keywords} {document.tags}"
@@ -430,6 +436,8 @@ class RetrievalService:
                     document_title=document.title,
                     document_tags=document.tags or "",
                     source_type=document.source_type,
+                    document_version=version.version,
+                    authority_level=version.authority_level,
                     location=chunk.location,
                     content=chunk.content,
                     heading=chunk.heading,
@@ -544,6 +552,8 @@ class RetrievalService:
                         "rrf": 0.0,
                         "fusion": total_score,
                     },
+                    document_version=record.document_version,
+                    authority_level=record.authority_level,
                 )
             )
 
@@ -622,6 +632,8 @@ class RetrievalService:
                             "rrf": 0.0,
                             "fusion": total_score,
                         },
+                        document_version=int(row["document_version"]),
+                        authority_level=str(row["authority_level"]),
                     )
 
         candidates = list(candidates_by_id.values())
@@ -822,6 +834,8 @@ class RetrievalService:
                 "heading": chunk.heading,
                 "score": chunk.score,
                 "score_breakdown": chunk.score_breakdown,
+                "document_version": chunk.document_version,
+                "authority_level": chunk.authority_level,
             }
             for chunk in chunks
         ]
@@ -845,6 +859,8 @@ class RetrievalService:
                     heading=str(item.get("heading", "")),
                     score=float(item.get("score", 0.0)),
                     score_breakdown=dict(item.get("score_breakdown", {})),
+                    document_version=int(item.get("document_version", 1)),
+                    authority_level=str(item.get("authority_level", "internal_policy")),
                 )
             )
         return results
@@ -866,7 +882,7 @@ class RetrievalService:
         documents = {document.id: document for document in self.repository.get_documents(db, document_ids)}
         if not documents:
             return sections
-        for chunk, document in self.repository.fetch_chunks(db):
+        for chunk, document, version in self.repository.fetch_chunks(db):
             if document.id not in documents:
                 continue
             sections.append(
@@ -880,6 +896,8 @@ class RetrievalService:
                     heading=chunk.heading,
                     score=0.0,
                     score_breakdown={},
+                    document_version=version.version,
+                    authority_level=version.authority_level,
                 )
             )
         return sections
@@ -940,6 +958,8 @@ class RetrievalService:
             Citation(
                 document_id=chunk.document_id,
                 document_title=chunk.document_title,
+                document_version=chunk.document_version,
+                authority_level=chunk.authority_level,
                 location=chunk.location,
                 snippet=chunk.content[:220],
                 score=round(chunk.score, 4),

@@ -1,4 +1,12 @@
-FROM python:3.11-slim AS runtime
+FROM node:24-alpine AS frontend-builder
+
+WORKDIR /web
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+FROM python:3.12-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -14,6 +22,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY . /app
+COPY --from=frontend-builder /web/dist /app/frontend/dist
 RUN python -m pip install --no-cache-dir "uv==0.10.8" \
     && EXTRAS_ARGS="" \
     && for extra in $(echo "$INSTALL_EXTRAS" | tr ',' ' '); do EXTRAS_ARGS="$EXTRAS_ARGS --extra $extra"; done \

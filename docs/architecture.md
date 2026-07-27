@@ -16,7 +16,7 @@ flowchart TB
     QUEUE --> WORKER["独立索引 Worker"]
     WORKER --> INGEST["文档解析与索引"]
     PROJECT --> AGENT
-    INGEST --> PARSER["Parser / OCR / Chunking"]
+    INGEST --> PARSER["Parser / OCR / Chunking / Version Staging"]
     PARSER --> DB[("PostgreSQL + pgvector")]
     AGENT --> RETRIEVAL["BM25 + Vector + RRF + Reranker"]
     RETRIEVAL --> DB
@@ -28,19 +28,25 @@ flowchart TB
     CHECKPOINT --> DB
 ```
 
-## Agent 的 7 个节点与条件环
+## Agent 的 9 个节点与条件环
 
 1. **意图路由**：在 `auto` 模式下区分采购准入与合同法务审查，给出理由、置信度和候选工具。
-2. **检索规划**：基于问题和结构化项目上下文生成查询变体、文档提示与排序查询。
-3. **工具选择**：在注册表白名单内选择 `search_knowledge` 和 `compare_evidence`，不执行任意代码或任意网络工具。
-4. **工具执行**：执行权限过滤后的知识检索和跨文档条款对比。
-5. **答案生成**：真实模型模式要求所有事实结论使用 `[n]` 引用；无 Key 时使用可复现模板。
-6. **证据重检索（条件节点）**：无引用、证据冲突、引用编号错误或逐主张支持不足时，扩大 Top-K、查询变体和文档提示后重试一次，再回到工具执行。
-7. **引用校验（条件路由）**：逐主张检查证据 Token、数字、义务正负极性和引用编号，决定 `retry` 或 `end`，最终输出 `answer / clarify / refuse`。
+2. **问题分解**：将多风险或跨制度问题拆成最多 4 个带 `required_evidence` 的子问题；简单问题保留单步路径。
+3. **检索规划**：基于原问题、子问题和结构化项目上下文生成查询变体、文档提示与排序查询。
+4. **工具选择**：在注册表白名单内选择 `search_knowledge` 和 `compare_evidence`，不执行任意代码或任意网络工具。
+5. **工具执行**：执行权限过滤后的知识检索和跨文档条款对比，并累计工具调用预算。
+6. **证据聚合**：把每个子问题映射到引用、文档版本、权威等级和支持分数，形成可审计证据台账。
+7. **答案生成**：真实模型模式要求所有事实结论使用 `[n]` 引用；无 Key 时使用可复现模板。
+8. **引用校验（条件路由）**：逐主张检查证据 Token、数字、义务正负极性、引用编号和子问题覆盖。
+9. **证据重检索（条件节点）**：优先围绕台账中的缺失子问题改写查询；仅在剩余检索轮次、工具调用数和 Top-K 预算内回到工具执行。
 
 每个节点完成后以 `trace_id` 作为 LangGraph `thread_id` 写入检查点。PostgreSQL 部署使用 `PostgresSaver`，支持跨进程持久化；测试环境的 `InMemorySaver` 只承诺进程内历史，Debug 不会把它冒充成 durable recovery。
 
-这里的“自主”是受约束自主：模型只能在白名单领域、工具和动作中决策。最终采购、法务或签署动作始终由角色化 API 完成。
+这里的“自主”是受约束自主：模型能分解问题、规划检索、选择只读工具并根据证据缺口重规划，但不能绕过预算或执行任意代码。最终采购、法务或签署动作始终由角色化 API 完成。
+
+## Agentic RAG 与普通 Workflow 的边界
+
+系统不把“用了 LangGraph”直接等同于 Agentic。可观察的自主决策包括问题分解、检索策略与工具选择、子问题证据映射和缺口驱动重规划；确定性边界包括角色权限、工具白名单、最大 4 个子问题、最多 2 轮检索、工具调用上限、Top-K 上限和最终人工审批。Trace 同时保存决策来源与预算用量，因此可以判断一次运行究竟使用了模型规划、规则回退还是因预算停止。
 
 ## 两种运行模式
 
@@ -62,7 +68,7 @@ Trace 中的 `route.decision_source`、`retrieval_plan.planner_source`、`genera
 
 ## 数据与状态
 
-- `Document / Chunk / IndexingTask`：知识版本、切块、向量和索引任务。
+- `Document / DocumentVersion / Chunk / IndexingTask`：当前知识指针、不可变版本元数据、版本化切块和索引任务。新版本成功后切换，失败时旧版本继续可检索。
 - `ProcurementProject` 及配套实体：阶段、任务、供应商、材料、决策、风险和归档。
 - `ChatSession / ChatMessage`：对话上下文。
 - `TraceRecord / TraceStep`：运行审计。
@@ -82,6 +88,8 @@ Schema 由 Alembic 唯一管理。PostgreSQL 启动只校验 revision 和 `vecto
 | Redis 检索缓存不可用 | 自动使用进程内缓存 |
 | Redis 任务队列不可用 | 上传元数据保留，API 返回 503，避免伪装成已开始处理 |
 | OCR/索引失败 | 任务标记失败，保留错误并允许重新上传 |
+| 新文档版本索引失败 | 失败版本留痕，继续服务上一已索引版本 |
+| 并发请求同时修改项目 | SQLAlchemy 乐观锁检测旧 revision，API 返回 409 |
 | 阶段材料不完整 | 状态机阻止流转并返回阻塞原因 |
 
 ## 安全边界

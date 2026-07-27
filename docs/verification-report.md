@@ -1,26 +1,29 @@
 # 发布验证报告
 
-验证日期：2026-07-15（Asia/Shanghai）
+最新验证日期：2026-07-27（Asia/Shanghai）
 
 ## 代码质量与测试
 
 | 检查 | 结果 |
 | --- | --- |
 | `ruff check app tests scripts` | 通过 |
-| `ruff format --check app tests scripts` | 通过，106 个 Python 文件已统一格式 |
-| 全量 pytest + coverage gate | 88 passed，3 skipped，81.26% coverage（门槛 80%） |
-| PostgreSQL/pgvector + Redis/RQ 集成测试 | 3 passed |
-| PostgreSQL Alembic downgrade base → upgrade head | 通过 |
-| 9 个前端 JavaScript 文件 `node --check` | 通过 |
+| `ruff check app tests scripts migrations` | 通过 |
+| `ruff format --check app tests scripts migrations` | 通过 |
+| 全量 pytest + coverage gate | 93 passed，3 skipped，81.08% coverage（门槛 80%） |
+| Agentic RAG 回归 | 问题分解、证据台账、缺口重规划、预算停止均有自动化覆盖 |
+| 文档版本与并发回归 | 原子版本切换、失败回退、同名上传隔离、项目乐观锁均通过 |
+| SQLite Alembic upgrade → downgrade → upgrade | 通过，当前 revision `20260727_0002` |
+| PostgreSQL/pgvector + Redis/RQ 集成测试 | 2026-07-15 基线 3 passed；本轮未重跑外部服务集成 |
+| 前端 `tsc --noEmit && vite build` | 通过，Vite 8.1.5 转换 1665 modules |
 | `uv lock --check` | 通过 |
 | `uvx pip-audit` | 通过，未发现已知依赖漏洞 |
 | `git diff --check` | 通过；仅 Windows LF/CRLF 提示 |
 | `docker compose config --quiet` | 通过 |
-| Docker image `procureops-copilot:hardening` | 通过；使用 `uv sync --frozen` 锁定依赖 |
+| Docker image `procureops-copilot:hardening` | 2026-07-15 基线通过；本轮 Dockerfile 已加入前端多阶段构建，尚未在本机重建 |
 | API Key/非占位 `OPENAI_API_KEY` 扫描 | 0 文件 |
-| 前端 CDN 资源 SRI 校验 | 通过 |
+| 前端第三方 CDN | 已移除，运行时 CSP 收紧为 self-only |
 
-全量 pytest 中的 3 个 skip 是需要显式外部服务环境变量的集成测试；它们随后在独立的 PostgreSQL 16 + pgvector 与 Redis 7 测试库上运行并全部通过。
+全量 pytest 中的 3 个 skip 是需要显式外部服务环境变量的集成测试。它们曾在 2026-07-15 的 PostgreSQL 16 + pgvector 与 Redis 7 测试库上通过；V2 数据迁移本轮已在 SQLite 完成升级、回滚、再次升级验证，合并前仍应由 CI 重跑 PostgreSQL 集成任务与容器构建。
 
 ## 业务与模型评测
 
@@ -34,4 +37,4 @@
 
 ## 结论边界
 
-验证证明当前代码的功能、迁移、异步任务、持久化检查点、固定评测与本地并发路径可运行。20 例真实模型结果来自 2026-07-14 保存产物，本轮没有再次使用已暴露的旧 Key。它不证明真实企业流量下的容量、SLO、开放世界准确率或完整安全合规；100 例仍是合成业务契约回归，30 例留出集仍是单人标注的小样本。
+验证证明当前代码的 Agentic RAG 状态图、版本化索引、并发保护、前端构建、SQLite 迁移与覆盖率门槛可运行。20 例真实模型结果来自 2026-07-14 保存产物，本轮没有再次调用外部模型，也没有使用曾在对话中暴露的 Key。它不证明真实企业流量下的容量、SLO、开放世界准确率或完整安全合规；100 例仍是合成业务契约回归，30 例留出集仍是单人标注的小样本。

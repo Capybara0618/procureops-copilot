@@ -7,78 +7,17 @@ from typing import Callable
 from sqlalchemy.orm import Session
 
 from app.schemas.common import Citation
+from app.services.agent.evidence import build_evidence_ledger, build_execution_budget
 from app.services.agent.llm import LLMClient
 from app.services.agent.tools import build_tool_call, build_tool_registry, get_tool_catalog, resolve_tool_invocation
 from app.services.agent.types import AgentState
 from app.services.retrieval.service import RetrievedChunk, RetrievalService
-
-try:
-    from langgraph.graph import END, StateGraph
-except ImportError:
-    END = "__end__"
-
-    class _CompiledGraph:
-        def __init__(
-            self,
-            entry_point: str,
-            nodes: dict[str, Callable[[AgentState], AgentState]],
-            edges: dict[str, str],
-            conditional_edges: dict[str, tuple[Callable[[AgentState], str], dict[str, str]]],
-        ) -> None:
-            self.entry_point = entry_point
-            self.nodes = nodes
-            self.edges = edges
-            self.conditional_edges = conditional_edges
-
-        def invoke(self, state: AgentState) -> AgentState:
-            current = self.entry_point
-            while current != END:
-                state = self.nodes[current](state)
-                conditional = self.conditional_edges.get(current)
-                if conditional is not None:
-                    router, path_map = conditional
-                    route = router(state)
-                    current = path_map.get(route, route)
-                else:
-                    current = self.edges[current]
-            return state
-
-    class StateGraph:
-        def __init__(self, _: object) -> None:
-            self.nodes: dict[str, Callable[[AgentState], AgentState]] = {}
-            self.edges: dict[str, str] = {}
-            self.conditional_edges: dict[
-                str,
-                tuple[Callable[[AgentState], str], dict[str, str]],
-            ] = {}
-            self.entry_point = ""
-
-        def add_node(self, name: str, fn: Callable[[AgentState], AgentState]) -> None:
-            self.nodes[name] = fn
-
-        def add_edge(self, start: str, end: str) -> None:
-            self.edges[start] = end
-
-        def add_conditional_edges(
-            self,
-            start: str,
-            router: Callable[[AgentState], str],
-            path_map: dict[str, str],
-        ) -> None:
-            self.conditional_edges[start] = (router, path_map)
-
-        def set_entry_point(self, name: str) -> None:
-            self.entry_point = name
-
-        def compile(self, *, checkpointer=None) -> _CompiledGraph:
-            return _CompiledGraph(self.entry_point, self.nodes, self.edges, self.conditional_edges)
-
+from langgraph.graph import END, StateGraph
 
 TASK_TOOL_DEFAULTS = {
     "procurement_fit_review": ["search_knowledge"],
     "legal_contract_review": ["search_knowledge", "compare_evidence"],
 }
-MAX_EVIDENCE_RETRIES = 1
 
 
 class KnowledgeGraphBuilder:
@@ -90,17 +29,21 @@ class KnowledgeGraphBuilder:
     def build(self, db: Session, *, checkpointer=None):
         graph = StateGraph(AgentState)
         graph.add_node("intent_router", self._wrap("意图路由", lambda state: self.intent_router(state)))
+        graph.add_node("task_decomposer", self._wrap("问题分解", lambda state: self.task_decomposer(state)))
         graph.add_node("retrieval_planner", self._wrap("检索规划", lambda state: self.retrieval_planner(state)))
         graph.add_node("tool_selector", self._wrap("工具选择", lambda state: self.tool_selector(state)))
         graph.add_node("tool_executor", self._wrap("工具执行", lambda state: self.tool_executor(state, db)))
+        graph.add_node("evidence_aggregator", self._wrap("证据聚合", lambda state: self.evidence_aggregator(state)))
         graph.add_node("answer_composer", self._wrap("答案生成", lambda state: self.answer_composer(state)))
         graph.add_node("evidence_retry", self._wrap("证据重检索", lambda state: self.evidence_retry(state, db)))
         graph.add_node("citation_verifier", self._wrap("引用校验", lambda state: self.citation_verifier(state)))
         graph.set_entry_point("intent_router")
-        graph.add_edge("intent_router", "retrieval_planner")
+        graph.add_edge("intent_router", "task_decomposer")
+        graph.add_edge("task_decomposer", "retrieval_planner")
         graph.add_edge("retrieval_planner", "tool_selector")
         graph.add_edge("tool_selector", "tool_executor")
-        graph.add_edge("tool_executor", "answer_composer")
+        graph.add_edge("tool_executor", "evidence_aggregator")
+        graph.add_edge("evidence_aggregator", "answer_composer")
         graph.add_edge("answer_composer", "citation_verifier")
         graph.add_conditional_edges(
             "citation_verifier",
@@ -152,13 +95,45 @@ class KnowledgeGraphBuilder:
         state["task_mode"] = str(route_decision["task_mode"])
         return state
 
+    def task_decomposer(self, state: AgentState) -> AgentState:
+        sub_questions, decomposition_debug = self.llm_client.decompose_question(
+            query=state["query"],
+            task_mode=str(state.get("task_mode", "procurement_fit_review")),
+            retrieval_context=dict(state.get("retrieval_context", {})),
+        )
+        state["sub_questions"] = sub_questions
+        state["decomposition_debug"] = decomposition_debug
+        state["execution_budget"] = build_execution_budget(
+            top_k=int(state.get("top_k", 5) or 5),
+            sub_question_count=len(sub_questions),
+        )
+        state["budget_usage"] = {
+            "retrieval_rounds": 0,
+            "tool_calls": 0,
+        }
+        return state
+
     def retrieval_planner(self, state: AgentState) -> AgentState:
-        state["retrieval_plan"] = self.llm_client.build_retrieval_plan(
+        retrieval_context = dict(state.get("retrieval_context", {}))
+        sub_questions = list(state.get("sub_questions", []))
+        retrieval_context["sub_questions"] = sub_questions
+        plan = self.llm_client.build_retrieval_plan(
             state["query"],
             str(state.get("task_mode", "procurement_fit_review")),
             state["top_k"],
-            dict(state.get("retrieval_context", {})),
+            retrieval_context,
         )
+        sub_queries = [
+            str(item.get("question", "")).strip()
+            for item in sub_questions
+            if isinstance(item, dict) and str(item.get("question", "")).strip()
+        ]
+        existing_variants = [str(item) for item in plan.get("query_variants", []) if str(item).strip()]
+        plan["query_variants"] = list(dict.fromkeys([*sub_queries, *existing_variants]))[:8]
+        plan["sub_questions"] = sub_questions
+        if sub_queries:
+            plan["ranking_query"] = sub_queries[0][:240]
+        state["retrieval_plan"] = plan
         return state
 
     def tool_selector(self, state: AgentState) -> AgentState:
@@ -275,6 +250,20 @@ class KnowledgeGraphBuilder:
             )
         state["tool_calls"] = tool_calls
         state["resolved_tool_sequence"] = resolved_tool_sequence
+        budget_usage = dict(state.get("budget_usage", {}))
+        budget_usage["tool_calls"] = len(tool_calls)
+        budget_usage["retrieval_rounds"] = int(state.get("evidence_retry_round", 0) or 0) + 1
+        state["budget_usage"] = budget_usage
+        return state
+
+    def evidence_aggregator(self, state: AgentState) -> AgentState:
+        chunks = [RetrievedChunk(**item) for item in state.get("retrieved_chunks", [])]
+        ledger, summary = build_evidence_ledger(
+            sub_questions=list(state.get("sub_questions", [])),
+            chunks=chunks,
+        )
+        state["evidence_ledger"] = ledger
+        state["evidence_ledger_summary"] = summary
         return state
 
     def answer_composer(self, state: AgentState) -> AgentState:
@@ -287,6 +276,7 @@ class KnowledgeGraphBuilder:
             retrieved_chunks=retrieved_chunks,
             comparison_view=state.get("comparison_view"),
             history=state["history"],
+            evidence_ledger=list(state.get("evidence_ledger", [])),
         )
         state["draft_answer"] = answer
         state["confidence"] = confidence
@@ -341,16 +331,31 @@ class KnowledgeGraphBuilder:
         verified_confidence, verified_action, verification_debug = self.llm_client.verify_citations(answer, citations)
         state["confidence"] = round(min(state.get("confidence", 0.0), verified_confidence), 2)
         state["verification_debug"] = verification_debug
-        retry_reason = self._evidence_retry_reason(citations, verification_debug, verified_action)
+        retry_reason = self._evidence_retry_reason(
+            citations,
+            verification_debug,
+            verified_action,
+            dict(state.get("evidence_ledger_summary", {})),
+        )
         retry_round = int(state.get("evidence_retry_round", 0) or 0)
-        if retry_reason and retry_round < MAX_EVIDENCE_RETRIES:
+        budget = dict(state.get("execution_budget", {}))
+        max_retrieval_rounds = max(int(budget.get("max_retrieval_rounds", 2) or 2), 1)
+        retry_limit = max(max_retrieval_rounds - 1, 0)
+        max_tool_calls = max(int(budget.get("max_tool_calls", 4) or 4), 1)
+        tool_call_count = len(list(state.get("tool_calls", [])))
+        can_retry = retry_round < retry_limit and tool_call_count < max_tool_calls
+        if retry_reason and can_retry:
             state["workflow_route"] = "retry"
             state["workflow_transition"] = {
                 "from": "citation_verifier",
                 "to": "evidence_retry",
                 "reason": retry_reason,
                 "retry_round": retry_round + 1,
-                "retry_limit": MAX_EVIDENCE_RETRIES,
+                "retry_limit": retry_limit,
+                "budget_remaining": {
+                    "retrieval_rounds": max(retry_limit - retry_round, 0),
+                    "tool_calls": max(max_tool_calls - tool_call_count, 0),
+                },
             }
             state["pre_retry_verification_debug"] = verification_debug
             return state
@@ -359,9 +364,10 @@ class KnowledgeGraphBuilder:
         state["workflow_transition"] = {
             "from": "citation_verifier",
             "to": "end",
-            "reason": "verified" if not retry_reason else "retry_limit_reached",
+            "reason": "verified" if not retry_reason else "execution_budget_exhausted",
             "retry_round": retry_round,
-            "retry_limit": MAX_EVIDENCE_RETRIES,
+            "retry_limit": retry_limit,
+            **({"budget_usage": dict(state.get("budget_usage", {}))} if retry_reason else {}),
         }
         if verified_action != "answer":
             state["next_action"] = verified_action
@@ -388,6 +394,10 @@ class KnowledgeGraphBuilder:
             "task_mode": state.get("task_mode", "procurement_fit_review"),
             "intent": state.get("task_mode", "procurement_fit_review"),
             "route": state.get("route_decision", {}),
+            "decomposition": state.get("decomposition_debug", {}),
+            "sub_questions": list(state.get("sub_questions", [])),
+            "execution_budget": state.get("execution_budget", {}),
+            "budget_usage": state.get("budget_usage", {}),
             "model_runtime": self.llm_client.runtime_info(),
             "generation": state.get("generation_debug", {}),
             "tool_sequence": list(state.get("tool_sequence", [])),
@@ -397,6 +407,8 @@ class KnowledgeGraphBuilder:
             "retrieval_plan": state.get("retrieval_plan", {}),
             "retrieval": state.get("retrieval_debug", {}),
             "comparison_view": state.get("comparison_view", {}),
+            "evidence_ledger": list(state.get("evidence_ledger", [])),
+            "evidence_ledger_summary": state.get("evidence_ledger_summary", {}),
             "verification": verification_debug,
             "evidence_retry": evidence_retry_debug or {"triggered": False},
             "workflow_transition": state.get("workflow_transition", {}),
@@ -481,9 +493,12 @@ class KnowledgeGraphBuilder:
         citations: list[object],
         verification_debug: dict[str, object],
         verified_action: str,
+        evidence_ledger_summary: dict[str, object],
     ) -> str:
         if not citations:
             return "no_citations"
+        if evidence_ledger_summary and not bool(evidence_ledger_summary.get("complete", False)):
+            return "sub_question_evidence_gap"
         if verification_debug.get("has_conflict"):
             return "conflicting_evidence"
         if verification_debug.get("invalid_citation_ids"):
@@ -508,14 +523,22 @@ class KnowledgeGraphBuilder:
         retry_plan = dict(previous_plan)
         top_k = int(retry_plan.get("top_k") or state.get("top_k", 5) or 5)
         rerank_k = int(retry_plan.get("rerank_k") or max(top_k * 3, 10))
-        retry_plan["top_k"] = min(max(top_k + 2, top_k * 2), 10)
+        budget = dict(state.get("execution_budget", {}))
+        max_top_k = max(int(budget.get("max_top_k", 10) or 10), top_k)
+        retry_plan["top_k"] = min(max(top_k + 2, top_k * 2), max_top_k)
         retry_plan["rerank_k"] = min(max(rerank_k + 6, retry_plan["top_k"] * 3), 30)
         retry_plan["retry_reason"] = retry_reason
-        retry_plan["retry_round"] = 1
+        retry_plan["retry_round"] = int(state.get("evidence_retry_round", 0) or 0) + 1
 
         query = str(state.get("query", ""))
         query_variants = [str(item) for item in retry_plan.get("query_variants", []) if str(item).strip()]
+        missing_sub_questions = [
+            str(item.get("question", "")).strip()
+            for item in list(state.get("evidence_ledger", []))
+            if isinstance(item, dict) and item.get("status") == "missing" and str(item.get("question", "")).strip()
+        ]
         fallback_variants = [
+            *missing_sub_questions,
             query,
             f"{query} 必备材料 制度依据 风险 升级条件",
             f"{query} 引用依据 审查清单 红线 条款",

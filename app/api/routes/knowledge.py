@@ -4,11 +4,11 @@ import asyncio
 import json
 from queue import Empty, Queue
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_auth_service, get_db, get_ingestion_service, get_task_dispatcher, require_roles
+from app.api.dependencies import get_db, get_ingestion_service, get_task_dispatcher, require_roles
 from app.schemas.auth import UserProfileRead
 from app.schemas.knowledge import (
     DeleteKnowledgeSourcesRequest,
@@ -20,21 +20,11 @@ from app.schemas.knowledge import (
     ReindexRequest,
     ReindexResponse,
 )
-from app.services.auth_service import AuthService
 from app.services.ingestion.service import IngestionService
 from app.services.task_queue import TaskDispatcher
 
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
-
-
-def _require_admin_stream_user(db: Session, auth_service: AuthService, token: str) -> UserProfileRead:
-    if not token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="请先登录。")
-    current_user = auth_service.get_user_by_token(db, token)
-    if current_user.role != "admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前账号没有访问权限。")
-    return current_user
 
 
 def _format_sse(event: str, payload: dict[str, object]) -> str:
@@ -66,12 +56,10 @@ def get_task(
 @router.get("/tasks/{task_id}/stream")
 async def stream_task(
     task_id: str,
-    token: str = Query(default=""),
     db: Session = Depends(get_db),
     ingestion_service: IngestionService = Depends(get_ingestion_service),
-    auth_service: AuthService = Depends(get_auth_service),
+    _: UserProfileRead = Depends(require_roles("admin")),
 ) -> StreamingResponse:
-    _require_admin_stream_user(db, auth_service, token)
     task = ingestion_service.get_task(db, task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Indexing task not found.")

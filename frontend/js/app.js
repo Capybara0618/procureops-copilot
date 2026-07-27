@@ -1,8 +1,6 @@
-import React, { useEffect, useMemo, useState } from "https://esm.sh/react@18.3.1";
-import { createRoot } from "https://esm.sh/react-dom@18.3.1/client";
-import htm from "https://esm.sh/htm@3.1.1";
-
-const MODULE_VERSION = "20260426b";
+import React, { useEffect, useMemo, useState } from "react";
+import { createRoot } from "react-dom/client";
+import htm from "htm";
 
 import {
   apiGet,
@@ -13,10 +11,10 @@ import {
   loadStoredTaskIds,
   rememberTaskId,
   storeAuthToken,
-} from "./api.js?v=20260419a";
-import { DEMO_ACCOUNTS, DEMO_QUESTIONS, navItemsFor } from "./config.js?v=20260419a";
-import { Layout } from "./components.js?v=20260419a";
-import { KnowledgePage, OverviewPage } from "./pages-overview-knowledge.js?v=20260419a";
+} from "./api.js";
+import { DEMO_ACCOUNTS, DEMO_QUESTIONS, navItemsFor } from "./config.js";
+import { Layout } from "./components.js";
+import { KnowledgePage, OverviewPage } from "./pages-overview-knowledge.js";
 
 const html = htm.bind(React.createElement);
 
@@ -287,7 +285,7 @@ function App() {
     if (page !== "projects") return;
     if (projectsPageComponent || projectsPageError) return;
     let cancelled = false;
-    import(`./pages-projects.js?v=${MODULE_VERSION}`)
+    import("./pages-projects.js")
       .then((module) => {
         if (cancelled) return;
         setProjectsPageComponent(() => module.ProjectsPage);
@@ -305,7 +303,7 @@ function App() {
     if (!["assistant", "audit"].includes(page)) return;
     if ((page === "assistant" && assistantPageComponent) || (page === "audit" && auditPageComponent) || assistantModuleError) return;
     let cancelled = false;
-    import(`./pages-assistant-audit.js?v=${MODULE_VERSION}`)
+    import("./pages-assistant-audit.js")
       .then((module) => {
         if (cancelled) return;
         setAssistantPageComponent(() => module.AssistantPage);

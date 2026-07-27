@@ -15,6 +15,18 @@
 | `grounded_token_coverage` | 回答 Token 在引用证据中的覆盖比例，是可解释代理指标，不冒充人工事实一致性 |
 | `pass_rate` | 同时满足文档召回、引用、动作和关键点阈值的样本比例 |
 
+Agentic RAG 还单独观察以下过程指标，避免只凭最终答案宣称“会自主规划”：
+
+| 指标 | 含义 |
+|---|---|
+| `decomposition_coverage` | 复杂问题的预期风险维度是否被子问题覆盖 |
+| `evidence_ledger_coverage` | 有证据支持的子问题占全部子问题的比例 |
+| `replan_trigger_accuracy` | 有真实证据缺口时触发重规划、证据充分时不误触发的比例 |
+| `recovery_rate` | 首轮证据不足的样本中，重规划后达到回答门槛的比例 |
+| `budget_compliance` | 检索轮次、工具调用数和 Top-K 没有越过运行预算的比例 |
+
+这些过程字段保存在 Trace 的 `decomposition`、`evidence_ledger`、`evidence_retry`、`execution_budget` 与 `budget_usage` 中。当前自动化测试覆盖分解、台账生成、缺口触发和预算停止；对外发布新的百分比前仍需运行并固化独立 Agentic 留出集，不能从单元测试数量推导模型泛化能力。
+
 默认启动会幂等写入 10 个 Smoke Case，其中至少 5 个是越权、无证据或 Prompt Injection 等负向样本。`app/services/evaluation/procurement_review_cases.py` 另有 100 个结构化采购审查样本，并通过与线上相同的采购审查入口执行，用于更细的业务消融。
 
 ## 2026-07-14 可复现结果

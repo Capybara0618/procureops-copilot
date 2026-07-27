@@ -83,7 +83,7 @@ RUNTIME_COLUMN_PATCHES: dict[str, dict[str, str]] = {
 }
 
 
-EXPECTED_SCHEMA_REVISION = "20260713_0001"
+EXPECTED_SCHEMA_REVISION = "20260727_0002"
 
 
 def init_db(session_factory: sessionmaker, *, embedding_dimensions: int = 512) -> None:

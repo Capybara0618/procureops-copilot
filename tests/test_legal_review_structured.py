@@ -19,6 +19,18 @@ def test_persist_upload_sanitizes_windows_unsafe_filename(tmp_path: Path):
     assert ":" not in Path(stored_path).name
 
 
+def test_persist_upload_never_overwrites_same_named_files(tmp_path: Path):
+    service = IngestionService.__new__(IngestionService)
+    service.settings = SimpleNamespace(storage_dir=tmp_path)
+
+    first = Path(service.persist_upload("合同.pdf", b"version-one"))
+    second = Path(service.persist_upload("合同.pdf", b"version-two"))
+
+    assert first != second
+    assert first.read_bytes() == b"version-one"
+    assert second.read_bytes() == b"version-two"
+
+
 def test_non_critical_watch_items_do_not_force_return():
     service = ProjectService.__new__(ProjectService)
     review = QueryResponse(

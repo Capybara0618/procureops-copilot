@@ -451,6 +451,7 @@ class ProjectArchiveSnapshotRead(BaseModel):
 
 class ProjectSummaryRead(BaseModel):
     id: str
+    revision: int
     title: str
     requester_name: str
     department: str
@@ -472,6 +473,7 @@ class ProjectSummaryRead(BaseModel):
 
 class ProjectDetailRead(BaseModel):
     id: str
+    revision: int
     title: str
     requester_name: str
     department: str

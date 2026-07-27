@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "https://esm.sh/react@18.3.1";
+import React, { useEffect, useState } from "react";
 
 import { DEMO_FILES, DEMO_QUESTIONS, displayLabel, toneOf } from "./config.js";
 import { apiGet, apiPost, openEventStream } from "./api.js";

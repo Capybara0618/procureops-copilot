@@ -1546,10 +1546,10 @@ class ProcurementAnalysisMixin:
                 "data processing",
                 "hosting",
                 "cloud service",
-                "宸ュ崟",
-                "鐧诲綍",
-                "为信息",
-                "瀹㈡埛鏁版嵁",
+                "工单",
+                "登录",
+                "个人信息",
+                "客户数据",
             ]
         ):
             return True

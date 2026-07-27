@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useRef, useState } from "https://esm.sh/react@18.3.1";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import { apiGet, apiPatch, apiPost, openEventStream } from "./api.js";
 import { PROJECT_REVIEW_PRESETS, PROJECT_STAGE_ORDER, displayLabel, stageText, toneOf } from "./config.js";

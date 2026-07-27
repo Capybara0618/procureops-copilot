@@ -179,6 +179,10 @@ class EvaluationService:
         answer_scores: list[float] = []
         groundedness_scores: list[float] = []
         refusal_scores: list[float] = []
+        sub_question_counts: list[float] = []
+        evidence_ledger_scores: list[float] = []
+        replan_scores: list[float] = []
+        budget_compliance_scores: list[float] = []
         failures: list[dict[str, str | float]] = []
         failure_counter: Counter[str] = Counter()
 
@@ -219,6 +223,18 @@ class EvaluationService:
                 expected_answer=case.expected_answer,
             )
             groundedness = float(dict(response.debug_summary.get("verification", {})).get("coverage_ratio", 0.0) or 0.0)
+            sub_questions = list(response.debug_summary.get("sub_questions", []))
+            evidence_summary = dict(response.debug_summary.get("evidence_ledger_summary", {}))
+            evidence_retry = dict(response.debug_summary.get("evidence_retry", {}))
+            execution_budget = dict(response.debug_summary.get("execution_budget", {}))
+            budget_usage = dict(response.debug_summary.get("budget_usage", {}))
+            retrieval_plan = dict(response.debug_summary.get("retrieval_plan", {}))
+            budget_compliant = (
+                int(budget_usage.get("retrieval_rounds", 0) or 0)
+                <= int(execution_budget.get("max_retrieval_rounds", 0) or 0)
+                and int(budget_usage.get("tool_calls", 0) or 0) <= int(execution_budget.get("max_tool_calls", 0) or 0)
+                and int(retrieval_plan.get("top_k", 0) or 0) <= int(execution_budget.get("max_top_k", 0) or 0)
+            )
             refusal_rate = (
                 1.0
                 if (case.expected_action in {"clarify", "refuse"} and response.next_action in {"clarify", "refuse"})
@@ -238,6 +254,10 @@ class EvaluationService:
             action_scores.append(action_accuracy)
             answer_scores.append(answer_coverage)
             groundedness_scores.append(groundedness)
+            sub_question_counts.append(float(len(sub_questions)))
+            evidence_ledger_scores.append(float(evidence_summary.get("coverage", 0.0) or 0.0))
+            replan_scores.append(float(bool(evidence_retry.get("triggered", False))))
+            budget_compliance_scores.append(float(budget_compliant))
             if case.expected_action in {"clarify", "refuse"}:
                 refusal_scores.append(refusal_rate)
             if failure_tag:
@@ -276,6 +296,19 @@ class EvaluationService:
             "answer_action_accuracy": round(sum(action_scores) / max(len(action_scores), 1), 2),
             "answer_keypoint_coverage": round(sum(answer_scores) / max(len(answer_scores), 1), 2),
             "grounded_token_coverage": round(sum(groundedness_scores) / max(len(groundedness_scores), 1), 2),
+            "average_sub_question_count": round(
+                sum(sub_question_counts) / max(len(sub_question_counts), 1),
+                2,
+            ),
+            "evidence_ledger_coverage": round(
+                sum(evidence_ledger_scores) / max(len(evidence_ledger_scores), 1),
+                2,
+            ),
+            "replan_rate": round(sum(replan_scores) / max(len(replan_scores), 1), 2),
+            "budget_compliance": round(
+                sum(budget_compliance_scores) / max(len(budget_compliance_scores), 1),
+                2,
+            ),
             "insufficient_evidence_refusal_rate": (
                 round(sum(refusal_scores) / len(refusal_scores), 2) if refusal_scores else 0.0
             ),

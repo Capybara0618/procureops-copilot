@@ -113,7 +113,7 @@ OCR、解析、切块和 Embedding 是长任务，放在 API 请求内会导致�
 
 ## 简历表述
 
-- 设计并实现面向采购与合同法务审查的可审计 RAG + Agent 平台，将五角色采购状态机与 7 节点 LangGraph 工作流结合，实现受约束工具选择、证据重检索和 Human-in-the-loop 决策。
+- 设计并实现面向采购与合同法务审查的可审计 Agentic RAG 平台，将五角色采购状态机与 9 节点 LangGraph 工作流结合，实现问题分解、证据台账、受预算约束的动态重规划和 Human-in-the-loop 决策。
 - 构建 BM25 + pgvector + RRF + 可选 CrossEncoder 的混合检索链路，支持角色级知识过滤、两级缓存、分阶段耗时与检索得分解释。
 - 实现 OpenAI-compatible structured output 与确定性 fallback 双运行模式，对模型引用做编号校验，并通过 Trace 记录路由、规划、工具、生成和验证来源。
 - 建立 Recall@K、动作准确率、答案关键点覆盖和 Pass Rate 评测闭环，使用 pytest、Ruff、Alembic、Docker Compose 和 GitHub Actions 设置 80% 覆盖率门槛。

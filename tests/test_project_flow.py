@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import delete
+from sqlalchemy.orm.exc import StaleDataError
+
+from app.models.entities import ProcurementProject
 
 
 def make_pdf_bytes(text: str) -> bytes:
@@ -57,6 +61,29 @@ def create_project(client, headers, **overrides):
     )
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def test_project_optimistic_lock_rejects_stale_writer(client, auth_headers):
+    project = create_project(client, auth_headers("business"))
+    session_factory = client.app.state.container.session_factory
+    first_session = session_factory()
+    stale_session = session_factory()
+    try:
+        first_copy = first_session.get(ProcurementProject, project["id"])
+        stale_copy = stale_session.get(ProcurementProject, project["id"])
+        assert first_copy is not None
+        assert stale_copy is not None
+
+        first_copy.summary = "first concurrent update"
+        first_session.commit()
+
+        stale_copy.summary = "stale concurrent update"
+        with pytest.raises(StaleDataError):
+            stale_session.commit()
+        stale_session.rollback()
+    finally:
+        first_session.close()
+        stale_session.close()
 
 
 def get_project(client, headers, project_id):

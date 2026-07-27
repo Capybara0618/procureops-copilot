@@ -11,6 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text as sql_text
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.api.routes.auth import router as auth_router
 from app.api.routes.chat import router as chat_router
@@ -29,7 +30,8 @@ logger = logging.getLogger("procureops.http")
 def create_app(settings_override: Settings | None = None) -> FastAPI:
     settings = settings_override or get_settings()
     container = create_container(settings)
-    frontend_dir = Path(__file__).resolve().parents[1] / "frontend"
+    frontend_source_dir = Path(__file__).resolve().parents[1] / "frontend"
+    frontend_dir = frontend_source_dir / "dist"
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -66,6 +68,21 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(evaluation_router)
     app.include_router(projects_router)
 
+    @app.exception_handler(StaleDataError)
+    async def handle_optimistic_lock_conflict(request: Request, exc: StaleDataError) -> JSONResponse:
+        logger.warning(
+            "optimistic_lock_conflict path=%s request_id=%s",
+            request.url.path,
+            getattr(request.state, "request_id", ""),
+        )
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "资源已被其他请求更新，请刷新后重试。",
+                "error_code": "optimistic_lock_conflict",
+            },
+        )
+
     @app.middleware("http")
     async def disable_frontend_cache(request: Request, call_next):
         started = perf_counter()
@@ -82,8 +99,9 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; script-src 'self' https://unpkg.com; "
-            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
+            "default-src 'self'; script-src 'self'; "
+            "style-src 'self' 'unsafe-inline'; font-src 'self'; "
+            "img-src 'self' data:; connect-src 'self'; "
             "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
         )
         if request.url.scheme == "https":
@@ -107,6 +125,14 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
 
     @app.get("/")
     def root():
+        if not frontend_dir.exists():
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "status": "frontend_not_built",
+                    "detail": "Run 'npm ci && npm run build' in frontend/ or use the Vite development server.",
+                },
+            )
         return RedirectResponse(url="/app/")
 
     @app.get("/health")

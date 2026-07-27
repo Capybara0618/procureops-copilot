@@ -1,17 +1,17 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import Enum
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
 
 
 def utcnow() -> datetime:
-    return datetime.utcnow()
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 class IndexingTaskStatus(str, Enum):
@@ -73,8 +73,11 @@ class ProcurementProject(Base):
     status: Mapped[str] = mapped_column(String(30), default="active", index=True)
     current_owner_role: Mapped[str] = mapped_column(String(50), default="business")
     chat_session_id: Mapped[str] = mapped_column(String(36), default="")
+    revision: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+    __mapper_args__ = {"version_id_col": revision}
 
 
 class ProjectStageRecord(Base):
@@ -224,11 +227,33 @@ class Document(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class DocumentVersion(Base):
+    __tablename__ = "document_versions"
+    __table_args__ = (UniqueConstraint("document_id", "version", name="uq_document_versions_document_version"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    source_type: Mapped[str] = mapped_column(String(50))
+    source_path: Mapped[str] = mapped_column(Text, default="")
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    allowed_roles: Mapped[str] = mapped_column(String(120), default="guest,employee,admin")
+    tags: Mapped[str] = mapped_column(String(255), default="")
+    authority_level: Mapped[str] = mapped_column(String(50), default="internal_policy", index=True)
+    status: Mapped[str] = mapped_column(String(50), default=IndexingTaskStatus.uploaded.value, index=True)
+    effective_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class Chunk(Base):
     __tablename__ = "chunks"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    document_version_id: Mapped[str | None] = mapped_column(
+        ForeignKey("document_versions.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     order_index: Mapped[int] = mapped_column(Integer)
     heading: Mapped[str] = mapped_column(String(255), default="")
     location: Mapped[str] = mapped_column(String(255), default="")
@@ -356,6 +381,9 @@ class IndexingTask(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     document_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    document_version_id: Mapped[str | None] = mapped_column(
+        ForeignKey("document_versions.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     source_name: Mapped[str] = mapped_column(String(255))
     source_type: Mapped[str] = mapped_column(String(50), default="")
     source_path: Mapped[str] = mapped_column(Text, default="")

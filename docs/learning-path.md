@@ -55,7 +55,7 @@
 
 1. API 收到一个问题
 2. 系统创建 session 和 trace
-3. 问题进入 7 节点工作流
+3. 问题进入 9 节点 Agentic RAG 工作流
 4. 最终返回 `answer`、`citations`、`confidence` 和 `trace_id`
 
 读这些文件时，遇到看不懂的语法先不要卡住，持续问自己三个问题：

@@ -39,15 +39,20 @@ def test_query_returns_citations_trace_and_debug_summary(client, auth_headers):
     trace_payload = trace.json()
     assert [step["node_name"] for step in trace_payload["steps"]] == [
         "意图路由",
+        "问题分解",
         "检索规划",
         "工具选择",
         "工具执行",
+        "证据聚合",
         "答案生成",
         "引用校验",
     ]
     assert trace_payload["debug_summary"]["task_mode"] == "procurement_fit_review"
     assert trace_payload["debug_summary"]["intent"] == "procurement_fit_review"
     assert trace_payload["debug_summary"]["route"]["decision_source"] == "request_constraint"
+    assert trace_payload["debug_summary"]["decomposition"]["sub_question_count"] >= 1
+    assert trace_payload["debug_summary"]["evidence_ledger_summary"]["supported_count"] >= 1
+    assert trace_payload["debug_summary"]["execution_budget"]["max_retrieval_rounds"] == 2
     assert trace_payload["debug_summary"]["generation"]["generation_source"] == "deterministic_fallback"
     assert trace_payload["debug_summary"]["workflow_transition"]["to"] == "end"
     assert trace_payload["debug_summary"]["workflow_transition"]["reason"] == "verified"
@@ -185,13 +190,38 @@ def test_low_citation_coverage_triggers_evidence_retry(client, auth_headers, mon
     assert trace.status_code == 200
     assert [step["node_name"] for step in trace.json()["steps"]] == [
         "意图路由",
+        "问题分解",
         "检索规划",
         "工具选择",
         "工具执行",
+        "证据聚合",
         "答案生成",
         "引用校验",
         "证据重检索",
         "工具执行",
+        "证据聚合",
         "答案生成",
         "引用校验",
     ]
+
+
+def test_multi_risk_request_is_decomposed_and_tracked_in_evidence_ledger(client, auth_headers):
+    legal_headers = auth_headers("legal")
+
+    response = client.post(
+        "/chat/query",
+        headers=legal_headers,
+        json={
+            "query": "请同时核验责任上限、审计权和安全事件通知，并说明是否需要升级法务。",
+            "top_k": 5,
+            "task_mode": "legal_contract_review",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    debug = response.json()["debug_summary"]
+    assert len(debug["sub_questions"]) >= 3
+    assert debug["decomposition"]["complex_request"] is True
+    assert debug["evidence_ledger_summary"]["sub_question_count"] == len(debug["sub_questions"])
+    assert all(item["citation_ids"] for item in debug["evidence_ledger"] if item["status"] == "supported")
+    assert debug["budget_usage"]["retrieval_rounds"] in {1, 2}

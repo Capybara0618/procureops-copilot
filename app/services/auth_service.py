@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -111,7 +111,7 @@ class AuthService:
         session = self.repository.get_session(db, token_digest)
         if session is None:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登录已失效，请重新登录。")
-        if datetime.utcnow() - session.created_at > self.session_ttl:
+        if datetime.now(UTC).replace(tzinfo=None) - session.created_at > self.session_ttl:
             self.repository.delete_session(db, token_digest)
             db.commit()
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登录已过期，请重新登录。")
