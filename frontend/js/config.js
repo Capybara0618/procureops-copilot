@@ -115,15 +115,6 @@ export const DEMO_FILES = [
   "法务核心-供应商回传红线协议.md",
 ];
 
-export const PROJECT_STAGE_ORDER = [
-  "business_draft",
-  "manager_review",
-  "procurement_sourcing",
-  "legal_review",
-  "signing",
-  "completed",
-];
-
 export const PROJECT_REVIEW_PRESETS = {
   manager_review: "请从部门负责人 / 管理层角度判断，这个采购需求是否有必要，预算是否合理，还缺什么审批信息？",
   procurement_sourcing: "请基于供应商资料、准入要求和线上采集信息，判断这家公司是否适合作为供应商，并给出风险点。",

@@ -10,6 +10,7 @@ function postJson(path, payload = {}) {
 
 export const projectApi = {
   detail: (projectId) => apiGet(`/projects/${projectId}/workspace`),
+  stageContext: (projectId) => apiGet(`/projects/${projectId}/stage-context`),
   timeline: (projectId) => apiGet(`/projects/${projectId}/timeline`),
   create: (payload) => postJson("/projects", payload),
   createDemo: () => postJson("/projects/demo"),

@@ -50,6 +50,8 @@ Trace 会明确记录每个决策来自 `model`、`request_constraint`、`policy
 
 `业务申请 → 经理审批 → 采购寻源与多供应商比选 → 法务合同审查 → 签署归档`
 
+- 每个阶段都显式声明负责人、输入、工作内容、Agent 边界、人工决策、通过条件和输出。
+- `GET /projects/stages` 返回唯一的公开阶段目录；`GET /projects/{id}/stage-context` 返回当前门禁和角色动作。
 - 阶段任务、必备材料、阻塞原因和允许动作
 - 供应商资料抽取、完整性 Gate、准入审查和人工选择
 - 我方合同与对方 Redline 上传、OCR、条款差异和红线风险

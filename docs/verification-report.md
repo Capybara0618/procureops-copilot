@@ -9,13 +9,15 @@
 | `ruff check app tests scripts` | 通过 |
 | `ruff check app tests scripts migrations` | 通过 |
 | `ruff format --check app tests scripts migrations` | 通过 |
-| 全量 pytest + coverage gate | 94 passed，3 skipped，81.24% coverage（门槛 80%） |
+| 全量 pytest + coverage gate | 98 passed，3 skipped，81.44% coverage（门槛 80%） |
 | 精简字段契约 | OpenAPI 创建模型固定为 5 个字段；概要响应与 Workspace 集合自动化隔离 |
+| 六阶段边界契约 | 公开阶段顺序、负责人、Agent/人工职责、角色动作和遗留阶段隔离均有自动化覆盖 |
 | Agentic RAG 回归 | 问题分解、证据台账、缺口重规划、预算停止均有自动化覆盖 |
 | 文档版本与并发回归 | 原子版本切换、失败回退、同名上传隔离、项目乐观锁均通过 |
 | SQLite Alembic upgrade → downgrade → upgrade | 通过，当前 revision `20260727_0002` |
 | PostgreSQL/pgvector + Redis/RQ 集成测试 | 2026-07-15 基线 3 passed；本轮未重跑外部服务集成 |
-| 前端 `tsc --noEmit && vite build` | 通过，Vite 8.1.5 转换 1665 modules |
+| 前端 `tsc --noEmit && vite build` | 通过，Vite 8.1.5 转换 1666 modules |
+| 浏览器布局验收 | 1274px 桌面与 384px 移动端无横向溢出；阶段卡片分别为双列/单列；控制台 0 warning/error |
 | `uv lock --check` | 通过 |
 | `uvx pip-audit` | 通过，未发现已知依赖漏洞 |
 | `git diff --check` | 通过；仅 Windows LF/CRLF 提示 |

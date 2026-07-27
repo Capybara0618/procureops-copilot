@@ -53,6 +53,7 @@ from app.schemas.project import (
     VendorSelectRequest,
 )
 from app.schemas.project_core import ProjectOverviewRead
+from app.schemas.project_stage import ProjectStageContextRead, ProjectStageDefinitionRead
 from app.services.ingestion.service import IngestionService
 from app.services.project_service import ProjectService
 from app.services.task_queue import TaskDispatcher
@@ -95,6 +96,15 @@ def list_projects(
     current_user: UserProfileRead = Depends(get_current_user),
 ) -> list[ProjectSummaryRead]:
     return project_service.list_projects_for_user(db, current_user)
+
+
+@router.get("/stages", response_model=list[ProjectStageDefinitionRead])
+def list_project_stages(
+    project_service: ProjectService = Depends(get_project_service),
+    _current_user: UserProfileRead = Depends(get_current_user),
+) -> list[ProjectStageDefinitionRead]:
+    """Canonical public workflow; legacy compatibility stages are intentionally hidden."""
+    return project_service.get_stage_catalog()
 
 
 @router.post("", response_model=ProjectOverviewRead)
@@ -157,6 +167,22 @@ def get_project_workspace(
     """Role workspace with tasks, artifacts, vendors, risks and decisions."""
     try:
         return project_service.get_project_detail_for_user(db, project_id, current_user)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/{project_id}/stage-context", response_model=ProjectStageContextRead)
+def get_project_stage_context(
+    project_id: str,
+    db: Session = Depends(get_db),
+    project_service: ProjectService = Depends(get_project_service),
+    current_user: UserProfileRead = Depends(get_current_user),
+) -> ProjectStageContextRead:
+    """Current owner, boundaries, readiness and next gate for one project."""
+    try:
+        return project_service.get_project_stage_context_for_user(db, project_id, current_user)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:

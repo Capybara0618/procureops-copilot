@@ -12,6 +12,21 @@
 
 项目不再使用一个 DTO 同时服务所有场景。默认接口只返回概要；角色工作台和审计数据按需展开。
 
+## 六阶段主流程
+
+| 阶段 | 负责人 | 人负责什么 | Agent 负责什么 | 阶段输出 |
+|---|---|---|---|---|
+| 1. 业务申请 | 业务 | 确认需求、预算和数据范围并提交 | 只校验完整性，不编造业务事实 | 可审批的采购申请 |
+| 2. 经理审批 | 经理 | 判断必要性和预算，决定通过/退回 | 只辅助归纳，不代替审批 | 寻源任务或退回意见 |
+| 3. 采购寻源 | 采购 | 核验证据并人工选择供应商 | 抽取材料、检索制度、生成带引用风险结论 | 法务交接包 |
+| 4. 法务审查 | 法务 | 对法律结论负责，决定通过/退回 | 对比合同、检索红线、给出引用 | 签署合同包或整改单 |
+| 5. 签署归档 | 管理员 | 确认真实签署并完成归档 | 只辅助汇总，不执行签署 | 不可变归档快照 |
+| 6. 已完成 | 系统/管理员 | 只读审计和复盘 | 只基于历史证据解释 | 可追溯项目档案 |
+
+正常流程不再经过 `final_approval`。该值只为旧数据兼容保留，并在统一阶段目录中标记为 `legacy`、不出现在公开主流程。
+
+阶段规则只允许定义在 `app/services/project_stages.py`。前端阶段条、负责人、Agent/人工边界和权限动作全部通过该目录或其 API 派生，禁止再新增前端阶段常量。
+
 ## 用户只填写 5 个字段
 
 | 字段 | 含义 |
@@ -36,8 +51,10 @@
 |---|---|---|
 | `GET /projects` | 10 字段项目列表项 | 首页与项目选择器 |
 | `POST /projects` | `ProjectOverviewRead` | 创建核心申请 |
+| `GET /projects/stages` | 六阶段定义 | 产品说明与流程展示 |
 | `GET /projects/{id}` | `ProjectOverviewRead` | 普通项目概要 |
 | `GET /projects/{id}/workspace` | `ProjectWorkspaceRead` | 角色工作台 |
+| `GET /projects/{id}/stage-context` | 当前阶段、门禁和允许动作 | 阶段工作台 |
 | `GET /projects/{id}/timeline` | 时间线事件 | 审计与回放 |
 | `/trace/*` | Agent 节点、工具与证据 | 管理员调试 |
 
@@ -49,9 +66,11 @@
 app/
 ├─ api/routes/projects.py          # HTTP：鉴权、参数、响应
 ├─ schemas/project_core.py         # 5 个输入字段 + 紧凑概要
+├─ schemas/project_stage.py        # 阶段目录与当前门禁 DTO
 ├─ schemas/project.py              # Workspace/采购/法务高级 DTO
 ├─ services/project_application.py # 申请字段与完整性规则
-├─ services/project_domain.py      # 阶段和领域规则
+├─ services/project_stages.py      # 唯一阶段目录、任务模板和角色动作
+├─ services/project_domain.py      # 采购/法务领域值对象
 ├─ services/project_procurement.py # 供应商材料与准入分析
 ├─ services/project_legal.py       # 合同条款与法务审查
 ├─ services/project_service.py     # 兼容 Facade 与流程编排；不要从这里开始阅读
@@ -66,12 +85,12 @@ app/
 
 1. `project_core.py`：先看系统让用户输入什么。
 2. `project_application.py`：再看提交需要满足什么。
-3. `project_domain.py`：理解阶段流转。
+3. `project_stages.py`：理解六阶段输入、边界、门禁和输出。
 4. `agent/workflow.py`：最后看 Agent 如何辅助分析。
 
 不要从 `entities.py` 或完整 Workspace DTO 开始阅读；它们是持久化和高级工作台模型，不代表用户操作复杂度。
 
-`project_service.py` 仍保留历史流程编排和兼容入口，因此文件较长；新增业务规则不得继续直接堆入该文件，应分别进入 application、procurement、legal 或 agent 模块。此次重构先切断用户字段和前端巨型页面，后续可在不改变 API 的前提下继续搬移内部方法。
+`project_service.py` 仍保留历史流程编排和兼容入口，因此文件较长；阶段定义和权限映射已经迁出。新增业务规则不得继续直接堆入该文件，应分别进入 application、stages、procurement、legal 或 agent 模块。
 
 ## 前端入口
 

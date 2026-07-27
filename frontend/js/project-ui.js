@@ -1,4 +1,4 @@
-import { PROJECT_STAGE_ORDER, displayLabel } from "./config.js";
+import { displayLabel } from "./config.js";
 
 export function formatCurrency(amount, currency) {
   return new Intl.NumberFormat("zh-CN", {
@@ -98,17 +98,5 @@ export function taskFromUploadPayload(payload, fallback = {}) {
     progress: payload?.progress || fallback.progress || {},
     duplicate: Boolean(payload?.indexing_duplicate || fallback.duplicate),
   };
-}
-
-export function projectStageProgressIndex(stage) {
-  const normalizedStage = stage === "final_approval" ? "signing" : stage;
-  return Math.max(PROJECT_STAGE_ORDER.indexOf(normalizedStage), 0);
-}
-
-export function groupByStage(projects) {
-  return PROJECT_STAGE_ORDER.map((stage) => ({
-    stage,
-    items: projects.filter((item) => item.current_stage === stage && item.status !== "cancelled"),
-  }));
 }
 

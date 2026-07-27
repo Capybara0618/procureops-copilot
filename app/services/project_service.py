@@ -71,6 +71,11 @@ from app.schemas.project import (
     VendorSelectRequest,
 )
 from app.schemas.project_core import ProjectOverviewRead
+from app.schemas.project_stage import (
+    ProjectStageContextRead,
+    ProjectStageDefinitionRead,
+    ProjectStageReadinessRead,
+)
 from app.services.agent.service import ProcureOpsAgentService
 from app.services.ingestion.connectors import DocumentParser
 from app.services.project_domain import (
@@ -78,24 +83,24 @@ from app.services.project_domain import (
     ProcurementMaterialGate,
     ProcurementMaterialText,
     ProcurementRequirementCheck,
-    StageBlueprint,
     SupplierDossier,
     SupplierProfileInsights,
 )
 from app.services.project_application import ProjectApplicationPolicy
 from app.services.project_legal import LegalAnalysisMixin
 from app.services.project_procurement import ProcurementAnalysisMixin
+from app.services.project_stages import (
+    PUBLIC_STAGE_DEFINITIONS,
+    PUBLIC_STAGE_ORDER,
+    STAGE_BLUEPRINTS as PROJECT_STAGE_BLUEPRINTS,
+    allowed_actions_for,
+    get_stage_definition,
+    stage_progress_index,
+)
 
 
 class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
-    STAGE_ORDER = [
-        ProcurementStage.business_draft.value,
-        ProcurementStage.manager_review.value,
-        ProcurementStage.procurement_sourcing.value,
-        ProcurementStage.legal_review.value,
-        ProcurementStage.signing.value,
-        ProcurementStage.completed.value,
-    ]
+    STAGE_ORDER = list(PUBLIC_STAGE_ORDER)
 
     LEGAL_OUR_CONTRACT_ARTIFACT_TYPES = ("our_procurement_contract", "standard_contract_dispatch")
     LEGAL_COUNTERPARTY_CONTRACT_ARTIFACT_TYPES = ("counterparty_redline_contract", "vendor_redline_contract")
@@ -117,74 +122,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         "争议解决与适用法律": "适用法律或争议解决地点偏向境外",
     }
 
-    STAGE_BLUEPRINTS = {
-        ProcurementStage.business_draft.value: StageBlueprint(
-            stage=ProcurementStage.business_draft,
-            owner_role="business",
-            required_tasks=[
-                ("intake", "填写并确认采购申请表", "business"),
-            ],
-            required_artifacts=[
-                ("procurement_application_form", "采购申请表", "internal"),
-            ],
-        ),
-        ProcurementStage.manager_review.value: StageBlueprint(
-            stage=ProcurementStage.manager_review,
-            owner_role="manager",
-            required_tasks=[
-                ("review", "审查采购必要性与内部替代方案", "manager"),
-                ("review", "确认预算与立项是否合理", "manager"),
-            ],
-            required_artifacts=[
-                ("manager_review_note", "上级审批意见", "internal"),
-            ],
-        ),
-        ProcurementStage.procurement_sourcing.value: StageBlueprint(
-            stage=ProcurementStage.procurement_sourcing,
-            owner_role="procurement",
-            required_tasks=[
-                ("sourcing", "收集候选供应商资料", "procurement"),
-                ("sourcing", "完成候选供应商比选", "procurement"),
-                ("selection", "选择目标供应商", "procurement"),
-            ],
-            required_artifacts=[
-                ("vendor_comparison_sheet", "候选供应商比选表", "internal"),
-                ("procurement_recommendation", "采购建议说明", "internal"),
-            ],
-        ),
-        ProcurementStage.legal_review.value: StageBlueprint(
-            stage=ProcurementStage.legal_review,
-            owner_role="legal",
-            required_tasks=[
-                ("review", "完成法务审查并给出结论", "legal"),
-            ],
-            required_artifacts=[
-                ("our_procurement_contract", "我方采购合同", "internal"),
-                ("counterparty_redline_contract", "对方修改后的采购合同", "inbound"),
-            ],
-        ),
-        ProcurementStage.final_approval.value: StageBlueprint(
-            stage=ProcurementStage.final_approval,
-            owner_role="manager",
-            required_tasks=[
-                ("approval", "完成终审审批并确认项目落地", "executive"),
-            ],
-            required_artifacts=[
-                ("approval_package", "终审材料包", "internal"),
-            ],
-        ),
-        ProcurementStage.signing.value: StageBlueprint(
-            stage=ProcurementStage.signing,
-            owner_role="admin",
-            required_tasks=[
-                ("execution", "完成签署并整理归档材料", "operations"),
-            ],
-            required_artifacts=[
-                ("signed_contract", "已签署合同", "internal"),
-                ("archive_summary", "归档摘要", "internal"),
-            ],
-        ),
-    }
+    STAGE_BLUEPRINTS = PROJECT_STAGE_BLUEPRINTS
 
     def __init__(
         self,
@@ -368,6 +306,36 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             blockers=detail.blocker_summary,
             allowed_actions=detail.allowed_actions,
             updated_at=detail.updated_at,
+        )
+
+    def get_stage_catalog(self) -> list[ProjectStageDefinitionRead]:
+        return [ProjectStageDefinitionRead.from_definition(definition) for definition in PUBLIC_STAGE_DEFINITIONS]
+
+    def get_project_stage_context_for_user(
+        self,
+        db: Session,
+        project_id: str,
+        current_user: UserProfileRead,
+    ) -> ProjectStageContextRead:
+        detail = self.get_project_detail_for_user(db, project_id, current_user)
+        definition = get_stage_definition(detail.current_stage)
+        required_tasks = [task for task in detail.tasks if task.stage == detail.current_stage and task.required]
+        required_artifacts = [
+            artifact for artifact in detail.artifacts if artifact.stage == detail.current_stage and artifact.required
+        ]
+        return ProjectStageContextRead(
+            current=ProjectStageDefinitionRead.from_definition(definition),
+            stages=self.get_stage_catalog(),
+            progress_index=stage_progress_index(detail.current_stage),
+            blockers=detail.blocker_summary,
+            allowed_actions=detail.allowed_actions,
+            readiness=ProjectStageReadinessRead(
+                required_tasks=len(required_tasks),
+                completed_tasks=sum(task.status == "done" for task in required_tasks),
+                required_artifacts=len(required_artifacts),
+                provided_artifacts=sum(artifact.status in {"provided", "approved"} for artifact in required_artifacts),
+                ready_to_advance=definition.terminal or (detail.status == "active" and not detail.blocker_summary),
+            ),
         )
 
     def update_project(self, db: Session, project_id: str, payload: ProjectUpdate) -> ProjectDetailRead:
@@ -1821,10 +1789,8 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             raise PermissionError("Current account cannot edit tasks or materials in this stage.")
 
     def _stage_index(self, stage: str) -> int:
-        if stage == ProcurementStage.final_approval.value:
-            stage = ProcurementStage.signing.value
         try:
-            return self.STAGE_ORDER.index(stage)
+            return stage_progress_index(stage)
         except ValueError:
             return -1
 
@@ -1901,8 +1867,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         if active_record is not None:
             active_record.status = "completed"
             active_record.ended_at = datetime.now(UTC).replace(tzinfo=None)
-        blueprint = self.STAGE_BLUEPRINTS.get(target_stage)
-        owner_role = blueprint.owner_role if blueprint else "admin"
+        owner_role = get_stage_definition(target_stage).owner_role
         project.current_stage = target_stage
         project.current_owner_role = owner_role
         project.status = "completed" if target_stage == ProcurementStage.completed.value else "active"
@@ -2280,32 +2245,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
     def _allowed_actions(self, project: ProcurementProject, viewer_role: str) -> list[str]:
         if project.status == "cancelled":
             return []
-        mapping: dict[str, dict[str, list[str]]] = {
-            ProcurementStage.business_draft.value: {
-                "business": ["update", "submit", "cancel"],
-            },
-            ProcurementStage.manager_review.value: {
-                "business": ["withdraw"],
-                "manager": ["manager_approve", "manager_return", "cancel"],
-            },
-            ProcurementStage.procurement_sourcing.value: {
-                "procurement": ["add_vendor", "review_vendor", "select_vendor", "cancel"],
-            },
-            ProcurementStage.legal_review.value: {
-                "legal": ["review_legal", "legal_approve", "return_to_procurement", "cancel"],
-            },
-            ProcurementStage.final_approval.value: {
-                "manager": ["final_approve", "final_return_legal", "final_return_procurement", "cancel"],
-                "admin": ["sign", "cancel"],
-            },
-            ProcurementStage.signing.value: {
-                "admin": ["sign", "cancel"],
-            },
-            ProcurementStage.completed.value: {
-                "admin": [],
-            },
-        }
-        return mapping.get(project.current_stage, {}).get(viewer_role, [])
+        return allowed_actions_for(project.current_stage, viewer_role)
 
     def _redact_detail_for_user(self, detail: ProjectDetailRead, current_user: UserProfileRead) -> ProjectDetailRead:
         if current_user.role == "admin":

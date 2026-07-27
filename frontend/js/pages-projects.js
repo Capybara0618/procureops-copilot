@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 
-import { displayLabel, PROJECT_STAGE_ORDER, stageText, toneOf } from "./config.js";
+import { displayLabel, stageText, toneOf } from "./config.js";
 import { projectApi } from "./project-api.js";
-import { formatCurrency, projectStageProgressIndex } from "./project-ui.js";
+import { formatCurrency } from "./project-ui.js";
 import { ReviewSummaryCard } from "./project-review-card.js";
 
 const EMPTY_PROJECT = {
@@ -30,6 +30,7 @@ export function ProjectsPage({
 }) {
   const [selectedId, setSelectedId] = useState(projects[0]?.id || "");
   const [detail, setDetail] = useState(null);
+  const [stageContext, setStageContext] = useState(null);
   const [timeline, setTimeline] = useState([]);
   const [projectForm, setProjectForm] = useState(EMPTY_PROJECT);
   const [vendorForm, setVendorForm] = useState(EMPTY_VENDOR);
@@ -49,6 +50,7 @@ export function ProjectsPage({
   useEffect(() => {
     if (!selectedId) {
       setDetail(null);
+      setStageContext(null);
       setTimeline([]);
       setProjectForm(EMPTY_PROJECT);
       return;
@@ -58,7 +60,7 @@ export function ProjectsPage({
 
   useEffect(() => {
     if (window.lucide) window.lucide.createIcons();
-  }, [detail, busy, error]);
+  }, [detail, stageContext, busy, error]);
 
   const actions = useMemo(() => new Set(detail?.allowed_actions || []), [detail]);
   const vendors = detail?.vendors || [];
@@ -74,11 +76,13 @@ export function ProjectsPage({
     try {
       setBusy("loading");
       setError("");
-      const [nextDetail, nextTimeline] = await Promise.all([
+      const [nextDetail, nextStageContext, nextTimeline] = await Promise.all([
         projectApi.detail(projectId),
+        projectApi.stageContext(projectId),
         projectApi.timeline(projectId),
       ]);
       setDetail(nextDetail);
+      setStageContext(nextStageContext);
       setTimeline(nextTimeline);
       setProjectForm({
         title: nextDetail.title || "",
@@ -158,9 +162,10 @@ export function ProjectsPage({
         <div className="button-row">
           ${currentUser.role === "business"
             ? html`<button className="btn secondary" onClick=${() => {
-                setSelectedId("");
-                setDetail(null);
-                setProjectForm(EMPTY_PROJECT);
+              setSelectedId("");
+              setDetail(null);
+              setStageContext(null);
+              setProjectForm(EMPTY_PROJECT);
               }}>新建项目</button>`
             : null}
           ${selectedId
@@ -205,18 +210,87 @@ export function ProjectsPage({
   }
 
   function renderProgress() {
-    const currentIndex = projectStageProgressIndex(detail.current_stage);
+    const stages = stageContext?.stages || [];
+    const currentIndex = stageContext?.progress_index ?? 0;
+    if (!stages.length) return null;
     return html`
-      <div className="project-progress-line">
-        ${PROJECT_STAGE_ORDER.map(
+      <div
+        className="project-progress-line"
+        style=${{ "--stage-count": stages.length }}
+      >
+        ${stages.map(
           (stage, index) => html`
-            <div key=${stage} className=${index <= currentIndex ? "progress-node active" : "progress-node"}>
+            <div
+              key=${stage.key}
+              className=${index < currentIndex
+                ? "progress-node done"
+                : index === currentIndex
+                  ? "progress-node current"
+                  : "progress-node"}
+            >
               <span>${index + 1}</span>
-              <small>${stageText(stage)}</small>
+              <small>${stage.label}</small>
             </div>
           `,
         )}
       </div>
+    `;
+  }
+
+  function renderStageContext() {
+    if (!detail || !stageContext?.current) return null;
+    const stage = stageContext.current;
+    const readiness = stageContext.readiness;
+    return html`
+      <section className="panel stage-context-panel">
+        <div className="section-title-row">
+          <div>
+            <div className="eyebrow">当前阶段 ${stageContext.progress_index + 1} / ${stageContext.stages.length}</div>
+            <h3>${stage.label}</h3>
+            <p className="stage-purpose">${stage.purpose}</p>
+          </div>
+          <div className="stage-owner">
+            <span>阶段负责人</span>
+            <strong>${displayLabel(stage.owner_role)}</strong>
+          </div>
+        </div>
+
+        <div className="stage-boundary-grid">
+          ${renderBoundaryList("输入", stage.inputs)}
+          ${renderBoundaryList("本阶段做什么", stage.activities)}
+          <article className="stage-boundary-card agent-boundary">
+            <span className="mini-label">Agent 边界</span>
+            <p>${stage.agent_responsibility}</p>
+          </article>
+          <article className="stage-boundary-card human-boundary">
+            <span className="mini-label">人工决策</span>
+            <p>${stage.human_decision}</p>
+          </article>
+          ${renderBoundaryList("通过条件", stage.exit_criteria)}
+          <article className="stage-boundary-card output-boundary">
+            <span className="mini-label">阶段输出</span>
+            <p>${stage.output}</p>
+          </article>
+        </div>
+
+        <div className="stage-readiness">
+          <strong>${readiness.ready_to_advance ? "阶段门禁已满足" : "阶段门禁未满足"}</strong>
+          <span>任务 ${readiness.completed_tasks}/${readiness.required_tasks}</span>
+          <span>材料 ${readiness.provided_artifacts}/${readiness.required_artifacts}</span>
+          <span>下一阶段：${stage.next_stage ? stageText(stage.next_stage) : "无（流程终态）"}</span>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderBoundaryList(title, items = []) {
+    return html`
+      <article className="stage-boundary-card">
+        <span className="mini-label">${title}</span>
+        <ul>
+          ${items.map((item) => html`<li key=${item}>${item}</li>`)}
+        </ul>
+      </article>
     `;
   }
 
@@ -496,6 +570,7 @@ export function ProjectsPage({
         <main className="stack-list">
           ${currentUser.role === "business" ? renderCoreProject() : detail ? html`<section className="panel"><h3>${detail.title}</h3>${renderProgress()}${renderProjectFacts()}</section>` : null}
           ${detail && currentUser.role === "business" ? renderProgress() : null}
+          ${renderStageContext()}
           ${renderOperations()}
           ${renderChecklist()}
           ${renderTimeline()}
