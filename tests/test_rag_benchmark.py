@@ -31,6 +31,25 @@ def test_versioned_rag_datasets_load_and_cover_both_domains():
     }
 
 
+def test_expanded_rag_datasets_are_balanced_and_have_frozen_splits():
+    retrieval_cases = load_retrieval_benchmark(ROOT / "data/evaluation/retrieval_benchmark_v5.jsonl")
+    agentic_cases = load_agentic_rag_benchmark(ROOT / "data/evaluation/agentic_rag_benchmark_v4.jsonl")
+
+    assert len(retrieval_cases) == 180
+    assert len(agentic_cases) == 90
+    assert sum(case.split == "frozen_test" for case in retrieval_cases) == 40
+    assert sum(case.split == "frozen_test" for case in agentic_cases) == 20
+    assert sum(case.task_mode == "procurement_fit_review" for case in retrieval_cases) == 90
+    assert sum(case.task_mode == "legal_contract_review" for case in retrieval_cases) == 90
+    assert sum(case.task_mode == "procurement_fit_review" for case in agentic_cases) == 45
+    assert sum(case.task_mode == "legal_contract_review" for case in agentic_cases) == 45
+    assert len({case.query.strip().casefold() for case in retrieval_cases}) == len(retrieval_cases)
+    assert len({case.query.strip().casefold() for case in agentic_cases}) == len(agentic_cases)
+    assert all(case.source_basis for case in retrieval_cases + agentic_cases)
+    assert {case.difficulty for case in retrieval_cases} == {"easy", "medium", "hard"}
+    assert {case.difficulty for case in agentic_cases} == {"easy", "medium", "hard"}
+
+
 def test_retrieval_score_uses_graded_relevance():
     case = RetrievalBenchmarkCase(
         case_id="r-1",

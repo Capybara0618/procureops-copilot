@@ -668,3 +668,74 @@ def test_model_gateway_circuit_breaker_opens_after_threshold(monkeypatch):
     with pytest.raises(RuntimeError, match="circuit breaker"):
         client._chat_json(system_prompt="system", user_prompt="user")
     assert client.runtime_info()["metrics"]["circuit_open"] is True
+
+
+@pytest.mark.parametrize(
+    ("query", "expected_hint"),
+    [
+        ("免费 POC 已接入生产环境", "试用转正式采购规则"),
+        ("驻场外包人员频繁换人", "外包与服务类供应商筛选要点"),
+        ("浏览器插件通过 SSO 读取内部页面", "系统接入类采购补充要求"),
+        ("八千元小额 SaaS 能走快速通道吗", "小额SaaS快速引入指引"),
+        ("只有报价单能发起准入吗", "常见问答"),
+        ("续费席位使用率只有一半", "软件续费与价格治理"),
+        ("领导指定厂商申请单一来源", "竞争性比选与单一来源规则"),
+        ("AI模型会自动淘汰候选人", "AI服务采购专项要求"),
+        ("关键缺陷未修复但供应商已开票", "验收变更与付款控制"),
+    ],
+)
+def test_procurement_document_hints_cover_business_synonyms(query, expected_hint):
+    hints = LLMClient._derive_procurement_document_hints(query)
+
+    assert expected_hint in hints
+
+
+@pytest.mark.parametrize(
+    ("query", "expected_hint"),
+    [
+        ("DPA没有约定删除证明", "数据处理协议条款基线"),
+        ("SLA只写商业合理努力恢复", "服务水平与业务连续性条款"),
+        ("供应商能单方选择法院", "适用法律与争议解决红线"),
+        ("模型输出自动执行且没有人工复核", "AI数据与模型条款指引"),
+    ],
+)
+def test_legal_document_hints_cover_expanded_policy_topics(query, expected_hint):
+    assert expected_hint in LLMClient._derive_legal_document_hints(query)
+
+
+def test_model_plan_keeps_only_one_context_inspection_and_adds_sso_search():
+    fallback_goal, fallback = LLMClient._fallback_investigation_plan(
+        query="浏览器插件使用SSO并读取内部页面",
+        task_mode="procurement_fit_review",
+        retrieval_context={
+            "supplier": {"vendor_name": "PluginCo"},
+            "risk_signals": ["SSO", "读取内部页面"],
+        },
+    )
+    assert fallback_goal
+    model_plan = [
+        {
+            "question": "核验供应商主体",
+            "required_evidence": "主体信息",
+            "recommended_tool": "inspect_supplier_profile",
+            "query": "PluginCo",
+            "priority": 1,
+        },
+        {
+            "question": "核验供应商材料",
+            "required_evidence": "安全材料",
+            "recommended_tool": "inspect_supplier_profile",
+            "query": "PluginCo 安全材料",
+            "priority": 2,
+        },
+    ]
+
+    augmented = LLMClient._augment_model_investigation_plan(
+        model_plan,
+        fallback_plan=fallback,
+        query="浏览器插件使用SSO并读取内部页面",
+        task_mode="procurement_fit_review",
+    )
+
+    assert sum(item["recommended_tool"] == "inspect_supplier_profile" for item in augmented) == 1
+    assert any(item["recommended_tool"] == "search_knowledge" and "系统接入" in item["question"] for item in augmented)

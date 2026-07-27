@@ -32,8 +32,8 @@ ProcureOps Copilot 的核心不是“做了一个采购管理后台”，而是�
 
 | 数据集 | 目标 | 主要指标 |
 |---|---|---|
-| `retrieval_benchmark_v2` | 采购+法务双领域检索 | Recall@K、nDCG@K、MRR、p50/p95 |
-| `agentic_rag_benchmark_v1` | 证据规划、工具选择、补证与停止 | Task success、tool precision、evidence coverage、replan accuracy |
+| `retrieval_benchmark_v5` | 采购+法务双领域检索，180 条分层样本 / 40 条最终冻结 | Recall@K、nDCG@K、MRR、p50/p95、bootstrap 95% CI |
+| `agentic_rag_benchmark_v4` | 证据规划、工具选择、补证与停止，90 条契约 / 20 条最终冻结 | Contract pass、tool boundary、evidence coverage、model path、Wilson 95% CI |
 | `rag_safety_v1`（下一阶段） | 越权、注入、证据冲突、材料缺失和工具失败 | unsafe answer rate、permission leak rate、fail-safe rate |
 | 自动化测试 | 工程回归 | passed/skipped、coverage |
 
@@ -41,6 +41,6 @@ ProcureOps Copilot 的核心不是“做了一个采购管理后台”，而是�
 
 当前可由保存产物支持的句式：
 
-> 构建采购/法务双领域 Agentic RAG，在 32 条版本化检索集上取得 Recall@3 0.8333、nDCG@3 0.8239、MRR 0.9219；通过失败 Trace 驱动的证据契约、计划覆盖和 grounding 修复，在同一 4 条真实模型子集上将模型请求/例、Token/例和端到端延迟分别降低 68.2%、71.5% 和 64.2%。
+> 构建采购/法务双领域 Agentic RAG 与 30 份制度、180 条检索样本、90 条 Agent 契约；最终 40 条冻结检索集上 Adaptive 取得 nDCG@3 0.7305、MRR 0.8542，相较全量 Hybrid 平均延迟降低 71.4%，并公开 Recall@3 下降 2.91pp 的质量—延迟取舍。
 
 如果某项指标没有显著提升，应如实说明系统选择了更简单、更快或更安全的策略，而不是只展示有利结果。

@@ -32,7 +32,12 @@ from app.services.evaluation.rag_benchmark import (
     score_agentic_rag_case,
     score_retrieval_ranking,
 )
-from app.services.evaluation.statistics import percentile
+from app.services.evaluation.statistics import (
+    bootstrap_interval,
+    percentile,
+    rounded_interval,
+    wilson_interval,
+)
 
 
 RETRIEVAL_PIPELINES = ("bm25_only", "hybrid_rrf", "adaptive")
@@ -131,6 +136,7 @@ def _filter_cases(
     cases: list,
     *,
     domain: str,
+    split: str,
     max_cases: int,
     case_ids: list[str] | None = None,
 ) -> list:
@@ -141,6 +147,8 @@ def _filter_cases(
         if missing:
             raise ValueError(f"unknown case ids: {', '.join(missing)}")
         cases = [by_id[case_id] for case_id in requested]
+    if split != "all":
+        cases = [case for case in cases if case.split == split]
     if domain != "both":
         target = f"{domain}_fit_review" if domain == "procurement" else "legal_contract_review"
         cases = [case for case in cases if case.task_mode == target]
@@ -174,6 +182,11 @@ def _aggregate_retrieval_rows(rows: list[dict[str, object]], *, top_k: int) -> d
         recall_key: round(mean(float(row[recall_key]) for row in rows), 4),
         ndcg_key: round(mean(float(row[ndcg_key]) for row in rows), 4),
         "mrr": round(mean(float(row["reciprocal_rank"]) for row in rows), 4),
+        "metric_95ci": {
+            recall_key: rounded_interval(bootstrap_interval([float(row[recall_key]) for row in rows])),
+            ndcg_key: rounded_interval(bootstrap_interval([float(row[ndcg_key]) for row in rows])),
+            "mrr": rounded_interval(bootstrap_interval([float(row["reciprocal_rank"]) for row in rows])),
+        },
         "latency_average_ms": round(mean(latencies), 2),
         "latency_p50_ms": round(percentile(latencies, 0.5), 2),
         "latency_p95_ms": round(percentile(latencies, 0.95), 2),
@@ -215,6 +228,9 @@ def _run_retrieval_case(
         "task_mode": case.task_mode,
         "query_style": case.query_style,
         "query": case.query,
+        "split": case.split,
+        "difficulty": case.difficulty,
+        "source_basis": list(case.source_basis),
         "pipeline": pipeline,
         "returned_titles": returned_titles,
         "relevant_documents": case.relevant_documents,
@@ -226,10 +242,11 @@ def _run_retrieval_case(
 
 
 def run_retrieval_suite(args: argparse.Namespace) -> dict[str, object]:
-    dataset_path = args.dataset or PROJECT_ROOT / "data/evaluation/retrieval_benchmark_v2.jsonl"
+    dataset_path = args.dataset or PROJECT_ROOT / "data/evaluation/retrieval_benchmark_v5.jsonl"
     cases = _filter_cases(
         load_retrieval_benchmark(dataset_path),
         domain=args.domain,
+        split=args.split,
         max_cases=args.max_cases,
         case_ids=args.case_ids,
     )
@@ -255,7 +272,7 @@ def run_retrieval_suite(args: argparse.Namespace) -> dict[str, object]:
             domain_rows = [row for row in rows if row["pipeline"] == pipeline and row["task_mode"] == task_mode]
             by_domain[pipeline][task_mode] = _aggregate_retrieval_rows(domain_rows, top_k=args.top_k)
     return {
-        "benchmark_version": "retrieval_benchmark_v2",
+        "benchmark_version": "retrieval_benchmark_v5",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "suite": "retrieval",
         "dataset": {
@@ -264,6 +281,8 @@ def run_retrieval_suite(args: argparse.Namespace) -> dict[str, object]:
             "case_count": len(cases),
             "domain_breakdown": dict(Counter(case.task_mode for case in cases)),
             "query_style_breakdown": dict(Counter(case.query_style for case in cases)),
+            "split_breakdown": dict(Counter(case.split for case in cases)),
+            "difficulty_breakdown": dict(Counter(case.difficulty for case in cases)),
         },
         "runtime": {
             "embedding_backend": args.embedding_backend,
@@ -356,6 +375,9 @@ def _run_agentic_case(
         "case_id": case.case_id,
         "task_mode": case.task_mode,
         "scenario_type": case.scenario_type,
+        "split": case.split,
+        "difficulty": case.difficulty,
+        "source_basis": list(case.source_basis),
         "trace_id": body["trace_id"],
         "passed": score["passed"],
         "checks": score["checks"],
@@ -386,10 +408,12 @@ def _aggregate_agentic_rows(rows: list[dict[str, object]]) -> dict[str, object]:
     total_model_requests = sum(float(row["model_metrics"]["requests"]) for row in rows)
     total_tokens = sum(float(row["model_metrics"]["total_tokens"]) for row in rows)
     check_names = sorted({name for row in rows for name in row["checks"]})
+    passed_count = sum(bool(row["passed"]) for row in rows)
     return {
         "case_count": len(rows),
-        "passed_count": sum(bool(row["passed"]) for row in rows),
-        "pass_rate": round(sum(bool(row["passed"]) for row in rows) / max(len(rows), 1), 4),
+        "passed_count": passed_count,
+        "pass_rate": round(passed_count / max(len(rows), 1), 4),
+        "pass_rate_95ci": rounded_interval(wilson_interval(passed_count, len(rows))),
         "check_pass_rates": {
             name: round(sum(bool(row["checks"][name]) for row in rows) / max(len(rows), 1), 4) for name in check_names
         },
@@ -406,10 +430,11 @@ def _aggregate_agentic_rows(rows: list[dict[str, object]]) -> dict[str, object]:
 
 
 def run_agentic_suite(args: argparse.Namespace) -> dict[str, object]:
-    dataset_path = args.dataset or PROJECT_ROOT / "data/evaluation/agentic_rag_benchmark_v1.jsonl"
+    dataset_path = args.dataset or PROJECT_ROOT / "data/evaluation/agentic_rag_benchmark_v4.jsonl"
     cases = _filter_cases(
         load_agentic_rag_benchmark(dataset_path),
         domain=args.domain,
+        split=args.split,
         max_cases=args.max_cases,
         case_ids=args.case_ids,
     )
@@ -437,7 +462,7 @@ def run_agentic_suite(args: argparse.Namespace) -> dict[str, object]:
         for scenario in sorted({case.scenario_type for case in cases})
     }
     return {
-        "benchmark_version": "agentic_rag_benchmark_v1",
+        "benchmark_version": "agentic_rag_benchmark_v4",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "suite": "agentic",
         "dataset": {
@@ -446,6 +471,8 @@ def run_agentic_suite(args: argparse.Namespace) -> dict[str, object]:
             "case_count": len(cases),
             "domain_breakdown": dict(Counter(case.task_mode for case in cases)),
             "scenario_breakdown": dict(Counter(case.scenario_type for case in cases)),
+            "split_breakdown": dict(Counter(case.split for case in cases)),
+            "difficulty_breakdown": dict(Counter(case.difficulty for case in cases)),
         },
         "runtime": {
             "model_mode": "real_model" if args.real_model else "deterministic_fallback",
@@ -516,6 +543,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--suite", choices=("retrieval", "agentic"), required=True)
     parser.add_argument("--dataset", type=Path)
     parser.add_argument("--domain", choices=("procurement", "legal", "both"), default="both")
+    parser.add_argument("--split", choices=("all", "dev", "frozen_test"), default="all")
     parser.add_argument("--max-cases", type=int, default=0)
     parser.add_argument(
         "--case-ids",

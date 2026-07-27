@@ -7,6 +7,8 @@ from pathlib import Path
 
 
 VALID_TASK_MODES = {"procurement_fit_review", "legal_contract_review"}
+VALID_SPLITS = {"dev", "frozen_test", "legacy"}
+VALID_DIFFICULTIES = {"easy", "medium", "hard", "legacy"}
 
 
 @dataclass(frozen=True)
@@ -17,6 +19,9 @@ class RetrievalBenchmarkCase:
     query: str
     relevant_documents: dict[str, int]
     rationale: str
+    split: str = "legacy"
+    difficulty: str = "legacy"
+    source_basis: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -33,6 +38,9 @@ class AgenticRAGBenchmarkCase:
     minimum_citations: int
     expect_replan: bool | None
     rationale: str
+    split: str = "legacy"
+    difficulty: str = "legacy"
+    source_basis: tuple[str, ...] = ()
 
 
 def _load_jsonl(path: Path) -> list[dict[str, object]]:
@@ -62,9 +70,26 @@ def _validate_unique_ids(case_ids: list[str], *, path: Path) -> None:
         raise ValueError(f"{path}: duplicate case_id")
 
 
+def _metadata(row: dict[str, object], *, path: Path) -> tuple[str, str, tuple[str, ...]]:
+    split = str(row.get("split", "legacy")).strip()
+    difficulty = str(row.get("difficulty", "legacy")).strip()
+    raw_source_basis = row.get("source_basis", [])
+    if split not in VALID_SPLITS:
+        raise ValueError(f"{path}: invalid split {split}")
+    if difficulty not in VALID_DIFFICULTIES:
+        raise ValueError(f"{path}: invalid difficulty {difficulty}")
+    if not isinstance(raw_source_basis, list):
+        raise ValueError(f"{path}: source_basis must be a list")
+    source_basis = tuple(str(item).strip() for item in raw_source_basis if str(item).strip())
+    if split != "legacy" and not source_basis:
+        raise ValueError(f"{path}: non-legacy cases require source_basis")
+    return split, difficulty, source_basis
+
+
 def load_retrieval_benchmark(path: Path) -> list[RetrievalBenchmarkCase]:
     cases: list[RetrievalBenchmarkCase] = []
     for row in _load_jsonl(path):
+        split, difficulty, source_basis = _metadata(row, path=path)
         task_mode = _required_text(row, "task_mode", path=path)
         if task_mode not in VALID_TASK_MODES:
             raise ValueError(f"{path}: invalid task_mode {task_mode}")
@@ -82,6 +107,9 @@ def load_retrieval_benchmark(path: Path) -> list[RetrievalBenchmarkCase]:
                 query=_required_text(row, "query", path=path),
                 relevant_documents=relevance,
                 rationale=_required_text(row, "rationale", path=path),
+                split=split,
+                difficulty=difficulty,
+                source_basis=source_basis,
             )
         )
     _validate_unique_ids([case.case_id for case in cases], path=path)
@@ -91,6 +119,7 @@ def load_retrieval_benchmark(path: Path) -> list[RetrievalBenchmarkCase]:
 def load_agentic_rag_benchmark(path: Path) -> list[AgenticRAGBenchmarkCase]:
     cases: list[AgenticRAGBenchmarkCase] = []
     for row in _load_jsonl(path):
+        split, difficulty, source_basis = _metadata(row, path=path)
         task_mode = _required_text(row, "task_mode", path=path)
         if task_mode not in VALID_TASK_MODES:
             raise ValueError(f"{path}: invalid task_mode {task_mode}")
@@ -123,6 +152,9 @@ def load_agentic_rag_benchmark(path: Path) -> list[AgenticRAGBenchmarkCase]:
                 minimum_citations=max(int(expectations.get("minimum_citations", 1)), 0),
                 expect_replan=expect_replan,
                 rationale=_required_text(row, "rationale", path=path),
+                split=split,
+                difficulty=difficulty,
+                source_basis=source_basis,
             )
         )
     _validate_unique_ids([case.case_id for case in cases], path=path)

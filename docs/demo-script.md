@@ -56,12 +56,12 @@ docker compose ps
 
 打开 `artifacts/evaluation` 中的 Markdown 结果，先区分两个测试目标：
 
-- 12 条 Agent 集：验证动作、必需/禁用工具、证据组、模型控制路径和 guardrail 是否稳定。
-- 32 条双领域检索集：用关键词、口语改写、噪声和多风险信号比较 BM25、Hybrid 与 Adaptive 的 Recall@3、nDCG@3、MRR 和延迟。
+- 90 条版本化 Agent 契约资产：最终 20 条冻结场景验证动作、必需/禁用工具、证据组、模型控制路径和 guardrail 是否稳定。
+- 180 条双领域分层检索资产：最终 40 条冻结题用口语改写、隐式表达、噪声和多风险信号比较 BM25、Hybrid 与 Adaptive 的 Recall@3、nDCG@3、MRR、95% CI 和延迟。
 
 可直接说：
 
-> Agent 契约集 12/12 不等于开放世界准确率，所以我把检索独立出来，并保留每条 query、相关性标注、工具路径和失败 Trace。在当前小知识库里，全量 Hybrid 不但更慢，质量也没有提升；Adaptive 只在歧义查询启用 Hybrid，取得 MRR 0.9219，并把平均延迟从 44.14ms 降到 16.17ms。
+> Agent 契约通过不等于开放世界准确率，所以我把检索独立出来，并保留每条 query、相关性标注、工具路径和失败 Trace。30 份制度上的最终冻结结果显示，全量 Hybrid Recall 更高，而 Adaptive 将平均延迟从 136.70ms 降到 39.06ms、MRR 从 0.8500 略升到 0.8542，但 Recall@3 少 2.91pp；我把它解释为可审计的质量—延迟取舍。
 
 ## 4:30–5:00：工程化与边界
 

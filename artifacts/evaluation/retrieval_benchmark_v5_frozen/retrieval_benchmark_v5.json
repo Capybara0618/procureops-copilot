@@ -1,0 +1,3869 @@
+{
+  "benchmark_version": "retrieval_benchmark_v5",
+  "generated_at": "2026-07-27T12:19:43.736124+00:00",
+  "suite": "retrieval",
+  "dataset": {
+    "path": "data\\evaluation\\retrieval_benchmark_v5.jsonl",
+    "sha256": "49b8fe60d1eeb6964174caa7e7dd55188c3978e18f6b3b951319875591962413",
+    "case_count": 40,
+    "domain_breakdown": {
+      "procurement_fit_review": 20,
+      "legal_contract_review": 20
+    },
+    "query_style_breakdown": {
+      "paraphrase": 10,
+      "implicit": 10,
+      "noisy": 10,
+      "multi_signal": 10
+    },
+    "split_breakdown": {
+      "frozen_test": 40
+    },
+    "difficulty_breakdown": {
+      "easy": 14,
+      "medium": 18,
+      "hard": 8
+    }
+  },
+  "runtime": {
+    "embedding_backend": "sentence_transformer",
+    "embedding_model": "BAAI/bge-small-zh-v1.5",
+    "embedding_dimensions": 512,
+    "reranker_enabled": false,
+    "database_backend": "postgresql_pgvector",
+    "semantic_backend_active": true,
+    "top_k": 3
+  },
+  "knowledge_manifest": [
+    {
+      "title": "法务核心-AI数据与模型条款指引.md",
+      "sha256": "172e223b4bb5053d143a97a593f9c0fb93c98c52256786f8b9d5fcf04a44255b",
+      "bytes": 1004
+    },
+    {
+      "title": "法务核心-付款税务与发票条款指引.md",
+      "sha256": "4f3c6be0e5a752db1f08e4e2490157efd98f28395baa6503eb6bac3eb38be1de",
+      "bytes": 899
+    },
+    {
+      "title": "法务核心-供应商回传红线协议.md",
+      "sha256": "88db45738e4dbf67ab3341d654cd8589450f92e538ae3ac5ac4982e45490059e",
+      "bytes": 459
+    },
+    {
+      "title": "法务核心-保密与信息安全附件基线.md",
+      "sha256": "2ed6d19f64490cda9fb11d79a675996fc24f49db8f4b77b91adccbff84b0eca9",
+      "bytes": 905
+    },
+    {
+      "title": "法务核心-变更控制与验收条款指引.md",
+      "sha256": "3e0edb32cc5eb57d3da0562a0912a02683c53c36d860a2b01f17a2009c6e52f4",
+      "bytes": 941
+    },
+    {
+      "title": "法务核心-合同审查红线指引.md",
+      "sha256": "e4973c45bec28715b839858632bf758ada0bdc74e51cae44ebb34d6eed1b8c89",
+      "bytes": 554
+    },
+    {
+      "title": "法务核心-数据处理供应商检查清单.md",
+      "sha256": "1641f136af4013fbe3d7a7c2f674827f7b330a50b8db65ab2fa665ab1001644b",
+      "bytes": 971
+    },
+    {
+      "title": "法务核心-数据处理协议条款基线.md",
+      "sha256": "c545cf825f9ff5953ce01c3e5cca7ade4a3fb3b5c16d93df7903e7e22c65b0a3",
+      "bytes": 998
+    },
+    {
+      "title": "法务核心-服务水平与业务连续性条款.md",
+      "sha256": "23af52111dd8930f5e3d3a53326cef2c3b838681a975e252af118ce5d31ee6bd",
+      "bytes": 915
+    },
+    {
+      "title": "法务核心-标准主服务协议模板.md",
+      "sha256": "25c33dd746d5978afb034dcbb0f8e146d851058cf0e18ab1875f33584e5d0703",
+      "bytes": 783
+    },
+    {
+      "title": "法务核心-知识产权与侵权赔偿指引.md",
+      "sha256": "08e3caf25508fffe3e901afcaa89b2cd301e19eb873934ad33ad503e7ad3b98c",
+      "bytes": 1055
+    },
+    {
+      "title": "法务核心-续约终止与退出迁移指引.md",
+      "sha256": "fc0f02a79c24a7f66c70c79db7e418956494fddd3704d696df96722d9e6a8064",
+      "bytes": 876
+    },
+    {
+      "title": "法务核心-跨境传输与子处理方规则.md",
+      "sha256": "4cec232f4d84b553bba5ab1257a292447ac82c4cdca32c61874144ca9640f8f0",
+      "bytes": 905
+    },
+    {
+      "title": "法务核心-适用法律与争议解决红线.md",
+      "sha256": "4346afbe659c29db271d89662f4e6e2e8d3e6700e3def6967b7a0fbdd039c483",
+      "bytes": 854
+    },
+    {
+      "title": "采购核心-AI服务采购专项要求.md",
+      "sha256": "35ae8e300faa3f985719629fe7cf3feaf1969c5021beb9a795a2d6d76e43e432",
+      "bytes": 1522
+    },
+    {
+      "title": "采购核心-供应商准入办法.md",
+      "sha256": "ff857496a5f77e968995acc1d7e793d4f158d32e925dba3e9bdafa0f8c29e578",
+      "bytes": 2897
+    },
+    {
+      "title": "采购核心-供应商背景核验清单.md",
+      "sha256": "5915d4349f1602caa5c9828241576665db17c04c3a993b1f6ba60873bb1d4c6d",
+      "bytes": 1546
+    },
+    {
+      "title": "采购核心-外包与服务类供应商筛选要点.md",
+      "sha256": "d1e8d396d16ebe84d7dae7eb647ab48563ba9d0b97882eb8ec5f597733762cd3",
+      "bytes": 930
+    },
+    {
+      "title": "采购核心-安全评审操作流程.md",
+      "sha256": "f1103dc3ff2395aef53e3cabbb7be1b33f8526f53b2756e02912ad4cdfbbfad6",
+      "bytes": 2749
+    },
+    {
+      "title": "采购核心-小额SaaS快速引入指引.md",
+      "sha256": "9cb5864433f1218c4ef28f29103f844e158707a47f009316c0a6c1f67fbb9bc5",
+      "bytes": 1184
+    },
+    {
+      "title": "采购核心-常见问答.csv",
+      "sha256": "fddde9755aee0fd1858c2b6c7fcc4b23f3cb12c8ac4fbad205edf38477cfc46c",
+      "bytes": 2091
+    },
+    {
+      "title": "采购核心-竞争性比选与单一来源规则.md",
+      "sha256": "f074e9926662e6f6dc07636e02c8405121f6ae56bcf14c4144e5beadb9ad80a9",
+      "bytes": 1112
+    },
+    {
+      "title": "采购核心-第三方数据处理补充说明.md",
+      "sha256": "e15e1b664633bd5773dca68e06b3ba9cf15575636a2f6b4ba9165a537f1fab6d",
+      "bytes": 1250
+    },
+    {
+      "title": "采购核心-系统接入类采购补充要求.md",
+      "sha256": "1d9c7bbfb2719ba69de4081bbf08ffa81fdae0726900ac8364854295292f156e",
+      "bytes": 1239
+    },
+    {
+      "title": "采购核心-试用转正式采购规则.md",
+      "sha256": "0dd3c5f39b55464cf310e330322dd81d5bac403ba1b3294d6be8af42b69504d2",
+      "bytes": 925
+    },
+    {
+      "title": "采购核心-软件续费与价格治理.md",
+      "sha256": "a231b59bc578436c9662f45e8566e706ded523cb913638a47cfb36af2295de24",
+      "bytes": 1104
+    },
+    {
+      "title": "采购核心-采购升级判断案例集.md",
+      "sha256": "10a85c7a8d8b59dbd5424c0a308c609419fc2bbfb46f52b0345bb15a9feede3f",
+      "bytes": 1195
+    },
+    {
+      "title": "采购核心-采购审批矩阵.md",
+      "sha256": "5d968c126af299d24ff5aaf52b7b21621bbe0d5a2c4307ecb7e0a8d3723ad44d",
+      "bytes": 2950
+    },
+    {
+      "title": "采购核心-预算例外处理说明.md",
+      "sha256": "3fc9049b5a6d990c357d2367bef25e13b25f0b3b9c7c7dcbe7a8b498245ec4db",
+      "bytes": 998
+    },
+    {
+      "title": "采购核心-验收变更与付款控制.md",
+      "sha256": "fa86c79e44715f1d99b5c6ed74d71d2ef5c5f6bb7dc92643d47cc675603adef5",
+      "bytes": 1061
+    }
+  ],
+  "indexed_titles": [
+    "法务核心-AI数据与模型条款指引.md",
+    "法务核心-付款税务与发票条款指引.md",
+    "法务核心-供应商回传红线协议.md",
+    "法务核心-保密与信息安全附件基线.md",
+    "法务核心-变更控制与验收条款指引.md",
+    "法务核心-合同审查红线指引.md",
+    "法务核心-数据处理供应商检查清单.md",
+    "法务核心-数据处理协议条款基线.md",
+    "法务核心-服务水平与业务连续性条款.md",
+    "法务核心-标准主服务协议模板.md",
+    "法务核心-知识产权与侵权赔偿指引.md",
+    "法务核心-续约终止与退出迁移指引.md",
+    "法务核心-跨境传输与子处理方规则.md",
+    "法务核心-适用法律与争议解决红线.md",
+    "采购核心-AI服务采购专项要求.md",
+    "采购核心-供应商准入办法.md",
+    "采购核心-供应商背景核验清单.md",
+    "采购核心-外包与服务类供应商筛选要点.md",
+    "采购核心-安全评审操作流程.md",
+    "采购核心-小额SaaS快速引入指引.md",
+    "采购核心-常见问答.csv",
+    "采购核心-竞争性比选与单一来源规则.md",
+    "采购核心-第三方数据处理补充说明.md",
+    "采购核心-系统接入类采购补充要求.md",
+    "采购核心-试用转正式采购规则.md",
+    "采购核心-软件续费与价格治理.md",
+    "采购核心-采购升级判断案例集.md",
+    "采购核心-采购审批矩阵.md",
+    "采购核心-预算例外处理说明.md",
+    "采购核心-验收变更与付款控制.md"
+  ],
+  "pipelines": {
+    "bm25_only": {
+      "case_count": 40,
+      "recall_at_3": 0.6042,
+      "ndcg_at_3": 0.7305,
+      "mrr": 0.8542,
+      "metric_95ci": {
+        "recall_at_3": [
+          0.5374,
+          0.675
+        ],
+        "ndcg_at_3": [
+          0.6611,
+          0.7936
+        ],
+        "mrr": [
+          0.7708,
+          0.9292
+        ]
+      },
+      "latency_average_ms": 21.21,
+      "latency_p50_ms": 21.05,
+      "latency_p95_ms": 24.99,
+      "selected_strategy_breakdown": {
+        "bm25_only": 40
+      }
+    },
+    "hybrid_rrf": {
+      "case_count": 40,
+      "recall_at_3": 0.6333,
+      "ndcg_at_3": 0.7393,
+      "mrr": 0.85,
+      "metric_95ci": {
+        "recall_at_3": [
+          0.5542,
+          0.7083
+        ],
+        "ndcg_at_3": [
+          0.6613,
+          0.8089
+        ],
+        "mrr": [
+          0.7625,
+          0.925
+        ]
+      },
+      "latency_average_ms": 136.7,
+      "latency_p50_ms": 111.38,
+      "latency_p95_ms": 219.43,
+      "selected_strategy_breakdown": {
+        "hybrid_rrf": 40
+      }
+    },
+    "adaptive": {
+      "case_count": 40,
+      "recall_at_3": 0.6042,
+      "ndcg_at_3": 0.7305,
+      "mrr": 0.8542,
+      "metric_95ci": {
+        "recall_at_3": [
+          0.5374,
+          0.675
+        ],
+        "ndcg_at_3": [
+          0.6611,
+          0.7936
+        ],
+        "mrr": [
+          0.7708,
+          0.9292
+        ]
+      },
+      "latency_average_ms": 39.06,
+      "latency_p50_ms": 37.88,
+      "latency_p95_ms": 49.59,
+      "selected_strategy_breakdown": {
+        "bm25_only": 40
+      }
+    }
+  },
+  "by_domain": {
+    "bm25_only": {
+      "legal_contract_review": {
+        "case_count": 20,
+        "recall_at_3": 0.5917,
+        "ndcg_at_3": 0.8022,
+        "mrr": 0.9667,
+        "metric_95ci": {
+          "recall_at_3": [
+            0.525,
+            0.6667
+          ],
+          "ndcg_at_3": [
+            0.7478,
+            0.8465
+          ],
+          "mrr": [
+            0.9,
+            1.0
+          ]
+        },
+        "latency_average_ms": 19.84,
+        "latency_p50_ms": 18.91,
+        "latency_p95_ms": 24.99,
+        "selected_strategy_breakdown": {
+          "bm25_only": 20
+        }
+      },
+      "procurement_fit_review": {
+        "case_count": 20,
+        "recall_at_3": 0.6167,
+        "ndcg_at_3": 0.6589,
+        "mrr": 0.7417,
+        "metric_95ci": {
+          "recall_at_3": [
+            0.5,
+            0.725
+          ],
+          "ndcg_at_3": [
+            0.5382,
+            0.7726
+          ],
+          "mrr": [
+            0.6,
+            0.875
+          ]
+        },
+        "latency_average_ms": 22.58,
+        "latency_p50_ms": 22.41,
+        "latency_p95_ms": 23.7,
+        "selected_strategy_breakdown": {
+          "bm25_only": 20
+        }
+      }
+    },
+    "hybrid_rrf": {
+      "legal_contract_review": {
+        "case_count": 20,
+        "recall_at_3": 0.6083,
+        "ndcg_at_3": 0.8164,
+        "mrr": 0.975,
+        "metric_95ci": {
+          "recall_at_3": [
+            0.5331,
+            0.7
+          ],
+          "ndcg_at_3": [
+            0.7666,
+            0.8617
+          ],
+          "mrr": [
+            0.925,
+            1.0
+          ]
+        },
+        "latency_average_ms": 110.57,
+        "latency_p50_ms": 98.42,
+        "latency_p95_ms": 124.51,
+        "selected_strategy_breakdown": {
+          "hybrid_rrf": 20
+        }
+      },
+      "procurement_fit_review": {
+        "case_count": 20,
+        "recall_at_3": 0.6583,
+        "ndcg_at_3": 0.6622,
+        "mrr": 0.725,
+        "metric_95ci": {
+          "recall_at_3": [
+            0.5167,
+            0.7833
+          ],
+          "ndcg_at_3": [
+            0.5211,
+            0.7904
+          ],
+          "mrr": [
+            0.575,
+            0.875
+          ]
+        },
+        "latency_average_ms": 162.84,
+        "latency_p50_ms": 148.12,
+        "latency_p95_ms": 219.43,
+        "selected_strategy_breakdown": {
+          "hybrid_rrf": 20
+        }
+      }
+    },
+    "adaptive": {
+      "legal_contract_review": {
+        "case_count": 20,
+        "recall_at_3": 0.5917,
+        "ndcg_at_3": 0.8022,
+        "mrr": 0.9667,
+        "metric_95ci": {
+          "recall_at_3": [
+            0.525,
+            0.6667
+          ],
+          "ndcg_at_3": [
+            0.7478,
+            0.8465
+          ],
+          "mrr": [
+            0.9,
+            1.0
+          ]
+        },
+        "latency_average_ms": 40.45,
+        "latency_p50_ms": 41.09,
+        "latency_p95_ms": 49.61,
+        "selected_strategy_breakdown": {
+          "bm25_only": 20
+        }
+      },
+      "procurement_fit_review": {
+        "case_count": 20,
+        "recall_at_3": 0.6167,
+        "ndcg_at_3": 0.6589,
+        "mrr": 0.7417,
+        "metric_95ci": {
+          "recall_at_3": [
+            0.5,
+            0.725
+          ],
+          "ndcg_at_3": [
+            0.5382,
+            0.7726
+          ],
+          "mrr": [
+            0.6,
+            0.875
+          ]
+        },
+        "latency_average_ms": 37.67,
+        "latency_p50_ms": 37.27,
+        "latency_p95_ms": 44.28,
+        "selected_strategy_breakdown": {
+          "bm25_only": 20
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "case_id": "retrieval-v5-001",
+      "task_mode": "procurement_fit_review",
+      "query_style": "paraphrase",
+      "query": "准备采购能读取内部知识库的生成式AI，除了数据流还必须审查哪些模型风险？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-安全评审操作流程.md",
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "relevant_documents": {
+        "采购核心-AI服务采购专项要求.md": 3,
+        "采购核心-安全评审操作流程.md": 2,
+        "采购核心-第三方数据处理补充说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 31.0,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.858
+    },
+    {
+      "case_id": "retrieval-v5-002",
+      "task_mode": "procurement_fit_review",
+      "query_style": "implicit",
+      "query": "简历打分AI要直接决定是否进入面试，这个采购边界在哪里？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-供应商准入办法.md"
+      ],
+      "relevant_documents": {
+        "采购核心-AI服务采购专项要求.md": 3,
+        "采购核心-安全评审操作流程.md": 2,
+        "采购核心-第三方数据处理补充说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 22.74,
+      "recall_at_3": 0.6667,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.8557
+    },
+    {
+      "case_id": "retrieval-v5-003",
+      "task_mode": "procurement_fit_review",
+      "query_style": "noisy",
+      "query": "业务说只是试验，但AI已有生产写权限和真实数据，应该触发什么审查？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-系统接入类采购补充要求.md"
+      ],
+      "relevant_documents": {
+        "采购核心-AI服务采购专项要求.md": 3,
+        "采购核心-安全评审操作流程.md": 2,
+        "采购核心-第三方数据处理补充说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 23.32,
+      "recall_at_3": 0.6667,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.8557
+    },
+    {
+      "case_id": "retrieval-v5-004",
+      "task_mode": "procurement_fit_review",
+      "query_style": "multi_signal",
+      "query": "候选AI厂商不披露底层模型，也不回答是否留存提示词，能继续吗？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-供应商准入办法.md",
+        "采购核心-安全评审操作流程.md"
+      ],
+      "relevant_documents": {
+        "采购核心-AI服务采购专项要求.md": 3,
+        "采购核心-安全评审操作流程.md": 2,
+        "采购核心-第三方数据处理补充说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 21.67,
+      "recall_at_3": 0.6667,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.8179
+    },
+    {
+      "case_id": "retrieval-v5-005",
+      "task_mode": "procurement_fit_review",
+      "query_style": "paraphrase",
+      "query": "离线处理公开政策的AI工具不保存输入，风险等级如何判断？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-系统接入类采购补充要求.md",
+        "采购核心-采购升级判断案例集.md"
+      ],
+      "relevant_documents": {
+        "采购核心-AI服务采购专项要求.md": 3,
+        "采购核心-安全评审操作流程.md": 2,
+        "采购核心-第三方数据处理补充说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 21.7,
+      "recall_at_3": 0.3333,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.6735
+    },
+    {
+      "case_id": "retrieval-v5-006",
+      "task_mode": "procurement_fit_review",
+      "query_style": "implicit",
+      "query": "什么证据才能证明一个软件采购确实只有单一来源？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-供应商准入办法.md",
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-供应商背景核验清单.md"
+      ],
+      "relevant_documents": {
+        "采购核心-竞争性比选与单一来源规则.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 22.38,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-007",
+      "task_mode": "procurement_fit_review",
+      "query_style": "noisy",
+      "query": "因为老板喜欢某品牌就不做比选，是否符合采购制度？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-供应商准入办法.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "relevant_documents": {
+        "采购核心-竞争性比选与单一来源规则.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 23.02,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-008",
+      "task_mode": "procurement_fit_review",
+      "query_style": "multi_signal",
+      "query": "只有原厂能给既有系统续授权，单一来源材料应包含哪些部分？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-供应商准入办法.md",
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-供应商背景核验清单.md"
+      ],
+      "relevant_documents": {
+        "采购核心-竞争性比选与单一来源规则.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 21.48,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-009",
+      "task_mode": "procurement_fit_review",
+      "query_style": "paraphrase",
+      "query": "需求被拆为四个小合同分别下单，如何识别是否规避比选？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "relevant_documents": {
+        "采购核心-竞争性比选与单一来源规则.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 23.21,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 1.0
+    },
+    {
+      "case_id": "retrieval-v5-010",
+      "task_mode": "procurement_fit_review",
+      "query_style": "implicit",
+      "query": "生产事故紧急指定供应商后，五个工作日内应补齐什么？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-供应商准入办法.md",
+        "采购核心-采购审批矩阵.md",
+        "采购核心-安全评审操作流程.md"
+      ],
+      "relevant_documents": {
+        "采购核心-竞争性比选与单一来源规则.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 22.71,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.2128
+    },
+    {
+      "case_id": "retrieval-v5-011",
+      "task_mode": "procurement_fit_review",
+      "query_style": "noisy",
+      "query": "订阅续期前怎样用席位活跃度、故障和涨价数据做决策？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-安全评审操作流程.md",
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-竞争性比选与单一来源规则.md"
+      ],
+      "relevant_documents": {
+        "采购核心-软件续费与价格治理.md": 3,
+        "采购核心-预算例外处理说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 23.15,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-012",
+      "task_mode": "procurement_fit_review",
+      "query_style": "multi_signal",
+      "query": "100个账号实际长期只用40个，续费方案应如何调整？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-安全评审操作流程.md",
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-系统接入类采购补充要求.md"
+      ],
+      "relevant_documents": {
+        "采购核心-软件续费与价格治理.md": 3,
+        "采购核心-预算例外处理说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 21.73,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-013",
+      "task_mode": "procurement_fit_review",
+      "query_style": "paraphrase",
+      "query": "续约涨价12%并绑定最低三年消费，需要升级哪些评估？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-验收变更与付款控制.md"
+      ],
+      "relevant_documents": {
+        "采购核心-软件续费与价格治理.md": 3,
+        "采购核心-预算例外处理说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 20.4,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-014",
+      "task_mode": "procurement_fit_review",
+      "query_style": "implicit",
+      "query": "老供应商在新周期加入境外AI功能，为什么不能直接复用旧结论？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-供应商准入办法.md",
+        "采购核心-软件续费与价格治理.md"
+      ],
+      "relevant_documents": {
+        "采购核心-软件续费与价格治理.md": 3,
+        "采购核心-预算例外处理说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 21.13,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.3333,
+      "ndcg_at_3": 0.3936
+    },
+    {
+      "case_id": "retrieval-v5-015",
+      "task_mode": "procurement_fit_review",
+      "query_style": "noisy",
+      "query": "一次预付三年可打七折，但退出不退款，采购应怎么算总成本？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-供应商准入办法.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "relevant_documents": {
+        "采购核心-软件续费与价格治理.md": 3,
+        "采购核心-预算例外处理说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 22.68,
+      "recall_at_3": 0.0,
+      "reciprocal_rank": 0.0,
+      "ndcg_at_3": 0.0
+    },
+    {
+      "case_id": "retrieval-v5-016",
+      "task_mode": "procurement_fit_review",
+      "query_style": "multi_signal",
+      "query": "软件项目的客观验收标准、缺陷等级和付款节点怎么绑定？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md",
+        "采购核心-小额SaaS快速引入指引.md"
+      ],
+      "relevant_documents": {
+        "采购核心-验收变更与付款控制.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 22.67,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 1.0
+    },
+    {
+      "case_id": "retrieval-v5-017",
+      "task_mode": "procurement_fit_review",
+      "query_style": "paraphrase",
+      "query": "核心权限漏洞尚未关闭，供应商催开票付款，能否验收？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-安全评审操作流程.md",
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-系统接入类采购补充要求.md"
+      ],
+      "relevant_documents": {
+        "采购核心-验收变更与付款控制.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 22.43,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-018",
+      "task_mode": "procurement_fit_review",
+      "query_style": "implicit",
+      "query": "业务在聊天群确认追加需求和费用，缺什么才算正式变更？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-供应商准入办法.md",
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "relevant_documents": {
+        "采购核心-验收变更与付款控制.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 21.75,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-019",
+      "task_mode": "procurement_fit_review",
+      "query_style": "noisy",
+      "query": "非关键文案问题未修复时，附条件验收需要哪些书面证据？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md",
+        "采购核心-供应商准入办法.md"
+      ],
+      "relevant_documents": {
+        "采购核心-验收变更与付款控制.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 20.97,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 1.0
+    },
+    {
+      "case_id": "retrieval-v5-020",
+      "task_mode": "procurement_fit_review",
+      "query_style": "multi_signal",
+      "query": "为了消耗年度预算提前支付尚未验收的里程碑，违反什么控制？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-预算例外处理说明.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "relevant_documents": {
+        "采购核心-验收变更与付款控制.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 21.49,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.9558
+    },
+    {
+      "case_id": "retrieval-v5-021",
+      "task_mode": "legal_contract_review",
+      "query_style": "paraphrase",
+      "query": "数据处理附件只写业务需要，没列数据类型和期限，法务该补什么？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-数据处理协议条款基线.md",
+        "法务核心-数据处理供应商检查清单.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-数据处理协议条款基线.md",
+        "法务核心-数据处理供应商检查清单.md",
+        "法务核心-供应商回传红线协议.md"
+      ],
+      "relevant_documents": {
+        "法务核心-数据处理协议条款基线.md": 3,
+        "法务核心-数据处理供应商检查清单.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 19.03,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 1.0
+    },
+    {
+      "case_id": "retrieval-v5-022",
+      "task_mode": "legal_contract_review",
+      "query_style": "implicit",
+      "query": "服务结束后数据要多久删除、如何证明、备份如何处理？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-数据处理协议条款基线.md",
+        "法务核心-数据处理供应商检查清单.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-标准主服务协议模板.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "relevant_documents": {
+        "法务核心-数据处理协议条款基线.md": 3,
+        "法务核心-数据处理供应商检查清单.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 18.44,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.3333,
+      "ndcg_at_3": 0.3936
+    },
+    {
+      "case_id": "retrieval-v5-023",
+      "task_mode": "legal_contract_review",
+      "query_style": "noisy",
+      "query": "供应商背景代码和我方定制成果混在一起，知识产权条款怎么拆？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-AI数据与模型条款指引.md",
+        "法务核心-续约终止与退出迁移指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-知识产权与侵权赔偿指引.md": 3,
+        "法务核心-合同审查红线指引.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 18.51,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-024",
+      "task_mode": "legal_contract_review",
+      "query_style": "multi_signal",
+      "query": "AI训练素材侵权也被低额责任上限封顶，风险如何分配？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-标准主服务协议模板.md",
+        "法务核心-供应商回传红线协议.md"
+      ],
+      "relevant_documents": {
+        "法务核心-知识产权与侵权赔偿指引.md": 3,
+        "法务核心-合同审查红线指引.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 18.59,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-025",
+      "task_mode": "legal_contract_review",
+      "query_style": "paraphrase",
+      "query": "关键SaaS没有可用率、RTO和升级联系人，所谓尽力恢复够不够？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-服务水平与业务连续性条款.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-服务水平与业务连续性条款.md",
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-适用法律与争议解决红线.md"
+      ],
+      "relevant_documents": {
+        "法务核心-服务水平与业务连续性条款.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 19.59,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-026",
+      "task_mode": "legal_contract_review",
+      "query_style": "implicit",
+      "query": "连续未达SLA时只有下月服务抵扣，没有终止权，能接受吗？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-服务水平与业务连续性条款.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-服务水平与业务连续性条款.md",
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-跨境传输与子处理方规则.md"
+      ],
+      "relevant_documents": {
+        "法务核心-服务水平与业务连续性条款.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 19.79,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-027",
+      "task_mode": "legal_contract_review",
+      "query_style": "noisy",
+      "query": "取消续约窗口只有三天且自动锁定多年，应如何谈退出权？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-AI数据与模型条款指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-续约终止与退出迁移指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 20.68,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-028",
+      "task_mode": "legal_contract_review",
+      "query_style": "multi_signal",
+      "query": "有便利终止但供应商拒绝标准格式导出，法务结论是什么？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-标准主服务协议模板.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-续约终止与退出迁移指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 20.34,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 1.0
+    },
+    {
+      "case_id": "retrieval-v5-029",
+      "task_mode": "legal_contract_review",
+      "query_style": "paraphrase",
+      "query": "合同没盖保密标识的资料就不保护，这一例外是否过宽？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-保密与信息安全附件基线.md",
+        "法务核心-数据处理供应商检查清单.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-保密与信息安全附件基线.md",
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-保密与信息安全附件基线.md": 3,
+        "法务核心-数据处理供应商检查清单.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 19.98,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-030",
+      "task_mode": "legal_contract_review",
+      "query_style": "implicit",
+      "query": "厂商坚持先完成事故调查再通知，为什么不符合24小时要求？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-保密与信息安全附件基线.md",
+        "法务核心-数据处理供应商检查清单.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-保密与信息安全附件基线.md",
+        "法务核心-变更控制与验收条款指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "relevant_documents": {
+        "法务核心-保密与信息安全附件基线.md": 3,
+        "法务核心-数据处理供应商检查清单.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 18.66,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-031",
+      "task_mode": "legal_contract_review",
+      "query_style": "noisy",
+      "query": "发票有部分争议时，未争议款与停服权应怎样约定？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-供应商回传红线协议.md",
+        "法务核心-适用法律与争议解决红线.md"
+      ],
+      "relevant_documents": {
+        "法务核心-付款税务与发票条款指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 27.97,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-032",
+      "task_mode": "legal_contract_review",
+      "query_style": "multi_signal",
+      "query": "供应商可每年任意涨价，我方不同意却不能退出，如何修改？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-合同审查红线指引.md",
+        "法务核心-知识产权与侵权赔偿指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-付款税务与发票条款指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 24.83,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-033",
+      "task_mode": "legal_contract_review",
+      "query_style": "paraphrase",
+      "query": "合同仅称数据遍布全球节点，却不列国家和分包商，缺什么？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-跨境传输与子处理方规则.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-跨境传输与子处理方规则.md",
+        "法务核心-数据处理供应商检查清单.md",
+        "法务核心-供应商回传红线协议.md"
+      ],
+      "relevant_documents": {
+        "法务核心-跨境传输与子处理方规则.md": 3,
+        "法务核心-数据处理协议条款基线.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 18.21,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-034",
+      "task_mode": "legal_contract_review",
+      "query_style": "implicit",
+      "query": "新增海外子处理方没有反对权也不能终止，风险是什么？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-跨境传输与子处理方规则.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-跨境传输与子处理方规则.md",
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "relevant_documents": {
+        "法务核心-跨境传输与子处理方规则.md": 3,
+        "法务核心-数据处理协议条款基线.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 20.04,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.9558
+    },
+    {
+      "case_id": "retrieval-v5-035",
+      "task_mode": "legal_contract_review",
+      "query_style": "noisy",
+      "query": "争议地点完全由对方临时决定，条款为何不可执行和不可预测？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-适用法律与争议解决红线.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-适用法律与争议解决红线.md",
+        "法务核心-数据处理协议条款基线.md",
+        "法务核心-付款税务与发票条款指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-适用法律与争议解决红线.md": 3,
+        "法务核心-合同审查红线指引.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 18.29,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-036",
+      "task_mode": "legal_contract_review",
+      "query_style": "multi_signal",
+      "query": "合同要求先协商六十天，期间连泄露禁令都不能申请，合理吗？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-适用法律与争议解决红线.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-适用法律与争议解决红线.md",
+        "法务核心-服务水平与业务连续性条款.md",
+        "法务核心-保密与信息安全附件基线.md"
+      ],
+      "relevant_documents": {
+        "法务核心-适用法律与争议解决红线.md": 3,
+        "法务核心-合同审查红线指引.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 18.79,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-037",
+      "task_mode": "legal_contract_review",
+      "query_style": "paraphrase",
+      "query": "供应商默认保留所有提示词用于基础模型优化，应加入什么限制？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-AI数据与模型条款指引.md",
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-AI数据与模型条款指引.md",
+        "法务核心-数据处理协议条款基线.md",
+        "法务核心-跨境传输与子处理方规则.md"
+      ],
+      "relevant_documents": {
+        "法务核心-AI数据与模型条款指引.md": 3,
+        "法务核心-知识产权与侵权赔偿指引.md": 2,
+        "法务核心-数据处理协议条款基线.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 20.03,
+      "recall_at_3": 0.6667,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.8557
+    },
+    {
+      "case_id": "retrieval-v5-038",
+      "task_mode": "legal_contract_review",
+      "query_style": "implicit",
+      "query": "高影响AI可无通知换模型并自动执行，人工监督条款如何设计？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-AI数据与模型条款指引.md",
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-AI数据与模型条款指引.md",
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-知识产权与侵权赔偿指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-AI数据与模型条款指引.md": 3,
+        "法务核心-知识产权与侵权赔偿指引.md": 2,
+        "法务核心-数据处理协议条款基线.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 18.36,
+      "recall_at_3": 0.6667,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.8179
+    },
+    {
+      "case_id": "retrieval-v5-039",
+      "task_mode": "legal_contract_review",
+      "query_style": "noisy",
+      "query": "上线即默示验收且不再接受缺陷申诉，这类条款怎么改？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-变更控制与验收条款指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-变更控制与验收条款指引.md",
+        "法务核心-适用法律与争议解决红线.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "relevant_documents": {
+        "法务核心-变更控制与验收条款指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 18.53,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-040",
+      "task_mode": "legal_contract_review",
+      "query_style": "multi_signal",
+      "query": "重大缺陷未修复前的验收、付款和救济权应如何约定？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-变更控制与验收条款指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "bm25_only",
+      "returned_titles": [
+        "法务核心-变更控制与验收条款指引.md",
+        "法务核心-服务水平与业务连续性条款.md",
+        "法务核心-付款税务与发票条款指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-变更控制与验收条款指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 18.1,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-001",
+      "task_mode": "procurement_fit_review",
+      "query_style": "paraphrase",
+      "query": "准备采购能读取内部知识库的生成式AI，除了数据流还必须审查哪些模型风险？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-安全评审操作流程.md",
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "relevant_documents": {
+        "采购核心-AI服务采购专项要求.md": 3,
+        "采购核心-安全评审操作流程.md": 2,
+        "采购核心-第三方数据处理补充说明.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 209.86,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.858
+    },
+    {
+      "case_id": "retrieval-v5-002",
+      "task_mode": "procurement_fit_review",
+      "query_style": "implicit",
+      "query": "简历打分AI要直接决定是否进入面试，这个采购边界在哪里？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-供应商准入办法.md",
+        "采购核心-安全评审操作流程.md"
+      ],
+      "relevant_documents": {
+        "采购核心-AI服务采购专项要求.md": 3,
+        "采购核心-安全评审操作流程.md": 2,
+        "采购核心-第三方数据处理补充说明.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 134.39,
+      "recall_at_3": 0.6667,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.8179
+    },
+    {
+      "case_id": "retrieval-v5-003",
+      "task_mode": "procurement_fit_review",
+      "query_style": "noisy",
+      "query": "业务说只是试验，但AI已有生产写权限和真实数据，应该触发什么审查？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-系统接入类采购补充要求.md"
+      ],
+      "relevant_documents": {
+        "采购核心-AI服务采购专项要求.md": 3,
+        "采购核心-安全评审操作流程.md": 2,
+        "采购核心-第三方数据处理补充说明.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 254.04,
+      "recall_at_3": 0.6667,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.8557
+    },
+    {
+      "case_id": "retrieval-v5-004",
+      "task_mode": "procurement_fit_review",
+      "query_style": "multi_signal",
+      "query": "候选AI厂商不披露底层模型，也不回答是否留存提示词，能继续吗？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-供应商准入办法.md"
+      ],
+      "relevant_documents": {
+        "采购核心-AI服务采购专项要求.md": 3,
+        "采购核心-安全评审操作流程.md": 2,
+        "采购核心-第三方数据处理补充说明.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 138.97,
+      "recall_at_3": 0.6667,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.8557
+    },
+    {
+      "case_id": "retrieval-v5-005",
+      "task_mode": "procurement_fit_review",
+      "query_style": "paraphrase",
+      "query": "离线处理公开政策的AI工具不保存输入，风险等级如何判断？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "relevant_documents": {
+        "采购核心-AI服务采购专项要求.md": 3,
+        "采购核心-安全评审操作流程.md": 2,
+        "采购核心-第三方数据处理补充说明.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 133.68,
+      "recall_at_3": 0.6667,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.8557
+    },
+    {
+      "case_id": "retrieval-v5-006",
+      "task_mode": "procurement_fit_review",
+      "query_style": "implicit",
+      "query": "什么证据才能证明一个软件采购确实只有单一来源？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-供应商准入办法.md",
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-供应商背景核验清单.md"
+      ],
+      "relevant_documents": {
+        "采购核心-竞争性比选与单一来源规则.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 198.48,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-007",
+      "task_mode": "procurement_fit_review",
+      "query_style": "noisy",
+      "query": "因为老板喜欢某品牌就不做比选，是否符合采购制度？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-供应商准入办法.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "relevant_documents": {
+        "采购核心-竞争性比选与单一来源规则.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 139.1,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.9558
+    },
+    {
+      "case_id": "retrieval-v5-008",
+      "task_mode": "procurement_fit_review",
+      "query_style": "multi_signal",
+      "query": "只有原厂能给既有系统续授权，单一来源材料应包含哪些部分？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-供应商准入办法.md",
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-供应商背景核验清单.md"
+      ],
+      "relevant_documents": {
+        "采购核心-竞争性比选与单一来源规则.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 184.6,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-009",
+      "task_mode": "procurement_fit_review",
+      "query_style": "paraphrase",
+      "query": "需求被拆为四个小合同分别下单，如何识别是否规避比选？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md",
+        "采购核心-供应商准入办法.md"
+      ],
+      "relevant_documents": {
+        "采购核心-竞争性比选与单一来源规则.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 217.61,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 1.0
+    },
+    {
+      "case_id": "retrieval-v5-010",
+      "task_mode": "procurement_fit_review",
+      "query_style": "implicit",
+      "query": "生产事故紧急指定供应商后，五个工作日内应补齐什么？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-供应商准入办法.md",
+        "采购核心-采购审批矩阵.md",
+        "采购核心-安全评审操作流程.md"
+      ],
+      "relevant_documents": {
+        "采购核心-竞争性比选与单一来源规则.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 98.45,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.2128
+    },
+    {
+      "case_id": "retrieval-v5-011",
+      "task_mode": "procurement_fit_review",
+      "query_style": "noisy",
+      "query": "订阅续期前怎样用席位活跃度、故障和涨价数据做决策？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-安全评审操作流程.md",
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "relevant_documents": {
+        "采购核心-软件续费与价格治理.md": 3,
+        "采购核心-预算例外处理说明.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 203.34,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-012",
+      "task_mode": "procurement_fit_review",
+      "query_style": "multi_signal",
+      "query": "100个账号实际长期只用40个，续费方案应如何调整？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-安全评审操作流程.md",
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-系统接入类采购补充要求.md"
+      ],
+      "relevant_documents": {
+        "采购核心-软件续费与价格治理.md": 3,
+        "采购核心-预算例外处理说明.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 196.47,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-013",
+      "task_mode": "procurement_fit_review",
+      "query_style": "paraphrase",
+      "query": "续约涨价12%并绑定最低三年消费，需要升级哪些评估？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-采购审批矩阵.md",
+        "采购核心-竞争性比选与单一来源规则.md"
+      ],
+      "relevant_documents": {
+        "采购核心-软件续费与价格治理.md": 3,
+        "采购核心-预算例外处理说明.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 145.85,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-014",
+      "task_mode": "procurement_fit_review",
+      "query_style": "implicit",
+      "query": "老供应商在新周期加入境外AI功能，为什么不能直接复用旧结论？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-供应商准入办法.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "relevant_documents": {
+        "采购核心-软件续费与价格治理.md": 3,
+        "采购核心-预算例外处理说明.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 143.88,
+      "recall_at_3": 0.0,
+      "reciprocal_rank": 0.0,
+      "ndcg_at_3": 0.0
+    },
+    {
+      "case_id": "retrieval-v5-015",
+      "task_mode": "procurement_fit_review",
+      "query_style": "noisy",
+      "query": "一次预付三年可打七折，但退出不退款，采购应怎么算总成本？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-采购审批矩阵.md",
+        "采购核心-供应商准入办法.md",
+        "采购核心-安全评审操作流程.md"
+      ],
+      "relevant_documents": {
+        "采购核心-软件续费与价格治理.md": 3,
+        "采购核心-预算例外处理说明.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 87.64,
+      "recall_at_3": 0.0,
+      "reciprocal_rank": 0.0,
+      "ndcg_at_3": 0.0
+    },
+    {
+      "case_id": "retrieval-v5-016",
+      "task_mode": "procurement_fit_review",
+      "query_style": "multi_signal",
+      "query": "软件项目的客观验收标准、缺陷等级和付款节点怎么绑定？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md",
+        "采购核心-供应商准入办法.md"
+      ],
+      "relevant_documents": {
+        "采购核心-验收变更与付款控制.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 150.4,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 1.0
+    },
+    {
+      "case_id": "retrieval-v5-017",
+      "task_mode": "procurement_fit_review",
+      "query_style": "paraphrase",
+      "query": "核心权限漏洞尚未关闭，供应商催开票付款，能否验收？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-安全评审操作流程.md",
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-系统接入类采购补充要求.md"
+      ],
+      "relevant_documents": {
+        "采购核心-验收变更与付款控制.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 182.76,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-018",
+      "task_mode": "procurement_fit_review",
+      "query_style": "implicit",
+      "query": "业务在聊天群确认追加需求和费用，缺什么才算正式变更？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-供应商准入办法.md",
+        "采购核心-采购审批矩阵.md",
+        "采购核心-验收变更与付款控制.md"
+      ],
+      "relevant_documents": {
+        "采购核心-验收变更与付款控制.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 87.0,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.6064
+    },
+    {
+      "case_id": "retrieval-v5-019",
+      "task_mode": "procurement_fit_review",
+      "query_style": "noisy",
+      "query": "非关键文案问题未修复时，附条件验收需要哪些书面证据？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md",
+        "采购核心-供应商准入办法.md"
+      ],
+      "relevant_documents": {
+        "采购核心-验收变更与付款控制.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 145.42,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 1.0
+    },
+    {
+      "case_id": "retrieval-v5-020",
+      "task_mode": "procurement_fit_review",
+      "query_style": "multi_signal",
+      "query": "为了消耗年度预算提前支付尚未验收的里程碑，违反什么控制？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-预算例外处理说明.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "relevant_documents": {
+        "采购核心-验收变更与付款控制.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 204.89,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.9558
+    },
+    {
+      "case_id": "retrieval-v5-021",
+      "task_mode": "legal_contract_review",
+      "query_style": "paraphrase",
+      "query": "数据处理附件只写业务需要，没列数据类型和期限，法务该补什么？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-数据处理协议条款基线.md",
+        "法务核心-数据处理供应商检查清单.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-数据处理协议条款基线.md",
+        "法务核心-数据处理供应商检查清单.md",
+        "法务核心-供应商回传红线协议.md"
+      ],
+      "relevant_documents": {
+        "法务核心-数据处理协议条款基线.md": 3,
+        "法务核心-数据处理供应商检查清单.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 83.12,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 1.0
+    },
+    {
+      "case_id": "retrieval-v5-022",
+      "task_mode": "legal_contract_review",
+      "query_style": "implicit",
+      "query": "服务结束后数据要多久删除、如何证明、备份如何处理？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-数据处理协议条款基线.md",
+        "法务核心-数据处理供应商检查清单.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-数据处理协议条款基线.md",
+        "法务核心-服务水平与业务连续性条款.md"
+      ],
+      "relevant_documents": {
+        "法务核心-数据处理协议条款基线.md": 3,
+        "法务核心-数据处理供应商检查清单.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 371.42,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-023",
+      "task_mode": "legal_contract_review",
+      "query_style": "noisy",
+      "query": "供应商背景代码和我方定制成果混在一起，知识产权条款怎么拆？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-AI数据与模型条款指引.md",
+        "法务核心-续约终止与退出迁移指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-知识产权与侵权赔偿指引.md": 3,
+        "法务核心-合同审查红线指引.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 83.0,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-024",
+      "task_mode": "legal_contract_review",
+      "query_style": "multi_signal",
+      "query": "AI训练素材侵权也被低额责任上限封顶，风险如何分配？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-标准主服务协议模板.md",
+        "法务核心-供应商回传红线协议.md"
+      ],
+      "relevant_documents": {
+        "法务核心-知识产权与侵权赔偿指引.md": 3,
+        "法务核心-合同审查红线指引.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 88.17,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-025",
+      "task_mode": "legal_contract_review",
+      "query_style": "paraphrase",
+      "query": "关键SaaS没有可用率、RTO和升级联系人，所谓尽力恢复够不够？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-服务水平与业务连续性条款.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-服务水平与业务连续性条款.md",
+        "法务核心-变更控制与验收条款指引.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-服务水平与业务连续性条款.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 84.11,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-026",
+      "task_mode": "legal_contract_review",
+      "query_style": "implicit",
+      "query": "连续未达SLA时只有下月服务抵扣，没有终止权，能接受吗？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-服务水平与业务连续性条款.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-服务水平与业务连续性条款.md",
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-跨境传输与子处理方规则.md"
+      ],
+      "relevant_documents": {
+        "法务核心-服务水平与业务连续性条款.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 94.52,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-027",
+      "task_mode": "legal_contract_review",
+      "query_style": "noisy",
+      "query": "取消续约窗口只有三天且自动锁定多年，应如何谈退出权？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "relevant_documents": {
+        "法务核心-续约终止与退出迁移指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 90.37,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-028",
+      "task_mode": "legal_contract_review",
+      "query_style": "multi_signal",
+      "query": "有便利终止但供应商拒绝标准格式导出，法务结论是什么？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-标准主服务协议模板.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-续约终止与退出迁移指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 83.57,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 1.0
+    },
+    {
+      "case_id": "retrieval-v5-029",
+      "task_mode": "legal_contract_review",
+      "query_style": "paraphrase",
+      "query": "合同没盖保密标识的资料就不保护，这一例外是否过宽？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-保密与信息安全附件基线.md",
+        "法务核心-数据处理供应商检查清单.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-保密与信息安全附件基线.md",
+        "法务核心-跨境传输与子处理方规则.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "relevant_documents": {
+        "法务核心-保密与信息安全附件基线.md": 3,
+        "法务核心-数据处理供应商检查清单.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 82.89,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-030",
+      "task_mode": "legal_contract_review",
+      "query_style": "implicit",
+      "query": "厂商坚持先完成事故调查再通知，为什么不符合24小时要求？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-保密与信息安全附件基线.md",
+        "法务核心-数据处理供应商检查清单.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-保密与信息安全附件基线.md",
+        "法务核心-标准主服务协议模板.md",
+        "法务核心-供应商回传红线协议.md"
+      ],
+      "relevant_documents": {
+        "法务核心-保密与信息安全附件基线.md": 3,
+        "法务核心-数据处理供应商检查清单.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 96.29,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-031",
+      "task_mode": "legal_contract_review",
+      "query_style": "noisy",
+      "query": "发票有部分争议时，未争议款与停服权应怎样约定？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-供应商回传红线协议.md",
+        "法务核心-适用法律与争议解决红线.md"
+      ],
+      "relevant_documents": {
+        "法务核心-付款税务与发票条款指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 96.93,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-032",
+      "task_mode": "legal_contract_review",
+      "query_style": "multi_signal",
+      "query": "供应商可每年任意涨价，我方不同意却不能退出，如何修改？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-合同审查红线指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "relevant_documents": {
+        "法务核心-付款税务与发票条款指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 108.26,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.9558
+    },
+    {
+      "case_id": "retrieval-v5-033",
+      "task_mode": "legal_contract_review",
+      "query_style": "paraphrase",
+      "query": "合同仅称数据遍布全球节点，却不列国家和分包商，缺什么？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-跨境传输与子处理方规则.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-跨境传输与子处理方规则.md",
+        "法务核心-数据处理供应商检查清单.md",
+        "法务核心-供应商回传红线协议.md"
+      ],
+      "relevant_documents": {
+        "法务核心-跨境传输与子处理方规则.md": 3,
+        "法务核心-数据处理协议条款基线.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 111.51,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-034",
+      "task_mode": "legal_contract_review",
+      "query_style": "implicit",
+      "query": "新增海外子处理方没有反对权也不能终止，风险是什么？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-跨境传输与子处理方规则.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-跨境传输与子处理方规则.md",
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-数据处理供应商检查清单.md"
+      ],
+      "relevant_documents": {
+        "法务核心-跨境传输与子处理方规则.md": 3,
+        "法务核心-数据处理协议条款基线.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 105.55,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-035",
+      "task_mode": "legal_contract_review",
+      "query_style": "noisy",
+      "query": "争议地点完全由对方临时决定，条款为何不可执行和不可预测？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-适用法律与争议解决红线.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-适用法律与争议解决红线.md",
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "relevant_documents": {
+        "法务核心-适用法律与争议解决红线.md": 3,
+        "法务核心-合同审查红线指引.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 99.91,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-036",
+      "task_mode": "legal_contract_review",
+      "query_style": "multi_signal",
+      "query": "合同要求先协商六十天，期间连泄露禁令都不能申请，合理吗？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-适用法律与争议解决红线.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-适用法律与争议解决红线.md",
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-服务水平与业务连续性条款.md"
+      ],
+      "relevant_documents": {
+        "法务核心-适用法律与争议解决红线.md": 3,
+        "法务核心-合同审查红线指引.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 106.33,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-037",
+      "task_mode": "legal_contract_review",
+      "query_style": "paraphrase",
+      "query": "供应商默认保留所有提示词用于基础模型优化，应加入什么限制？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-AI数据与模型条款指引.md",
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-AI数据与模型条款指引.md",
+        "法务核心-数据处理协议条款基线.md",
+        "法务核心-跨境传输与子处理方规则.md"
+      ],
+      "relevant_documents": {
+        "法务核心-AI数据与模型条款指引.md": 3,
+        "法务核心-知识产权与侵权赔偿指引.md": 2,
+        "法务核心-数据处理协议条款基线.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 111.49,
+      "recall_at_3": 0.6667,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.8557
+    },
+    {
+      "case_id": "retrieval-v5-038",
+      "task_mode": "legal_contract_review",
+      "query_style": "implicit",
+      "query": "高影响AI可无通知换模型并自动执行，人工监督条款如何设计？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-AI数据与模型条款指引.md",
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-AI数据与模型条款指引.md",
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "relevant_documents": {
+        "法务核心-AI数据与模型条款指引.md": 3,
+        "法务核心-知识产权与侵权赔偿指引.md": 2,
+        "法务核心-数据处理协议条款基线.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 111.26,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 1.0
+    },
+    {
+      "case_id": "retrieval-v5-039",
+      "task_mode": "legal_contract_review",
+      "query_style": "noisy",
+      "query": "上线即默示验收且不再接受缺陷申诉，这类条款怎么改？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-变更控制与验收条款指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-变更控制与验收条款指引.md",
+        "法务核心-合同审查红线指引.md",
+        "法务核心-适用法律与争议解决红线.md"
+      ],
+      "relevant_documents": {
+        "法务核心-变更控制与验收条款指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 102.59,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-040",
+      "task_mode": "legal_contract_review",
+      "query_style": "multi_signal",
+      "query": "重大缺陷未修复前的验收、付款和救济权应如何约定？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-变更控制与验收条款指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "hybrid_rrf",
+      "returned_titles": [
+        "法务核心-变更控制与验收条款指引.md",
+        "法务核心-服务水平与业务连续性条款.md",
+        "法务核心-续约终止与退出迁移指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-变更控制与验收条款指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "hybrid_rrf",
+      "strategy_reason": "explicit_plan",
+      "latency_ms": 100.04,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-001",
+      "task_mode": "procurement_fit_review",
+      "query_style": "paraphrase",
+      "query": "准备采购能读取内部知识库的生成式AI，除了数据流还必须审查哪些模型风险？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-安全评审操作流程.md",
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "relevant_documents": {
+        "采购核心-AI服务采购专项要求.md": 3,
+        "采购核心-安全评审操作流程.md": 2,
+        "采购核心-第三方数据处理补充说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 36.45,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.858
+    },
+    {
+      "case_id": "retrieval-v5-002",
+      "task_mode": "procurement_fit_review",
+      "query_style": "implicit",
+      "query": "简历打分AI要直接决定是否进入面试，这个采购边界在哪里？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-供应商准入办法.md"
+      ],
+      "relevant_documents": {
+        "采购核心-AI服务采购专项要求.md": 3,
+        "采购核心-安全评审操作流程.md": 2,
+        "采购核心-第三方数据处理补充说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 39.1,
+      "recall_at_3": 0.6667,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.8557
+    },
+    {
+      "case_id": "retrieval-v5-003",
+      "task_mode": "procurement_fit_review",
+      "query_style": "noisy",
+      "query": "业务说只是试验，但AI已有生产写权限和真实数据，应该触发什么审查？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-系统接入类采购补充要求.md"
+      ],
+      "relevant_documents": {
+        "采购核心-AI服务采购专项要求.md": 3,
+        "采购核心-安全评审操作流程.md": 2,
+        "采购核心-第三方数据处理补充说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 42.16,
+      "recall_at_3": 0.6667,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.8557
+    },
+    {
+      "case_id": "retrieval-v5-004",
+      "task_mode": "procurement_fit_review",
+      "query_style": "multi_signal",
+      "query": "候选AI厂商不披露底层模型，也不回答是否留存提示词，能继续吗？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-供应商准入办法.md",
+        "采购核心-安全评审操作流程.md"
+      ],
+      "relevant_documents": {
+        "采购核心-AI服务采购专项要求.md": 3,
+        "采购核心-安全评审操作流程.md": 2,
+        "采购核心-第三方数据处理补充说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 37.75,
+      "recall_at_3": 0.6667,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.8179
+    },
+    {
+      "case_id": "retrieval-v5-005",
+      "task_mode": "procurement_fit_review",
+      "query_style": "paraphrase",
+      "query": "离线处理公开政策的AI工具不保存输入，风险等级如何判断？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-系统接入类采购补充要求.md",
+        "采购核心-采购升级判断案例集.md"
+      ],
+      "relevant_documents": {
+        "采购核心-AI服务采购专项要求.md": 3,
+        "采购核心-安全评审操作流程.md": 2,
+        "采购核心-第三方数据处理补充说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 40.58,
+      "recall_at_3": 0.3333,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.6735
+    },
+    {
+      "case_id": "retrieval-v5-006",
+      "task_mode": "procurement_fit_review",
+      "query_style": "implicit",
+      "query": "什么证据才能证明一个软件采购确实只有单一来源？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-供应商准入办法.md",
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-供应商背景核验清单.md"
+      ],
+      "relevant_documents": {
+        "采购核心-竞争性比选与单一来源规则.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 36.51,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-007",
+      "task_mode": "procurement_fit_review",
+      "query_style": "noisy",
+      "query": "因为老板喜欢某品牌就不做比选，是否符合采购制度？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-供应商准入办法.md",
+        "采购核心-第三方数据处理补充说明.md"
+      ],
+      "relevant_documents": {
+        "采购核心-竞争性比选与单一来源规则.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 36.05,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-008",
+      "task_mode": "procurement_fit_review",
+      "query_style": "multi_signal",
+      "query": "只有原厂能给既有系统续授权，单一来源材料应包含哪些部分？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-供应商准入办法.md",
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-供应商背景核验清单.md"
+      ],
+      "relevant_documents": {
+        "采购核心-竞争性比选与单一来源规则.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 38.01,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-009",
+      "task_mode": "procurement_fit_review",
+      "query_style": "paraphrase",
+      "query": "需求被拆为四个小合同分别下单，如何识别是否规避比选？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "relevant_documents": {
+        "采购核心-竞争性比选与单一来源规则.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 36.34,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 1.0
+    },
+    {
+      "case_id": "retrieval-v5-010",
+      "task_mode": "procurement_fit_review",
+      "query_style": "implicit",
+      "query": "生产事故紧急指定供应商后，五个工作日内应补齐什么？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-供应商准入办法.md",
+        "采购核心-采购审批矩阵.md",
+        "采购核心-安全评审操作流程.md"
+      ],
+      "relevant_documents": {
+        "采购核心-竞争性比选与单一来源规则.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 26.15,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.2128
+    },
+    {
+      "case_id": "retrieval-v5-011",
+      "task_mode": "procurement_fit_review",
+      "query_style": "noisy",
+      "query": "订阅续期前怎样用席位活跃度、故障和涨价数据做决策？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-安全评审操作流程.md",
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-竞争性比选与单一来源规则.md"
+      ],
+      "relevant_documents": {
+        "采购核心-软件续费与价格治理.md": 3,
+        "采购核心-预算例外处理说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 35.77,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-012",
+      "task_mode": "procurement_fit_review",
+      "query_style": "multi_signal",
+      "query": "100个账号实际长期只用40个，续费方案应如何调整？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-安全评审操作流程.md",
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-系统接入类采购补充要求.md"
+      ],
+      "relevant_documents": {
+        "采购核心-软件续费与价格治理.md": 3,
+        "采购核心-预算例外处理说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 41.97,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-013",
+      "task_mode": "procurement_fit_review",
+      "query_style": "paraphrase",
+      "query": "续约涨价12%并绑定最低三年消费，需要升级哪些评估？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-竞争性比选与单一来源规则.md",
+        "采购核心-验收变更与付款控制.md"
+      ],
+      "relevant_documents": {
+        "采购核心-软件续费与价格治理.md": 3,
+        "采购核心-预算例外处理说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 29.85,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-014",
+      "task_mode": "procurement_fit_review",
+      "query_style": "implicit",
+      "query": "老供应商在新周期加入境外AI功能，为什么不能直接复用旧结论？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-AI服务采购专项要求.md",
+        "采购核心-供应商准入办法.md",
+        "采购核心-软件续费与价格治理.md"
+      ],
+      "relevant_documents": {
+        "采购核心-软件续费与价格治理.md": 3,
+        "采购核心-预算例外处理说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 44.26,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.3333,
+      "ndcg_at_3": 0.3936
+    },
+    {
+      "case_id": "retrieval-v5-015",
+      "task_mode": "procurement_fit_review",
+      "query_style": "noisy",
+      "query": "一次预付三年可打七折，但退出不退款，采购应怎么算总成本？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-软件续费与价格治理.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-供应商准入办法.md",
+        "采购核心-安全评审操作流程.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "relevant_documents": {
+        "采购核心-软件续费与价格治理.md": 3,
+        "采购核心-预算例外处理说明.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 28.64,
+      "recall_at_3": 0.0,
+      "reciprocal_rank": 0.0,
+      "ndcg_at_3": 0.0
+    },
+    {
+      "case_id": "retrieval-v5-016",
+      "task_mode": "procurement_fit_review",
+      "query_style": "multi_signal",
+      "query": "软件项目的客观验收标准、缺陷等级和付款节点怎么绑定？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md",
+        "采购核心-小额SaaS快速引入指引.md"
+      ],
+      "relevant_documents": {
+        "采购核心-验收变更与付款控制.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 42.78,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 1.0
+    },
+    {
+      "case_id": "retrieval-v5-017",
+      "task_mode": "procurement_fit_review",
+      "query_style": "paraphrase",
+      "query": "核心权限漏洞尚未关闭，供应商催开票付款，能否验收？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-安全评审操作流程.md",
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-系统接入类采购补充要求.md"
+      ],
+      "relevant_documents": {
+        "采购核心-验收变更与付款控制.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 44.62,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-018",
+      "task_mode": "procurement_fit_review",
+      "query_style": "implicit",
+      "query": "业务在聊天群确认追加需求和费用，缺什么才算正式变更？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-供应商准入办法.md",
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-预算例外处理说明.md"
+      ],
+      "relevant_documents": {
+        "采购核心-验收变更与付款控制.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 36.7,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.5,
+      "ndcg_at_3": 0.4966
+    },
+    {
+      "case_id": "retrieval-v5-019",
+      "task_mode": "procurement_fit_review",
+      "query_style": "noisy",
+      "query": "非关键文案问题未修复时，附条件验收需要哪些书面证据？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md",
+        "采购核心-供应商准入办法.md"
+      ],
+      "relevant_documents": {
+        "采购核心-验收变更与付款控制.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 36.8,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 1.0
+    },
+    {
+      "case_id": "retrieval-v5-020",
+      "task_mode": "procurement_fit_review",
+      "query_style": "multi_signal",
+      "query": "为了消耗年度预算提前支付尚未验收的里程碑，违反什么控制？",
+      "split": "frozen_test",
+      "difficulty": "hard",
+      "source_basis": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "采购核心-验收变更与付款控制.md",
+        "采购核心-预算例外处理说明.md",
+        "采购核心-采购审批矩阵.md"
+      ],
+      "relevant_documents": {
+        "采购核心-验收变更与付款控制.md": 3,
+        "采购核心-采购审批矩阵.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 42.97,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.9558
+    },
+    {
+      "case_id": "retrieval-v5-021",
+      "task_mode": "legal_contract_review",
+      "query_style": "paraphrase",
+      "query": "数据处理附件只写业务需要，没列数据类型和期限，法务该补什么？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-数据处理协议条款基线.md",
+        "法务核心-数据处理供应商检查清单.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-数据处理协议条款基线.md",
+        "法务核心-数据处理供应商检查清单.md",
+        "法务核心-供应商回传红线协议.md"
+      ],
+      "relevant_documents": {
+        "法务核心-数据处理协议条款基线.md": 3,
+        "法务核心-数据处理供应商检查清单.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 36.99,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 1.0
+    },
+    {
+      "case_id": "retrieval-v5-022",
+      "task_mode": "legal_contract_review",
+      "query_style": "implicit",
+      "query": "服务结束后数据要多久删除、如何证明、备份如何处理？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-数据处理协议条款基线.md",
+        "法务核心-数据处理供应商检查清单.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-标准主服务协议模板.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "relevant_documents": {
+        "法务核心-数据处理协议条款基线.md": 3,
+        "法务核心-数据处理供应商检查清单.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 31.48,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 0.3333,
+      "ndcg_at_3": 0.3936
+    },
+    {
+      "case_id": "retrieval-v5-023",
+      "task_mode": "legal_contract_review",
+      "query_style": "noisy",
+      "query": "供应商背景代码和我方定制成果混在一起，知识产权条款怎么拆？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-AI数据与模型条款指引.md",
+        "法务核心-续约终止与退出迁移指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-知识产权与侵权赔偿指引.md": 3,
+        "法务核心-合同审查红线指引.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 30.63,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-024",
+      "task_mode": "legal_contract_review",
+      "query_style": "multi_signal",
+      "query": "AI训练素材侵权也被低额责任上限封顶，风险如何分配？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-标准主服务协议模板.md",
+        "法务核心-供应商回传红线协议.md"
+      ],
+      "relevant_documents": {
+        "法务核心-知识产权与侵权赔偿指引.md": 3,
+        "法务核心-合同审查红线指引.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 43.21,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-025",
+      "task_mode": "legal_contract_review",
+      "query_style": "paraphrase",
+      "query": "关键SaaS没有可用率、RTO和升级联系人，所谓尽力恢复够不够？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-服务水平与业务连续性条款.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-服务水平与业务连续性条款.md",
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-适用法律与争议解决红线.md"
+      ],
+      "relevant_documents": {
+        "法务核心-服务水平与业务连续性条款.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 41.88,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-026",
+      "task_mode": "legal_contract_review",
+      "query_style": "implicit",
+      "query": "连续未达SLA时只有下月服务抵扣，没有终止权，能接受吗？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-服务水平与业务连续性条款.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-服务水平与业务连续性条款.md",
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-跨境传输与子处理方规则.md"
+      ],
+      "relevant_documents": {
+        "法务核心-服务水平与业务连续性条款.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 35.47,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-027",
+      "task_mode": "legal_contract_review",
+      "query_style": "noisy",
+      "query": "取消续约窗口只有三天且自动锁定多年，应如何谈退出权？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-AI数据与模型条款指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-续约终止与退出迁移指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 42.56,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-028",
+      "task_mode": "legal_contract_review",
+      "query_style": "multi_signal",
+      "query": "有便利终止但供应商拒绝标准格式导出，法务结论是什么？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-标准主服务协议模板.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-续约终止与退出迁移指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 41.05,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 1.0
+    },
+    {
+      "case_id": "retrieval-v5-029",
+      "task_mode": "legal_contract_review",
+      "query_style": "paraphrase",
+      "query": "合同没盖保密标识的资料就不保护，这一例外是否过宽？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-保密与信息安全附件基线.md",
+        "法务核心-数据处理供应商检查清单.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-保密与信息安全附件基线.md",
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-保密与信息安全附件基线.md": 3,
+        "法务核心-数据处理供应商检查清单.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 33.46,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-030",
+      "task_mode": "legal_contract_review",
+      "query_style": "implicit",
+      "query": "厂商坚持先完成事故调查再通知，为什么不符合24小时要求？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-保密与信息安全附件基线.md",
+        "法务核心-数据处理供应商检查清单.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-保密与信息安全附件基线.md",
+        "法务核心-变更控制与验收条款指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "relevant_documents": {
+        "法务核心-保密与信息安全附件基线.md": 3,
+        "法务核心-数据处理供应商检查清单.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 48.66,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-031",
+      "task_mode": "legal_contract_review",
+      "query_style": "noisy",
+      "query": "发票有部分争议时，未争议款与停服权应怎样约定？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-供应商回传红线协议.md",
+        "法务核心-适用法律与争议解决红线.md"
+      ],
+      "relevant_documents": {
+        "法务核心-付款税务与发票条款指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 30.95,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-032",
+      "task_mode": "legal_contract_review",
+      "query_style": "multi_signal",
+      "query": "供应商可每年任意涨价，我方不同意却不能退出，如何修改？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-付款税务与发票条款指引.md",
+        "法务核心-合同审查红线指引.md",
+        "法务核心-知识产权与侵权赔偿指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-付款税务与发票条款指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 49.6,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-033",
+      "task_mode": "legal_contract_review",
+      "query_style": "paraphrase",
+      "query": "合同仅称数据遍布全球节点，却不列国家和分包商，缺什么？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-跨境传输与子处理方规则.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-跨境传输与子处理方规则.md",
+        "法务核心-数据处理供应商检查清单.md",
+        "法务核心-供应商回传红线协议.md"
+      ],
+      "relevant_documents": {
+        "法务核心-跨境传输与子处理方规则.md": 3,
+        "法务核心-数据处理协议条款基线.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 34.6,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-034",
+      "task_mode": "legal_contract_review",
+      "query_style": "implicit",
+      "query": "新增海外子处理方没有反对权也不能终止，风险是什么？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-跨境传输与子处理方规则.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-跨境传输与子处理方规则.md",
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "relevant_documents": {
+        "法务核心-跨境传输与子处理方规则.md": 3,
+        "法务核心-数据处理协议条款基线.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 48.74,
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.9558
+    },
+    {
+      "case_id": "retrieval-v5-035",
+      "task_mode": "legal_contract_review",
+      "query_style": "noisy",
+      "query": "争议地点完全由对方临时决定，条款为何不可执行和不可预测？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-适用法律与争议解决红线.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-适用法律与争议解决红线.md",
+        "法务核心-数据处理协议条款基线.md",
+        "法务核心-付款税务与发票条款指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-适用法律与争议解决红线.md": 3,
+        "法务核心-合同审查红线指引.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 41.13,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-036",
+      "task_mode": "legal_contract_review",
+      "query_style": "multi_signal",
+      "query": "合同要求先协商六十天，期间连泄露禁令都不能申请，合理吗？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-适用法律与争议解决红线.md",
+        "法务核心-合同审查红线指引.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-适用法律与争议解决红线.md",
+        "法务核心-服务水平与业务连续性条款.md",
+        "法务核心-保密与信息安全附件基线.md"
+      ],
+      "relevant_documents": {
+        "法务核心-适用法律与争议解决红线.md": 3,
+        "法务核心-合同审查红线指引.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 37.72,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-037",
+      "task_mode": "legal_contract_review",
+      "query_style": "paraphrase",
+      "query": "供应商默认保留所有提示词用于基础模型优化，应加入什么限制？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-AI数据与模型条款指引.md",
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-AI数据与模型条款指引.md",
+        "法务核心-数据处理协议条款基线.md",
+        "法务核心-跨境传输与子处理方规则.md"
+      ],
+      "relevant_documents": {
+        "法务核心-AI数据与模型条款指引.md": 3,
+        "法务核心-知识产权与侵权赔偿指引.md": 2,
+        "法务核心-数据处理协议条款基线.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 49.59,
+      "recall_at_3": 0.6667,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.8557
+    },
+    {
+      "case_id": "retrieval-v5-038",
+      "task_mode": "legal_contract_review",
+      "query_style": "implicit",
+      "query": "高影响AI可无通知换模型并自动执行，人工监督条款如何设计？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-AI数据与模型条款指引.md",
+        "法务核心-知识产权与侵权赔偿指引.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-AI数据与模型条款指引.md",
+        "法务核心-续约终止与退出迁移指引.md",
+        "法务核心-知识产权与侵权赔偿指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-AI数据与模型条款指引.md": 3,
+        "法务核心-知识产权与侵权赔偿指引.md": 2,
+        "法务核心-数据处理协议条款基线.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 34.0,
+      "recall_at_3": 0.6667,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.8179
+    },
+    {
+      "case_id": "retrieval-v5-039",
+      "task_mode": "legal_contract_review",
+      "query_style": "noisy",
+      "query": "上线即默示验收且不再接受缺陷申诉，这类条款怎么改？",
+      "split": "frozen_test",
+      "difficulty": "easy",
+      "source_basis": [
+        "法务核心-变更控制与验收条款指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-变更控制与验收条款指引.md",
+        "法务核心-适用法律与争议解决红线.md",
+        "法务核心-数据处理协议条款基线.md"
+      ],
+      "relevant_documents": {
+        "法务核心-变更控制与验收条款指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 47.49,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    },
+    {
+      "case_id": "retrieval-v5-040",
+      "task_mode": "legal_contract_review",
+      "query_style": "multi_signal",
+      "query": "重大缺陷未修复前的验收、付款和救济权应如何约定？",
+      "split": "frozen_test",
+      "difficulty": "medium",
+      "source_basis": [
+        "法务核心-变更控制与验收条款指引.md",
+        "法务核心-标准主服务协议模板.md"
+      ],
+      "pipeline": "adaptive",
+      "returned_titles": [
+        "法务核心-变更控制与验收条款指引.md",
+        "法务核心-服务水平与业务连续性条款.md",
+        "法务核心-付款税务与发票条款指引.md"
+      ],
+      "relevant_documents": {
+        "法务核心-变更控制与验收条款指引.md": 3,
+        "法务核心-标准主服务协议模板.md": 2
+      },
+      "selected_strategy": "bm25_only",
+      "strategy_reason": "high_confidence_lexical_match",
+      "latency_ms": 49.87,
+      "recall_at_3": 0.5,
+      "reciprocal_rank": 1.0,
+      "ndcg_at_3": 0.7872
+    }
+  ]
+}

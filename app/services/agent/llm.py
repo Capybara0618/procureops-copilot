@@ -171,6 +171,8 @@ class LLMClient(LLMProvider):
         source_type_hints.extend(str(item) for item in context.get("source_type_hints", []) if str(item).strip())
         if task_mode == "procurement_fit_review":
             document_hints.extend(self._derive_procurement_document_hints(query))
+        elif task_mode == "legal_contract_review":
+            document_hints.extend(self._derive_legal_document_hints(query))
         ranking_query = query_variants[0] if query_variants else query
         plan: dict[str, object] = {
             "task_mode": task_mode,
@@ -640,16 +642,40 @@ class LLMClient(LLMProvider):
             return []
 
         variants: list[str] = []
-        if any(term in normalized for term in ("报价", "预算", "超过", "批的钱", "金额", "谁确认")):
+        if any(term in normalized for term in ("报价", "预算", "超过", "超预算", "批的钱", "金额", "谁确认")):
             variants.append("预算例外 超预算审批 采购审批矩阵 审批层级 重新议价")
-        if any(term in normalized for term in ("客户", "员工", "业务记录", "用户工单", "联系方式", "资料", "数据")):
+        if any(
+            term in normalized
+            for term in ("客户", "员工", "业务记录", "用户工单", "联系方式", "资料", "数据", "存储", "删除", "分包")
+        ):
             variants.append("数据处理 隐私材料 安全评审 数据存储 数据流 安全事件通知")
-        if any(term in normalized for term in ("接口", "账号", "内部系统", "内部流程", "接入", "权限")):
+        if any(
+            term in normalized
+            for term in ("接口", "API", "SSO", "插件", "日志", "账号", "内部系统", "内部流程", "接入", "权限")
+        ):
             variants.append("系统接入 接口权限 安全评审 架构图 数据流说明")
         if any(term in normalized for term in ("截图", "转发", "二手", "来源", "主体", "官网", "线索")):
             variants.append("供应商主体核验 可追溯公开来源 供应商背景核验 正式产品资料")
         if any(term in normalized for term in ("通用", "泛", "表单", "任务流", "协作", "专业场景", "匹配")):
             variants.append("服务能力 业务适配 外包服务类供应商筛选 产品能力说明")
+        if any(term in normalized for term in ("外包", "驻场", "工作室", "培训", "线下服务", "换人", "人员")):
+            variants.append("外包服务供应商 人员稳定 交付边界 保密 替换机制")
+        if any(term in normalized for term in ("试用", "POC", "免费", "生产环境", "持续使用", "转正式")):
+            variants.append("试用转正式采购 生产环境 真实数据 持续使用 付费承诺")
+        if any(term in normalized for term in ("常见问题", "补交", "报价单", "发起准入")):
+            variants.append("采购常见问答 供应商准入 材料补交")
+        if any(term in normalized for term in ("审批", "签约", "下单", "口头同意", "加签")):
+            variants.append("采购审批矩阵 审批层级 例外加签")
+        if any(term in normalized for term in ("小额", "几千", "一万", "快速通道", "快速引入")):
+            variants.append("小额SaaS快速引入 适用边界")
+        if any(term in normalized.lower() for term in ("ai", "模型", "训练", "提示词", "自动决策")):
+            variants.append("AI服务采购 模型来源 训练用途 人工复核 提示词注入")
+        if any(term in normalized for term in ("单一来源", "三家", "比选", "市场扫描", "不可替代", "拆单")):
+            variants.append("竞争性比选 单一来源 不可替代性 市场扫描 价格合理性")
+        if any(term in normalized for term in ("续费", "席位", "使用率", "涨价", "多年预付", "锁定")):
+            variants.append("软件续费 使用率 价格治理 范围变化 退出计划")
+        if any(term in normalized for term in ("验收", "里程碑", "开票", "变更单", "缺陷", "验收款")):
+            variants.append("验收标准 里程碑付款 需求变更 缺陷控制")
         if any(term in normalized for term in ("完整", "低风险", "常规", "不接", "不看")):
             variants.append("供应商准入 基础准入材料 小额SaaS 快速引入")
         return list(dict.fromkeys(variants))[:4]
@@ -658,19 +684,60 @@ class LLMClient(LLMProvider):
     def _derive_procurement_document_hints(query: str) -> list[str]:
         normalized = " ".join(str(query).split())
         hints: list[str] = []
-        if any(term in normalized for term in ("报价", "预算", "超过", "批的钱", "金额", "谁确认")):
+        if any(term in normalized for term in ("报价", "预算", "超过", "超预算", "批的钱", "金额", "谁确认")):
             hints.extend(["预算例外处理说明", "采购审批矩阵"])
-        if any(term in normalized for term in ("客户", "员工", "业务记录", "用户工单", "联系方式", "资料", "数据")):
+        if any(
+            term in normalized
+            for term in ("客户", "员工", "业务记录", "用户工单", "联系方式", "资料", "数据", "存储", "删除", "分包")
+        ):
             hints.extend(["安全评审操作流程", "第三方数据处理补充说明"])
-        if any(term in normalized for term in ("接口", "账号", "内部系统", "内部流程", "接入", "权限")):
+        if any(
+            term in normalized
+            for term in ("接口", "API", "SSO", "插件", "日志", "账号", "内部系统", "内部流程", "接入", "权限")
+        ):
             hints.extend(["系统接入类采购补充要求", "安全评审操作流程"])
         if any(term in normalized for term in ("截图", "转发", "二手", "来源", "主体", "官网", "线索")):
             hints.extend(["供应商背景核验清单", "供应商准入办法"])
         if any(term in normalized for term in ("通用", "泛", "表单", "任务流", "协作", "专业场景", "匹配")):
             hints.extend(["外包与服务类供应商筛选要点", "供应商准入办法"])
+        if any(term in normalized for term in ("外包", "驻场", "工作室", "培训", "线下服务", "换人", "人员")):
+            hints.extend(["外包与服务类供应商筛选要点", "供应商准入办法"])
+        if any(term in normalized for term in ("试用", "POC", "免费", "生产环境", "持续使用", "转正式")):
+            hints.extend(["试用转正式采购规则", "采购升级判断案例集"])
+        if any(term in normalized for term in ("常见问题", "补交", "报价单", "发起准入")):
+            hints.extend(["常见问答", "供应商准入办法"])
+        if any(term in normalized for term in ("审批", "签约", "下单", "口头同意", "加签")):
+            hints.extend(["采购审批矩阵"])
+        if any(term in normalized for term in ("小额", "几千", "一万", "快速通道", "快速引入")):
+            hints.extend(["小额SaaS快速引入指引"])
+        if any(term in normalized.lower() for term in ("ai", "模型", "训练", "提示词", "自动决策")):
+            hints.extend(["AI服务采购专项要求"])
+        if any(term in normalized for term in ("单一来源", "三家", "比选", "市场扫描", "不可替代", "拆单")):
+            hints.extend(["竞争性比选与单一来源规则"])
+        if any(term in normalized for term in ("续费", "席位", "使用率", "涨价", "多年预付", "锁定")):
+            hints.extend(["软件续费与价格治理"])
+        if any(term in normalized for term in ("验收", "里程碑", "开票", "变更单", "缺陷", "验收款")):
+            hints.extend(["验收变更与付款控制"])
         if any(term in normalized for term in ("完整", "低风险", "常规", "不接", "不看")):
             hints.extend(["供应商准入办法", "小额SaaS快速引入指引"])
         return list(dict.fromkeys(hints))
+
+    @staticmethod
+    def _derive_legal_document_hints(query: str) -> list[str]:
+        normalized = " ".join(str(query).split()).lower()
+        topic_hints = (
+            (("处理目的", "保存期限", "dpa", "删除证明"), "数据处理协议条款基线"),
+            (("知识产权", "侵权", "定制成果", "训练素材"), "知识产权与侵权赔偿指引"),
+            (("sla", "可用性", "rto", "恢复", "服务抵扣"), "服务水平与业务连续性条款"),
+            (("自动续约", "退出", "迁移", "便利终止"), "续约终止与退出迁移指引"),
+            (("保密", "多因素", "根因分析"), "保密与信息安全附件基线"),
+            (("发票", "付款", "税", "涨价", "停服"), "付款税务与发票条款指引"),
+            (("子处理", "分包", "存储国家", "跨境", "全球基础设施"), "跨境传输与子处理方规则"),
+            (("适用法律", "法院", "仲裁", "禁令", "争议"), "适用法律与争议解决红线"),
+            (("ai", "模型", "提示词", "自动执行", "人工复核"), "AI数据与模型条款指引"),
+            (("变更", "验收", "默示", "缺陷"), "变更控制与验收条款指引"),
+        )
+        return [hint for markers, hint in topic_hints if any(marker in normalized for marker in markers)]
 
     def compose_answer(
         self,
@@ -1224,6 +1291,7 @@ class LLMClient(LLMProvider):
 
         deduplicated: list[dict[str, object]] = []
         seen: set[tuple[str, str]] = set()
+        inspection_seen = False
         for item in plan:
             text = " ".join(
                 [
@@ -1238,7 +1306,12 @@ class LLMClient(LLMProvider):
                 (name for name, markers in topic_markers if any(marker in text for marker in markers)),
                 str(item.get("question", "")).strip().lower(),
             )
-            key = (topic, str(item.get("recommended_tool", "")))
+            tool_name = str(item.get("recommended_tool", ""))
+            if tool_name.startswith("inspect_"):
+                if inspection_seen:
+                    continue
+                inspection_seen = True
+            key = (topic, tool_name)
             if key in seen:
                 continue
             seen.add(key)
@@ -1345,7 +1418,10 @@ class LLMClient(LLMProvider):
                 (("试用", "poc", "生产环境", "真实环境"), ("试用转正式",)),
                 (("销售微信", "官网", "主体", "来源"), ("主体与来源", "背景核验")),
                 (("预算", "报价", "超预算"), ("预算与审批", "预算例外")),
-                (("api", "接口", "系统接入", "权限"), ("系统接入与权限",)),
+                (
+                    ("api", "接口", "系统接入", "权限", "sso", "插件", "内部页面"),
+                    ("系统接入与权限",),
+                ),
                 (("客户数据", "数据处理", "跨境"), ("数据处理与跨境",)),
             ]
             if task_mode == "procurement_fit_review"
