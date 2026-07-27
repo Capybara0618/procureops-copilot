@@ -63,13 +63,16 @@ def build_investigation_ledger(
         retrieved_supported = bool(selected) and best_score >= 0.12
         blocked = declared_status == "blocked"
         supported = directly_supported or retrieved_supported
-        supported_count += int(supported)
-        blocked_count += int(blocked)
 
-        if supported:
-            status = "supported"
-        elif blocked:
+        # A tool-level block is authoritative. Retrieved text may explain the
+        # policy around a missing source fact, but it cannot turn that missing
+        # fact into observed evidence or count the same investigation twice.
+        if blocked:
             status = "blocked"
+            blocked_count += 1
+        elif supported:
+            status = "supported"
+            supported_count += 1
         else:
             status = "missing"
 

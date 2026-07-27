@@ -1,144 +1,165 @@
-# 评测方法
+# 评测方法与真实结果
 
-## 为什么不只看“回答像不像”
+本项目把三类问题分开评测：
 
-采购和法务问答至少包含四个独立问题：有没有召回正确制度、有没有提供证据、关键结论是否出现、系统动作是否正确。因此项目不使用一个模糊总分代替所有质量维度。
+1. 检索能否找到正确制度；
+2. Agent 是否选择了正确动作、工具和证据；
+3. 业务状态机与安全边界是否稳定。
 
-## 在线可运行指标
+因此不会用一个“准确率”混合检索、模型生成和确定性规则，也不会把合成契约集的 100% 描述成开放世界准确率。
 
-| 指标 | 分母与含义 |
-|---|---|
-| `recall_at_k` | 评测样本中，期望文档出现在 Top-K 引用里的比例 |
-| `citation_coverage` | 至少返回一条引用的样本比例 |
-| `answer_action_accuracy` | `answer / clarify / refuse` 与样本期望动作完全一致的比例 |
-| `answer_keypoint_coverage` | 每个样本要求出现的关键答案点覆盖率，再对样本求平均 |
-| `grounded_token_coverage` | 回答 Token 在引用证据中的覆盖比例，是可解释代理指标，不冒充人工事实一致性 |
-| `pass_rate` | 同时满足文档召回、引用、动作和关键点阈值的样本比例 |
+## 版本化数据
 
-Agentic RAG 还单独观察以下过程指标，避免只凭最终答案宣称“会自主规划”：
+| 数据集 | 数量 | 目的 | 主要字段 |
+| --- | ---: | --- | --- |
+| `data/evaluation/retrieval_benchmark_v2.jsonl` | 32 | 采购/法务双领域检索 | query style、1–3 级文档相关性、标注理由 |
+| `data/evaluation/agentic_rag_benchmark_v1.jsonl` | 12 | 端到端 Agent 行为 | 业务事实、期望动作、必需/禁用工具、证据组 |
+| `app/services/evaluation/procurement_review_cases.py` | 100 | 采购业务契约回归 | 风险标签、材料缺口、动作与关键点 |
 
-| 指标 | 含义 |
-|---|---|
-| `average_investigation_count` | 每次运行根据实际输入生成的调查项数量 |
-| `evidence_ledger_coverage` | 有证据支持的调查项占全部调查项的比例 |
-| `replan_trigger_accuracy` | 有真实证据缺口时触发重规划、证据充分时不误触发的比例 |
-| `recovery_rate` | 首轮证据不足的样本中，重规划后达到回答门槛的比例 |
-| `budget_compliance` | 检索轮次、工具调用数和 Top-K 没有越过运行预算的比例 |
+前两个数据集由单人依据仓库内制度手工编写和标注，运行时记录数据 SHA-256 与知识文件 manifest。它们适合发现回归和支撑作品集论证，但规模、标注人数和分布都不足以代表真实企业流量。
 
-这些过程字段保存在 Trace 的 `investigation_plan`、`observations`、`plan_revision`、`evidence_ledger`、`execution_budget` 与 `budget_usage` 中。当前自动化测试覆盖输入驱动规划、逐步动作切换、观察充分性、缺口重规划、领域工具隔离和预算停止；对外发布新的百分比前仍需运行并固化独立 Agentic 留出集，不能从单元测试数量推导模型泛化能力。
+## 检索评测
 
-默认启动会幂等写入 10 个 Smoke Case，其中至少 5 个是越权、无证据或 Prompt Injection 等负向样本。`app/services/evaluation/procurement_review_cases.py` 另有 100 个结构化采购审查样本，并通过与线上相同的采购审查入口执行，用于更细的业务消融。
+### 协议
 
-## 2026-07-14 可复现结果
+- PostgreSQL/pgvector；
+- `BAAI/bge-small-zh-v1.5`，512 维；
+- 固定 Top-3；
+- 同一次运行比较 `bm25_only`、`hybrid_rrf`、`adaptive`；
+- 指标为 Recall@3、nDCG@3、MRR、平均/P50/P95 延迟；
+- 先按角色和业务领域过滤，再进入排序，避免“先检索越权文档再丢弃”。
 
-### 100 例业务契约回归
+### 结果
 
-固定 100 个结构化采购 Case、12 份采购制度、PostgreSQL/pgvector、`BAAI/bge-small-zh-v1.5` 512 维 Embedding，结果如下：
-
-| Pipeline | Pass Rate | 必需标签 Recall | 必缺材料 Recall | 引用匹配率 | 平均延迟 |
+| Pipeline | Recall@3 | nDCG@3 | MRR | 平均延迟 | P50 / P95 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| BM25 + 确定性分析 | 100% | 100% | 100% | 100% | 64 ms |
-| Hybrid RRF + 确定性分析 | 100% | 100% | 100% | 100% | 286 ms |
+| BM25 | 0.8333 | 0.8176 | 0.9062 | 16.09ms | 15.61 / 20.93ms |
+| Hybrid RRF | 0.8021 | 0.7782 | 0.8854 | 44.14ms | 38.31 / 66.99ms |
+| Adaptive | **0.8333** | **0.8239** | **0.9219** | **16.17ms** | 15.11 / 26.15ms |
 
-2026-07-13 的最初确定性版本在同一 100-case 资产上只有 51% Pass Rate、73.67% 标签 Recall、75% 缺失材料 Recall，并存在 4% 禁用标签违规。失败驱动修复了材料分类过宽、公开标签契约不一致、失败结论缺少制度证据、供应商名称误杀和通用能力词误匹配等问题。由于旧运行使用稳定哈希 Embedding、新运行使用 BGE + PostgreSQL，两者是工程演进证据，不把差值包装成单变量模型提升。
+Adaptive 在 32 条样本中选择 BM25 30 次、Hybrid 2 次。相较全量 Hybrid，平均延迟降低 63.4%，同时三项质量指标均未下降；相较 BM25，Recall 持平，nDCG 和 MRR 略升，平均延迟基本相同。
 
-100% 的含义仅是“当前固定业务契约全部满足”，不是开放世界模型准确率。Case 由项目规则体系构造，适合防回归，但对真实供应商材料、OCR 噪声、制度冲突和分布外表达的覆盖仍有限。
+这个结果不说明“BM25 永远优于向量检索”。它说明当前小知识库中多数查询词面信号强，全量 Hybrid 是不必要的成本；仍需加入更多低词汇重叠、OCR 扰动和跨语言样本验证语义路由。
 
-### 20 例历史真实模型验证（运行时升级前）
+原始产物：
 
-在同一套分层抽样（五种场景各 4 例）上，使用 OpenAI-compatible 网关和 `gpt-4o-mini`：
+- `artifacts/evaluation/retrieval_benchmark_v2_pgvector_bge_top3/retrieval_benchmark_v2.json`
+- `artifacts/evaluation/retrieval_benchmark_v2_pgvector_bge_top3/retrieval_benchmark_v2.md`
 
-| Case | Pass Rate | 模型覆盖 | 请求成功率 | LLM 请求 | 失败 | Tokens | 平均每例延迟 |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 20 | 100% | 100% | 100% | 32 | 0 | 51,778 | 17.63 s |
+## Agentic RAG 评测
 
-每例保存调用前后的 request/success/failure、prompt/completion token、耗时和 `trace_id`。这个小样本早于 2026-07-27 的 Plan-Act-Observe 运行时升级，作用是证明当时的真实模型路径、结构化输出和观测链路可运行；不能作为新版多轮规划质量证据，也不用于声称模型具有 100% 泛化准确率。
+### 为什么不是普通 Workflow
 
-### 新版 Agentic RAG 真实模型冒烟（2026-07-27）
+每条用例检查的不只是最终文字，还包括：
 
-使用 OpenAI-compatible 网关与 `gpt-4o-mini`，在全新 SQLite 数据库中写入最小采购/法务知识库并执行两个端到端场景。两例都由模型生成输入驱动的调查计划、逐轮选择工具、评估检索观察并生成结论；供应商画像和合同差异等源事实检查使用确定性 guardrail，避免模型把“读取成功”误判为“证据充分”。
+- 当前输入是否生成了新的调查计划；
+- 每轮是否由模型基于未解决调查项和已有观察选择下一工具；
+- 是否只调用当前领域允许的只读工具；
+- 检索证据、供应商事实和合同差异是否进入 Evidence Ledger；
+- 证据缺失时是否澄清，证据充分时是否正常回答；
+- 逐主张引用校验、预算和停止原因是否可从 Trace 反查。
 
-| 场景 | 结果 | 实际工具 | 模型路径 |
-| --- | --- | --- | --- |
-| 采购数据接入风险 | `clarify`，`unsupported_claim` | `search_knowledge`、`inspect_supplier_profile` | model planning / action / observation / generation |
-| 法务责任上限红线 | `answer`，`verified` | `search_knowledge`、`compare_evidence`、`inspect_contract_changes` | model planning / action / observation / generation |
+结构化工具事实由确定性证据契约裁决，模型不能把缺失源材料“猜成已提供”，也不能推翻工具已经返回的类型化事实。模型负责调查规划、动态工具决策和有证据约束的生成；权限、工具白名单、预算、源事实缺口与最终人工审批由代码保证。
 
-本次共 32 次模型请求，32 次成功、0 失败、0 重试，合计 38,516 tokens；模型调用 p50 3.46s、p95 6.49s，完整双场景耗时 126.74s。采购场景没有为了“通过”而隐藏缺口，最终校验发现主张支持不足后返回澄清。该结果证明真实模型控制环路可运行，不是准确率评测；样本规模仅 2，且中转网关延迟较高。
+### 最终真实模型结果
 
-脱敏原始报告：`artifacts/evaluation/agentic_runtime_smoke_2026-07-27.json`。
+运行配置：OpenAI-compatible `gpt-4o-mini`、PostgreSQL/pgvector、BGE 512 维、模型并发 1。
 
-### 独立留出检索评测（2026-07-15）
+| 指标 | 结果 |
+| --- | ---: |
+| 端到端契约 | 12/12 |
+| 动作 / 必需工具 / 禁用工具 / 证据组 | 均为 12/12 |
+| 模型规划 + 模型工具决策路径 | 12/12 |
+| 模型请求 | 65 |
+| Tokens | 81,889 |
+| 平均请求 / Tokens 每例 | 5.42 / 6,824.08 |
+| 端到端平均 / P50 / P95 | 25.59s / 22.86s / 46.37s |
 
-为了减少同源生成造成的数据泄漏，新增 `data/evaluation/retrieval_heldout_v1.jsonl`：30 条人工编写并单独版本化的关键词、口语改写、噪声和多风险 Query，每条独立标注可接受制度文档。它不从 100-case 生成器派生，答案生成不参与计分。二项指标使用 Wilson 95% CI，MRR 使用固定随机种子的 Bootstrap 95% CI。
+生成来源并未隐藏：
 
-| Pipeline | Hit@1 | Hit@5（95% CI） | MRR（95% CI） | p50 / p95 |
-| --- | ---: | ---: | ---: | ---: |
-| BM25 | 80% | 100%（88.65%–100%） | 0.8944（0.8111–0.9667） | 26.20 / 34.13 ms |
-| Hybrid RRF | 80% | 100%（88.65%–100%） | 0.8944（0.8111–0.9667） | 92.88 / 124.88 ms |
-| Adaptive | 80% | 100%（88.65%–100%） | 0.8944（0.8111–0.9667） | 38.50 / 65.11 ms |
+- 7 例由模型生成并通过逐主张引用校验；
+- 4 例因供应商材料或合同原文缺失，走 `source_context_guardrail` 返回澄清；
+- 1 例模型输出未通过严格 grounding gate，走有引用的 `deterministic_fallback`；
+- 12 例的调查规划均为模型生成，且至少一次工具决策来自模型。
 
-在这组小知识库留出集上，Hybrid 没有带来可观测质量收益，平均延迟却从 27.83ms 增至 95.17ms。Adaptive 全部选择了高置信 BM25，保持同等指标且平均 41.78ms，比全量 Hybrid 低约 56.1%。这说明当前路由在该分布上有效，也说明仍需加入更难的低词汇重叠样本，不能据此声称语义召回没有价值。开发机延迟会受运行时负载影响，因此公开比较以同一次产物为准。
+`12/12` 的准确含义是“当前 12 条手工编写契约全部满足动作、工具和证据要求”，不是模型在开放世界中的准确率。
 
-### HTTP 并发基准（2026-07-15）
+原始产物：
 
-本地 PostgreSQL/Redis、稳定哈希 Embedding、无外部模型调用，使用 `scripts/benchmark_api_load.py` 对 `/chat/query` 发起 40 请求、并发 4：40/40 成功，10.47 RPS，p50 359.87ms、p95 540.71ms、p99 554.20ms。该结果是开发机基准，不是生产 SLO，也不代表外部模型路径延迟。
+- `artifacts/evaluation/agentic_rag_benchmark_v1_real_model_final/agentic_rag_benchmark_v1.json`
+- `artifacts/evaluation/agentic_rag_benchmark_v1_real_model_final/agentic_rag_benchmark_v1.md`
 
-完整逐例结果：
+### 失败驱动优化
 
-- `artifacts/evaluation/business_regression_100_2026-07-14/`
-- `artifacts/evaluation/final_2026-07-14/`
-- `artifacts/evaluation/retrieval_hard_2026-07-14/`
-- `artifacts/evaluation/retrieval_heldout_v1/`
-- `artifacts/benchmarks/load_test_40x4.json`
+首轮 4 条真实模型子集只有 2/4，通过逐例 Trace 发现：
+
+- 证据账本把 blocked 调查同时计为 supported；
+- 规划器生成了系统工具无法访问的外部判例任务；
+- 英文调查问题与中文证据的词面支持计算失效；
+- 模型反复把结构化工具结果降级为 missing，引发无效重检索；
+- 缺少供应商/合同源材料时仍调用模型生成；
+- Markdown 文件名中的 `.md` 被错误切成句号，导致引用与主张分离；
+- 最终引用校验已经通过，但旧的 `refuse` 动作没有被覆盖。
+
+修复后，在同一 4 条 case id 上：
+
+| 指标 | 首轮 | 最终代码 | 变化 |
+| --- | ---: | ---: | ---: |
+| 契约通过 | 2/4 | 4/4 | +2 |
+| 平均模型请求/例 | 16.50 | 5.25 | -68.2% |
+| 平均 Tokens/例 | 22,251.5 | 6,344.5 | -71.5% |
+| 平均端到端延迟 | 59.46s | 21.31s | -64.2% |
+
+这是多个缺陷修复前后的系统对比，同时受模型和网关随机性影响，不是单变量算法消融。首轮原始产物保留在 `artifacts/evaluation/agentic_rag_benchmark_v1_real_model_4/`，最终四例来自全量最终报告中的相同 case id。
+
+### 确定性契约回归
+
+同一 12 条 Agent 数据集在无模型模式下为 12/12、0 次模型请求、平均 0.23s/例。它用于确保工具、动作、引用和安全边界在 CI 中可重复，不用于评价模型质量。
+
+## 其他工程证据
+
+- 100 例采购业务契约回归：用于业务规则防回归，不称为模型准确率；
+- 本地 HTTP 基准：40 请求、并发 4、40/40 成功、10.47 RPS、P95 540.71ms；不包含外部模型调用，不称为生产 SLO；
+- 每条 Agent 结果保存 `trace_id`，可继续追到计划、观察、工具、引用和节点耗时。
 
 ## 复现命令
 
 ```powershell
-$env:PORTFOLIO_EVAL_DATABASE_URL = "postgresql+psycopg://.../procureops_portfolio_eval"
+# 安装真实向量和测试依赖
+uv sync --extra ml --extra dev
 
-# 100 例确定性业务回归，不需要模型 Key。
-uv run python scripts/evaluate_portfolio.py `
-  --pipelines bm25_only hybrid_rrf --max-cases 100 `
-  --output-dir artifacts/evaluation/business_regression_100
+# 检索评测：必须使用 PostgreSQL/pgvector，runner 会拒绝在 SQLite 上
+# 把 hybrid/adaptive 误标成真实语义检索。
+$env:RAG_EVAL_DATABASE_URL = "postgresql+psycopg://.../procureops_rag_eval"
+uv run python scripts/evaluate_rag.py `
+  --suite retrieval --top-k 3 `
+  --embedding-backend sentence_transformer `
+  --embedding-model BAAI/bge-small-zh-v1.5 `
+  --embedding-dimensions 512 `
+  --output-dir artifacts/evaluation/retrieval_benchmark_v2_pgvector_bge_top3
 
-# 独立检索消融，不调用 LLM。
-uv run python scripts/evaluate_retrieval_hard.py `
-  --database-url $env:PORTFOLIO_EVAL_DATABASE_URL `
-  --dataset data/evaluation/retrieval_heldout_v1.jsonl `
-  --output-dir artifacts/evaluation/retrieval_heldout_v1
+# 确定性 Agent 契约回归
+uv run python scripts/evaluate_rag.py `
+  --suite agentic --embedding-backend stable_hash `
+  --output-dir artifacts/evaluation/agentic_rag_benchmark_v1_deterministic
 
-# 启动本地 API 后运行有界并发基准；Token/密码只放环境变量。
-uv run python scripts/benchmark_api_load.py `
-  --base-url http://127.0.0.1:8000 --requests 40 --concurrency 4 `
-  --output artifacts/benchmarks/load_test_40x4.json
-
-# 真实模型运行：先在进程环境配置 API Base、Key 与 OPENAI_MODEL，再显式授权。
-uv run python scripts/evaluate_portfolio.py `
-  --allow-real-model --max-cases 20 `
-  --output-dir artifacts/evaluation/real_model
-
-# 新版 Plan-Act-Observe 双场景冒烟；报告不保存凭据。
+# 真实模型 Agent 评测：API Base/Key 只通过进程环境传入。
 $env:OPENAI_MODEL = "gpt-4o-mini"
-uv run python scripts/smoke_agentic_runtime.py `
-  --case both `
-  --output artifacts/evaluation/agentic_runtime_smoke_2026-07-27.json
+uv run python scripts/evaluate_rag.py `
+  --suite agentic --real-model `
+  --embedding-backend sentence_transformer `
+  --embedding-model BAAI/bge-small-zh-v1.5 `
+  --embedding-dimensions 512 `
+  --output-dir artifacts/evaluation/agentic_rag_benchmark_v1_real_model_final
 ```
 
-`full_agent` 没有 `--allow-real-model`、API Base 或 Key 时会拒绝启动，避免误消费配额或把 fallback 结果当成真实模型结果。不要把 Key 写入脚本、命令历史或仓库文件。
+可用 `--domain procurement|legal`、`--max-cases N` 或 `--case-ids ...` 做失败样本复跑。报告不会保存 API Key 或数据库密码。
 
-## 失败归因
+## 尚未解决的评测边界
 
-- `retrieval_miss`
-- `citation_gap`
-- `action_mismatch`
-- `answer_mismatch`
-- `conflict_unhandled`
-- `permission_filtered`
-- `parse_or_chunk_issue`
-- `rerank_error`
-
-每条 EvalResult 保存对应 `trace_id`，因此可以从总体指标追到失败样本，再追到检索候选、工具调用和节点耗时。
-
-## 面试中应该诚实说明
-
-`grounded_token_coverage` 和当前逐主张启发式验证仍不等于完整自然语言蕴含。100 例是合成业务契约集，30 条留出 Query 为单人标注，20 例真实模型集规模也较小。生产版本还应增加脱敏真实材料、双人标注、校准后 LLM-as-judge、恶意文档 Prompt Injection、权限越权、OCR 扰动和制度冲突样本。
+- 数据集规模小、单人标注，缺少双人一致性和统计置信区间；
+- 知识库为仓库内构造制度，不是脱敏真实企业语料；
+- 真实模型结果会受到模型与中转网关随机性影响；
+- 当前逐主张校验是 Token、数字和义务极性的可解释启发式，不等于完整 NLI；
+- 尚缺 OCR 噪声、恶意文档 Prompt Injection、制度冲突、权限攻击和长上下文压力集；
+- 12/12 应视为版本化契约通过率，不应写成“模型准确率 100%”或“零幻觉”。

@@ -366,8 +366,6 @@ class RetrievalService:
             return requested, "explicit_plan"
         if retry_round > 0:
             return "hybrid_rrf", "agent_plan_revision"
-        if task_mode == "legal_contract_review":
-            return "hybrid_rrf", "legal_multi_document_recall"
         if len(bm25_candidates) < min(max(top_k, 1), 3):
             return "hybrid_rrf", "insufficient_lexical_candidates"
 
@@ -375,6 +373,8 @@ class RetrievalService:
         runner_up = float(bm25_candidates[1].score) if len(bm25_candidates) > 1 else 0.0
         if top_score >= 4.0 and top_score - runner_up >= 0.75:
             return "bm25_only", "high_confidence_lexical_match"
+        if task_mode == "legal_contract_review":
+            return "hybrid_rrf", "legal_ambiguous_multi_document_recall"
         return "hybrid_rrf", "ambiguous_lexical_ranking"
 
     def _select_legal_rrf_chunks(
@@ -454,6 +454,14 @@ class RetrievalService:
         task_mode: str,
         document_hints: list[str],
     ) -> list[ChunkRecord]:
+        if task_mode == "procurement_fit_review":
+            return [
+                record
+                for record in records
+                if not record.document_title.startswith("法务核心-")
+                and "legal" not in (record.document_tags or "").lower()
+                and "legal_contract" not in (record.document_tags or "").lower()
+            ]
         if task_mode != "legal_contract_review":
             return records
 
@@ -465,10 +473,13 @@ class RetrievalService:
 
             if "project_artifact" in tags_lower or "legal_contract" in tags_lower:
                 continue
+            if record.document_title.startswith("采购核心-") or (
+                "procurement" in tags_lower and "legal" not in tags_lower
+            ):
+                continue
 
             is_legal_kb = (
                 record.document_title.startswith("法务核心-")
-                or "baseline" in tags_lower
                 or "legal" in tags_lower
                 or any(hint.lower() in title_lower for hint in document_hints)
                 or any(hint.lower() in searchable_lower for hint in document_hints)
@@ -476,12 +487,7 @@ class RetrievalService:
             if is_legal_kb:
                 filtered.append(record)
 
-        return filtered or [
-            record
-            for record in records
-            if "project_artifact" not in (record.document_tags or "").lower()
-            and "legal_contract" not in (record.document_tags or "").lower()
-        ]
+        return filtered
 
     def _bm25_retrieve(
         self,

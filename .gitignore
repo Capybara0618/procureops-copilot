@@ -22,3 +22,11 @@ tmp_*.png
 data/uploads/
 frontend/node_modules/
 frontend/dist/
+artifacts/evaluation/**/runtime/
+artifacts/evaluation/agentic_rag_benchmark_v1_real_model_4_optimized/
+artifacts/evaluation/agentic_rag_benchmark_v1_real_model_full/
+artifacts/evaluation/agentic_rag_benchmark_v1_real_model_liability_*/
+artifacts/evaluation/agentic_rag_benchmark_v1_real_model_proc_gaps/
+artifacts/evaluation/retrieval_benchmark_v2_bge/
+artifacts/evaluation/retrieval_benchmark_v2_pgvector_bge/
+artifacts/evaluation/retrieval_benchmark_v2_stable_hash/

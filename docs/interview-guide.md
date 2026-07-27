@@ -45,7 +45,7 @@ API 层控制角色操作；项目层控制可见阶段和字段脱敏；检索�
 
 ### 为什么业务回归集会得到很高的分数，是否数据泄漏？
 
-100 例结构化业务契约由同一套规则体系构造，适合防回归，不代表开放世界泛化准确率。为减少同源泄漏，我另做了不从 Case 生成器派生的 30 条人工标注留出 Query，单独版本化 acceptable documents，并报告 Wilson/Bootstrap 95% CI。它依然是单人标注小样本，下一步需要脱敏真实材料和双人标注。
+100 例结构化业务契约由同一套规则体系构造，适合防回归，不代表开放世界泛化准确率。新版把检索与 Agent 行为进一步拆开：32 条双领域检索 Query 标注 1–3 级相关文档，12 条 Agent Case 标注动作、必需/禁用工具和证据组。两者仍是单人标注小样本，下一步需要脱敏真实材料、双人标注和置信区间。
 
 ### 为什么需要 LangGraph Checkpoint？真的能恢复吗？
 
@@ -53,11 +53,11 @@ API 层控制角色操作；项目层控制可见阶段和字段脱敏；检索�
 
 ### 真实模型评测如何证明不是偷偷走 fallback？
 
-每条 Case 在调用前后读取 LLM runtime metrics，保存 request、success、failure、prompt/completion token 增量和 Trace。正式运行还必须显式传入 `--allow-real-model`，否则 `full_agent` 管线直接拒绝执行。模型不可用时结果可以降级，但 `model_case_coverage`、`model_case_success_rate` 和 failure 数会如实暴露，不能算作真实模型成功。
+每条 Case 在调用前后读取 LLM runtime metrics，保存 request、success、failure、prompt/completion token 增量和 Trace；运行器必须显式传入 `--real-model`，并同时存在 API Base/Key 才启动。评测的 `model_path` 要求模型生成调查计划且至少完成一次模型工具决策，最终生成来源另行统计。最终 12 例中是 7 次模型生成、4 次源材料护栏、1 次 grounding fallback，因此我不会把 12/12 描述成“12 次都由模型直接生成答案”。
 
 ### 为什么选择 BM25 + pgvector + RRF？
 
-采购制度同时有精确术语和口语表达。BM25 对“预算例外”“DPA”等关键词稳定，向量召回补同义改写，RRF 不要求把两类分数校准到同一尺度。30 条当前留出集上 Hybrid 与 BM25 指标相同，但平均延迟 95.17ms vs 27.83ms；自适应路由保持同指标并降到 41.78ms。因此高置信词法请求走轻量路径，歧义、法务和计划修订后的补证检索再走 Hybrid，同时承认还需增加低词汇重叠样本验证语义召回收益。
+采购制度同时有精确术语和口语表达。BM25 对“预算例外”“DPA”等关键词稳定，向量召回补同义改写，RRF 不要求把两类分数校准到同一尺度。32 条当前集上，全量 Hybrid 的 Recall@3/MRR 为 0.8021/0.8854、平均 44.14ms；Adaptive 为 0.8333/0.9219、平均 16.17ms，30/32 查询走 BM25、2/32 走 Hybrid。因此高置信词法请求走轻量路径，只在歧义信号下启用语义融合，同时承认还需增加低词汇重叠样本验证语义召回收益。
 
 ### 为什么不把 CrossEncoder 用在所有请求？
 
@@ -114,7 +114,6 @@ OCR、解析、切块和 Embedding 是长任务，放在 API 请求内会导致�
 ## 简历表述
 
 - 设计并实现面向采购与合同法务审查的可审计 Agentic RAG 平台，将五角色采购状态机与 8 类节点 LangGraph 条件循环结合，实现输入驱动调查规划、逐步工具选择、观察充分性评估、证据台账和 Human-in-the-loop 决策。
-- 构建 BM25 + pgvector + RRF + 可选 CrossEncoder 的混合检索链路，支持角色级知识过滤、两级缓存、分阶段耗时与检索得分解释。
-- 实现 OpenAI-compatible structured output 与确定性 fallback 双运行模式，对模型引用做编号校验，并通过 Trace 记录路由、规划、工具、生成和验证来源。
-- 建立 Recall@K、动作准确率、答案关键点覆盖和 Pass Rate 评测闭环，使用 pytest、Ruff、Alembic、Docker Compose 和 GitHub Actions 设置 80% 覆盖率门槛。
-- 使用 Redis/RQ 将 OCR、Chunking 与 Embedding 从 API 进程解耦，任务状态持久化到 PostgreSQL，支持跨进程进度查询和指数间隔重试。
+- 构建 BM25 + BGE/pgvector + RRF 自适应检索，在 32 条双领域集上取得 Recall@3 0.8333、nDCG@3 0.8239、MRR 0.9219；相较全量 Hybrid 平均延迟降低 63.4%。
+- 基于真实模型 Trace 修复证据账本重复计数、越界计划、跨语言证据误判与无效重检索；同一 4 条失败子集从 2/4 提升至 4/4，模型请求/例、Token/例和延迟分别降低 68.2%、71.5% 和 64.2%。
+- 建立 12 条版本化 Agent 契约集并保存逐例 Trace ID、工具、证据、Token 与延迟；最终 12/12 满足当前契约，同时公开 7 次模型生成、4 次源材料护栏和 1 次 grounding fallback。

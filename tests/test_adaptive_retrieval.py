@@ -26,6 +26,18 @@ def test_adaptive_retrieval_skips_semantic_for_decisive_lexical_match():
     assert reason == "high_confidence_lexical_match"
 
 
+def test_adaptive_legal_retrieval_also_skips_semantic_for_decisive_lexical_match():
+    strategy, reason = RetrievalService._select_retrieval_strategy(
+        requested="adaptive",
+        task_mode="legal_contract_review",
+        bm25_candidates=[_chunk(9.0, index=1), _chunk(3.0, index=2), _chunk(2.0, index=3)],
+        retry_round=0,
+        top_k=3,
+    )
+    assert strategy == "bm25_only"
+    assert reason == "high_confidence_lexical_match"
+
+
 def test_adaptive_retrieval_uses_hybrid_for_ambiguous_or_retry_queries():
     ambiguous = [_chunk(4.2, index=1), _chunk(3.8, index=2), _chunk(3.0, index=3)]
     assert RetrievalService._select_retrieval_strategy(

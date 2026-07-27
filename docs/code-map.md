@@ -60,7 +60,62 @@
 
 `ProjectOverviewRead` 不包含任务、材料、供应商数组、风险数组和决策数组。只有明确进入工作台时才加载这些集合。
 
-## 后端入口
+## 四层架构
+
+项目按依赖方向划分为四层，层次从上到下单向依赖：
+
+```text
+Business Workflow
+  ├─ 确定性项目状态机、角色权限、人工审批
+  └─ 采购/法务 Review Service 调用 Agent，但 Command 不调用 Agent
+            ↓
+Agent Runtime
+  ├─ Goal → Plan → Act → Observe → Re-plan
+  ├─ 只读领域工具、Evidence Ledger、Citation Verifier
+  └─ 不依赖项目命令、数据库写操作或评测代码
+            ↓
+Knowledge Runtime
+  ├─ Ingestion：Parser / OCR / Chunk / Version Staging
+  └─ Retrieval：BM25 / Vector / RRF / Reranker / RBAC Filter
+
+Evaluation（旁路）
+  └─ 只调用公开服务和运行时，不被生产 API、Agent 或 Retrieval 反向依赖
+```
+
+自动化边界测试位于 `tests/test_layer_boundaries.py`。新增模块如果打破上述方向，CI 必须直接失败。
+
+## 三条可执行主路径
+
+### 知识入库
+
+```text
+Upload API → IngestionService → Parser/OCR → Semantic Chunking
+→ DocumentVersion staging → Embedding → PostgreSQL/pgvector
+→ 成功后原子切换 active version
+```
+
+### Agentic RAG
+
+```text
+Chat / Procurement Review / Legal Review
+→ ProcureOpsAgentService
+→ 8-node LangGraph
+→ Tool Registry
+→ RetrievalService
+→ Evidence Ledger
+→ Grounded Answer + Citation Verification
+```
+
+### 业务决策
+
+```text
+Role API → ProjectService Facade → Command/Workflow
+→ Transition Table + Stage Gate → Repository
+```
+
+Agent 的输出只能作为 Review Evidence 进入工作台，不能直接进入业务命令路径。
+
+## 后端文件入口
 
 ```text
 app/
@@ -83,10 +138,28 @@ app/
 ├─ services/project_workspace.py   # 任务、附件、合同预览、时间线
 ├─ services/project_service.py     # API 兼容 Facade 与组合根
 └─ services/agent/
+   ├─ service.py                   # Agent 用例入口、Trace 与 Checkpoint 装配
    ├─ workflow.py                  # 8 类节点的 Plan-Act-Observe 条件图
+   ├─ types.py                     # AgentState 通道契约
    ├─ evidence.py                  # 证据台账和执行预算
    ├─ tools.py                     # 只读工具注册表
-   └─ llm.py                       # 模型调用与确定性降级
+   ├─ providers.py                 # LLM Provider Protocol
+   ├─ llm.py                       # 模型决策、Grounding 与确定性降级
+   └─ checkpoints.py               # Memory/PostgreSQL Checkpointer
+
+app/services/ingestion/
+├─ connectors.py                  # Markdown/CSV/PDF/OCR/DOCX/Web 解析
+├─ chunking.py                    # 标题保留语义切分
+└─ service.py                     # 版本化索引与原子切换
+
+app/services/retrieval/
+├─ embeddings.py                  # BGE / 稳定哈希 Embedding
+├─ rerankers.py                   # Heuristic / CrossEncoder
+└─ service.py                     # RBAC 过滤、BM25/Vector/RRF/Adaptive
+
+app/services/evaluation/
+├─ statistics.py                  # Wilson/Bootstrap 等统计口径
+└─ ...                            # 版本化数据集加载与指标计算
 ```
 
 阅读顺序：
@@ -110,11 +183,11 @@ app/
 ## 前端入口
 
 ```text
-frontend/js/
-├─ pages-projects.js # 五角色页面，只负责状态与渲染
-├─ project-api.js    # 所有项目 HTTP 调用
-├─ project-ui.js     # 纯展示辅助函数
-└─ api.js            # 统一鉴权和请求处理
+frontend/src/
+├─ pages/             # 角色工作台与审计页
+├─ components/        # 共享展示组件
+├─ lib/               # API、鉴权与格式化
+└─ main.tsx           # 应用入口
 ```
 
 项目页面已经删除旧版重复工作台。核心表单只显示 5 个字段，供应商和合同分别只在采购、法务阶段出现。

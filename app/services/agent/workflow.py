@@ -489,6 +489,21 @@ class KnowledgeGraphBuilder:
     def answer_composer(self, state: AgentState) -> AgentState:
         citations = [Citation.model_validate(item) for item in state.get("citations", [])]
         retrieved_chunks = [RetrievedChunk(**item) for item in state.get("retrieved_chunks", [])]
+        source_gap_reason = self._source_context_gap_reason(state)
+        if source_gap_reason:
+            answer = self._compose_source_gap_answer(
+                state=state,
+                citations=citations,
+                reason=source_gap_reason,
+            )
+            state["draft_answer"] = answer
+            state["confidence"] = 0.3
+            state["next_action"] = "clarify"
+            state["generation_debug"] = {
+                "generation_source": "source_context_guardrail",
+                "reason": source_gap_reason,
+            }
+            return state
         answer, confidence, next_action, generation_debug = self.llm_client.compose_answer(
             query=f"{state.get('goal', '')}\n原始任务：{state['query']}".strip(),
             task_mode=str(state.get("task_mode", "procurement_fit_review")),
@@ -504,6 +519,33 @@ class KnowledgeGraphBuilder:
         state["generation_debug"] = generation_debug
         return state
 
+    @staticmethod
+    def _compose_source_gap_answer(
+        *,
+        state: AgentState,
+        citations: list[Citation],
+        reason: str,
+    ) -> str:
+        context = dict(state.get("retrieval_context", {}) or {})
+        reference = "[1]" if citations else ""
+        if reason == "missing_supplier_materials":
+            missing = [
+                str(item).strip()
+                for item in [*context.get("missing_fields", []), *context.get("missing_materials", [])]
+                if str(item).strip()
+            ]
+            missing_text = "、".join(dict.fromkeys(missing)) or "供应商主体、能力或合规材料"
+            return (
+                f"现有知识证据只能说明适用的准入与审查要求{reference}，"
+                f"但供应商原始材料仍缺少：{missing_text}。"
+                "在补齐并核验这些源事实前，不能给出准入结论；请补充材料后继续审查。"
+            )
+        return (
+            f"现有知识证据只能说明合同审查标准{reference}，"
+            "但当前没有可核验的待审合同条款、差异或原文。"
+            "在提供实际条款前，不能判断该供应商合同是否触及红线；请补充合同原文或红线差异。"
+        )
+
     def citation_verifier(self, state: AgentState) -> AgentState:
         answer = str(state.get("draft_answer", ""))
         citations = [Citation.model_validate(item) for item in state.get("citations", [])]
@@ -516,10 +558,16 @@ class KnowledgeGraphBuilder:
             verified_action=verified_action,
             ledger_summary=dict(state.get("evidence_ledger_summary", {})),
         )
+        source_gap_reason = self._source_context_gap_reason(state)
+        if source_gap_reason:
+            reason = source_gap_reason
+            verified_action = "clarify"
+            state["confidence"] = round(min(float(state.get("confidence", 0.0) or 0.0), 0.35), 2)
         budget = dict(state.get("execution_budget", {}))
         usage = dict(state.get("budget_usage", {}))
         can_revise = (
-            int(usage.get("tool_calls", 0) or 0) < int(budget.get("max_tool_calls", 1) or 1)
+            not source_gap_reason
+            and int(usage.get("tool_calls", 0) or 0) < int(budget.get("max_tool_calls", 1) or 1)
             and int(usage.get("plan_revisions", 0) or 0) < int(budget.get("max_plan_revisions", 1) or 1)
             and len(list(state.get("investigation_plan", []))) < int(budget.get("max_investigations", 6) or 6)
             and not any(
@@ -547,8 +595,10 @@ class KnowledgeGraphBuilder:
             return state
 
         state["agent_route"] = "end"
-        if verified_action != "answer":
-            state["next_action"] = verified_action
+        # The verifier is the final action gate. Keeping a generator's stale
+        # `refuse`/`clarify` label after the answer is fully grounded produces
+        # contradictory state (`verified` run with a non-answer action).
+        state["next_action"] = verified_action
         state["final_answer"] = answer
         existing_outcome = dict(state.get("run_outcome", {}))
         final_reason = "verified"
@@ -600,6 +650,25 @@ class KnowledgeGraphBuilder:
         if float(verification_debug.get("coverage_ratio", 0.0) or 0.0) < 0.18 or verified_action != "answer":
             return "low_citation_coverage"
         return ""
+
+    @staticmethod
+    def _source_context_gap_reason(state: AgentState) -> str:
+        context = dict(state.get("retrieval_context", {}) or {})
+        task_mode = str(state.get("task_mode", "procurement_fit_review"))
+        if task_mode == "procurement_fit_review":
+            missing = [
+                str(item).strip()
+                for item in [*context.get("missing_fields", []), *context.get("missing_materials", [])]
+                if str(item).strip()
+            ]
+            return "missing_supplier_materials" if missing else ""
+        contract_facts = [
+            str(item).strip()
+            for key in ("clause_differences", "clause_descriptions", "contract_snippets")
+            for item in context.get(key, [])
+            if str(item).strip()
+        ]
+        return "missing_contract_evidence" if not contract_facts else ""
 
     @staticmethod
     def _route_after_observation(state: AgentState) -> str:
