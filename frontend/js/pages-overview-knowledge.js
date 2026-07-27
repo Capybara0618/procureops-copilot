@@ -46,13 +46,13 @@ export function OverviewPage({
     item.status !== "cancelled",
   );
   const procurementLegalSubmittedProjects = safeProjects.filter((item) =>
-    item.selected_vendor_id &&
+    item.vendor_name &&
     ["legal_review", "final_approval", "signing", "completed"].includes(item.current_stage) &&
     item.status !== "cancelled",
   );
   const legalPendingProjects = safeProjects.filter((item) => item.status === "active" && item.current_stage === "legal_review");
   const legalApprovedProjects = safeProjects.filter((item) =>
-    item.selected_vendor_id &&
+    item.vendor_name &&
     ["final_approval", "signing", "completed"].includes(item.current_stage) &&
     item.status !== "cancelled",
   );

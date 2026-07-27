@@ -68,6 +68,8 @@ Trace 中的 `route.decision_source`、`retrieval_plan.planner_source`、`genera
 
 ## 数据与状态
 
+- `ProjectCreate / ProjectOverviewRead`：普通用户面对的最小模型，分别只有 5 个输入字段和紧凑概要。
+- `ProjectWorkspaceRead`：角色工作台按需加载任务、材料、供应商、风险和决策，不作为默认项目响应。
 - `Document / DocumentVersion / Chunk / IndexingTask`：当前知识指针、不可变版本元数据、版本化切块和索引任务。新版本成功后切换，失败时旧版本继续可检索。
 - `ProcurementProject` 及配套实体：阶段、任务、供应商、材料、决策、风险和归档。
 - `ChatSession / ChatMessage`：对话上下文。

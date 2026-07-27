@@ -42,15 +42,9 @@ def make_pdf_bytes(text: str) -> bytes:
 def create_project(client, headers, **overrides):
     payload = {
         "title": "AlphaDesk SaaS Procurement",
-        "requester_name": "Alice",
-        "department": "Customer Support",
-        "vendor_name": "AlphaDesk",
         "category": "software",
         "budget_amount": 1200000,
-        "currency": "CNY",
         "summary": "Procure a customer support SaaS platform with customer data exposure.",
-        "business_value": "Standardize service operations and improve ticket response time.",
-        "target_go_live_date": "2026-06-30",
         "data_scope": "customer_data",
     }
     payload.update(overrides)
@@ -60,7 +54,7 @@ def create_project(client, headers, **overrides):
         json=payload,
     )
     assert response.status_code == 200, response.text
-    return response.json()
+    return get_project(client, headers, response.json()["id"])
 
 
 def test_project_optimistic_lock_rejects_stale_writer(client, auth_headers):
@@ -87,9 +81,79 @@ def test_project_optimistic_lock_rejects_stale_writer(client, auth_headers):
 
 
 def get_project(client, headers, project_id):
-    response = client.get(f"/projects/{project_id}", headers=headers)
+    response = client.get(f"/projects/{project_id}/workspace", headers=headers)
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def test_default_project_contract_is_compact_and_workspace_is_explicit(client, auth_headers):
+    headers = auth_headers("business")
+    openapi = client.get("/openapi.json").json()
+    create_fields = set(openapi["components"]["schemas"]["ProjectCreate"]["properties"])
+    assert create_fields == {"title", "category", "budget_amount", "summary", "data_scope"}
+    summary_fields = set(openapi["components"]["schemas"]["ProjectSummaryRead"]["properties"])
+    assert summary_fields == {
+        "id",
+        "title",
+        "department",
+        "vendor_name",
+        "budget_amount",
+        "currency",
+        "current_stage",
+        "risk_level",
+        "status",
+        "updated_at",
+    }
+    rejected_legacy_shape = client.post(
+        "/projects",
+        headers=headers,
+        json={
+            "title": "Legacy shape",
+            "category": "software",
+            "budget_amount": 1,
+            "summary": "This request still tries to mix a supplier into the business application.",
+            "data_scope": "none",
+            "vendor_name": "Should be created during procurement",
+        },
+    )
+    assert rejected_legacy_shape.status_code == 422
+
+    response = client.post(
+        "/projects",
+        headers=headers,
+        json={
+            "title": "Compact project",
+            "category": "software",
+            "budget_amount": 100000,
+            "summary": "Purchase a workflow tool for the service team.",
+            "data_scope": "internal",
+        },
+    )
+    assert response.status_code == 200, response.text
+    overview = response.json()
+    assert "tasks" not in overview
+    assert "vendors" not in overview
+    assert "decisions" not in overview
+    assert set(overview) == {
+        "id",
+        "title",
+        "current_stage",
+        "status",
+        "risk_level",
+        "current_owner_role",
+        "budget_amount",
+        "currency",
+        "summary",
+        "data_scope",
+        "selected_vendor_name",
+        "blockers",
+        "allowed_actions",
+        "updated_at",
+    }
+
+    workspace = client.get(f"/projects/{overview['id']}/workspace", headers=headers)
+    assert workspace.status_code == 200
+    assert {"tasks", "vendors", "artifacts", "risks"}.issubset(workspace.json())
 
 
 def complete_current_stage(client, headers, project):
@@ -138,22 +202,33 @@ def reach_procurement_stage(client, auth_headers):
     assert response.status_code == 200, response.text
     project = response.json()
     assert project["current_stage"] == "procurement_sourcing"
+    vendor = client.post(
+        f"/projects/{project_id}/vendors",
+        headers=procurement_headers,
+        json={
+            "vendor_name": "AlphaDesk",
+            "source_platform": "官网",
+            "source_url": "https://example.com/alpha-desk",
+            "profile_summary": "Customer support SaaS candidate.",
+            "procurement_notes": "Primary candidate.",
+            "quoted_amount": 1200000,
+        },
+    )
+    assert vendor.status_code == 200, vendor.text
+    project = get_project(client, procurement_headers, project_id)
     return project, business_headers, manager_headers, procurement_headers
 
 
 def test_withdraw_and_manager_return_keep_project_history(client, auth_headers):
     business_headers = auth_headers("business")
     manager_headers = auth_headers("manager")
-    project = create_project(client, business_headers, business_value="", target_go_live_date="")
+    project = create_project(client, business_headers, summary="")
     project_id = project["id"]
     assert project["current_stage"] == "business_draft"
     assert project["draft_editable"] is True
     assert project["vendors"] == []
     assert project["application_form_ready"] is False
-    assert any(item["key"] == "business_value" and item["checked"] is False for item in project["application_checks"])
-    assert any(
-        item["key"] == "target_go_live_date" and item["checked"] is False for item in project["application_checks"]
-    )
+    assert any(item["key"] == "summary" and item["checked"] is False for item in project["application_checks"])
 
     update_response = client.patch(
         f"/projects/{project_id}",
@@ -162,9 +237,6 @@ def test_withdraw_and_manager_return_keep_project_history(client, auth_headers):
             "title": "AlphaDesk SaaS Procurement Updated",
             "budget_amount": 1500000,
             "summary": "Updated summary for draft editing.",
-            "vendor_name": "AlphaDesk Prime",
-            "business_value": "Improve response efficiency and unify service process.",
-            "target_go_live_date": "2026-07-15",
         },
     )
     assert update_response.status_code == 200, update_response.text

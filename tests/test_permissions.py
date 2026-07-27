@@ -27,12 +27,8 @@ def test_role_based_project_visibility(client, auth_headers):
         headers=business_headers,
         json={
             "title": "权限可见性测试",
-            "requester_name": "Alice",
-            "department": "Ignored by business role",
-            "vendor_name": "AlphaDesk",
             "category": "software",
             "budget_amount": 1000,
-            "currency": "CNY",
             "summary": "test project",
             "data_scope": "none",
         },

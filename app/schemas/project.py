@@ -5,34 +5,8 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.chat import QueryResponse
-
-
-class ProjectCreate(BaseModel):
-    title: str
-    requester_name: str = ""
-    department: str = ""
-    vendor_name: str = ""
-    category: str = "software"
-    budget_amount: float = 0.0
-    currency: str = "CNY"
-    summary: str = ""
-    business_value: str = ""
-    target_go_live_date: str = ""
-    data_scope: str = "none"
-
-
-class ProjectUpdate(BaseModel):
-    title: str | None = None
-    requester_name: str | None = None
-    department: str | None = None
-    vendor_name: str | None = None
-    category: str | None = None
-    budget_amount: float | None = None
-    currency: str | None = None
-    summary: str | None = None
-    business_value: str | None = None
-    target_go_live_date: str | None = None
-    data_scope: str | None = None
+from app.schemas.project_core import ProjectCreate as ProjectCreate
+from app.schemas.project_core import ProjectUpdate as ProjectUpdate
 
 
 class ProjectSubmitRequest(BaseModel):
@@ -451,46 +425,33 @@ class ProjectArchiveSnapshotRead(BaseModel):
 
 class ProjectSummaryRead(BaseModel):
     id: str
-    revision: int
     title: str
-    requester_name: str
     department: str
     vendor_name: str
-    selected_vendor_id: str
-    category: str
     budget_amount: float
     currency: str
     current_stage: str
     risk_level: str
     status: str
-    current_owner_role: str
-    open_task_count: int
-    open_risk_count: int
-    vendor_count: int
-    created_at: datetime
     updated_at: datetime
 
 
-class ProjectDetailRead(BaseModel):
+class ProjectWorkspaceRead(BaseModel):
     id: str
     revision: int
     title: str
     requester_name: str
     department: str
-    vendor_name: str
     selected_vendor_id: str
     category: str
     budget_amount: float
     currency: str
     summary: str
-    business_value: str
-    target_go_live_date: str
     data_scope: str
     current_stage: str
     risk_level: str
     status: str
     current_owner_role: str
-    chat_session_id: str
     draft_editable: bool = False
     allowed_actions: list[str] = Field(default_factory=list)
     application_form_ready: bool = False
@@ -509,6 +470,10 @@ class ProjectDetailRead(BaseModel):
     archives: list[ProjectArchiveSnapshotRead] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
+
+
+# Backward-compatible Python import; public OpenAPI names the object by its real role.
+ProjectDetailRead = ProjectWorkspaceRead
 
 
 class ProjectTimelineEvent(BaseModel):

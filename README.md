@@ -36,6 +36,16 @@ Trace 会明确记录每个决策来自 `model`、`request_constraint`、`policy
 
 ## 功能地图
 
+### 最小项目模型
+
+业务用户创建申请时只填写 5 个字段：`title`、`category`、`budget_amount`、`summary`、`data_scope`。发起人和部门来自登录账号，币种、流程状态、负责人和风险等级由系统维护，供应商在采购阶段录入。
+
+- `GET /projects/{id}` 只返回紧凑项目概要。
+- `GET /projects/{id}/workspace` 才返回任务、材料、供应商、风险和决策。
+- Agent 节点、工具输入输出和证据只出现在 Trace，不扩张项目表单。
+
+字段边界和推荐阅读顺序见 [代码框架与字段边界](docs/code-map.md)。
+
 ### 采购与法务流程
 
 `业务申请 → 经理审批 → 采购寻源与多供应商比选 → 法务合同审查 → 签署归档`
@@ -177,6 +187,7 @@ uv run alembic downgrade base
 
 ## 深入阅读
 
+- [代码框架与字段边界](docs/code-map.md)
 - [真实架构与信任边界](docs/architecture.md)
 - [评测方法](docs/evaluation.md)
 - [本地开发与迁移](docs/development.md)

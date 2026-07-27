@@ -70,6 +70,7 @@ from app.schemas.project import (
     VendorReviewResult,
     VendorSelectRequest,
 )
+from app.schemas.project_core import ProjectOverviewRead
 from app.services.agent.service import ProcureOpsAgentService
 from app.services.ingestion.connectors import DocumentParser
 from app.services.project_domain import (
@@ -81,6 +82,7 @@ from app.services.project_domain import (
     SupplierDossier,
     SupplierProfileInsights,
 )
+from app.services.project_application import ProjectApplicationPolicy
 from app.services.project_legal import LegalAnalysisMixin
 from app.services.project_procurement import ProcurementAnalysisMixin
 
@@ -198,20 +200,28 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         self.procurement_material_dir.mkdir(parents=True, exist_ok=True)
         self.document_parser = DocumentParser()
 
-    def create_project(self, db: Session, payload: ProjectCreate, *, created_by_user_id: str = "") -> ProjectDetailRead:
+    def create_project(
+        self,
+        db: Session,
+        payload: ProjectCreate,
+        *,
+        created_by_user_id: str = "",
+        requester_name: str = "",
+        department: str = "",
+    ) -> ProjectDetailRead:
         project = self.repository.create_project(
             db,
             created_by_user_id=created_by_user_id,
             title=payload.title,
-            requester_name=payload.requester_name,
-            department=payload.department,
-            vendor_name=payload.vendor_name,
+            requester_name=requester_name,
+            department=department,
+            vendor_name="",
             category=payload.category,
             budget_amount=payload.budget_amount,
-            currency=payload.currency,
+            currency="CNY",
             summary=payload.summary,
-            business_value=payload.business_value,
-            target_go_live_date=payload.target_go_live_date,
+            business_value="",
+            target_go_live_date="",
             data_scope=payload.data_scope,
         )
         self.repository.create_stage_record(
@@ -228,22 +238,6 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         )
         self._ensure_stage_defaults(db, project, ProcurementStage.business_draft.value)
         self._sync_business_draft_form_state(db, project)
-        if payload.vendor_name:
-            self.repository.create_vendor_candidate(
-                db,
-                project_id=project.id,
-                vendor_name=payload.vendor_name,
-                source_platform="business_input",
-                source_url="",
-                contact_name="",
-                contact_email="",
-                contact_phone="",
-                profile_summary=payload.summary,
-                procurement_notes="业务发起时录入的候选供应商。",
-                handles_company_data=bool(payload.data_scope and payload.data_scope != "none"),
-                requires_system_integration=payload.category in {"software", "customer-support-saas"},
-                quoted_amount=float(payload.budget_amount or 0),
-            )
         self._refresh_active_stage_blocking_reason(db, project)
         db.commit()
         return self.get_project_detail(db, project.id)
@@ -253,21 +247,33 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             db,
             ProjectCreate(
                 title="AlphaDesk 客服 SaaS 采购项目",
-                requester_name="王悦",
-                department="客户服务部",
-                vendor_name="AlphaDesk",
                 category="customer-support-saas",
                 budget_amount=1200000,
-                currency="CNY",
                 summary="客户服务部计划采购在线客服与工单协同 SaaS。供应商将处理客户聊天记录与工单附件，因此需要经过业务申请、上级审批、采购筛选、法务审查与签署归档。",
-                business_value="统一客服流程，缩短响应时长，并提升客户服务质量。",
-                target_go_live_date="2026-06-30",
                 data_scope="customer_data",
             ),
             created_by_user_id=created_by_user_id,
+            requester_name="王悦",
+            department="客户服务部",
         )
         project = self._require_project(db, detail.id)
         existing_names = {vendor.vendor_name for vendor in self.repository.list_vendor_candidates(db, project.id)}
+        if "AlphaDesk" not in existing_names:
+            self.repository.create_vendor_candidate(
+                db,
+                project_id=project.id,
+                vendor_name="AlphaDesk",
+                source_platform="demo",
+                source_url="https://example.com/alpha-desk",
+                contact_name="",
+                contact_email="alpha@example.com",
+                contact_phone="",
+                profile_summary="演示项目的主要客服 SaaS 候选供应商。",
+                procurement_notes="演示数据。",
+                handles_company_data=True,
+                requires_system_integration=True,
+                quoted_amount=1200000,
+            )
         if "ServiceNova" not in existing_names:
             self.repository.create_vendor_candidate(
                 db,
@@ -336,24 +342,40 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
             raise PermissionError("Project is not visible to the current account.")
         return self._redact_detail_for_user(self.get_project_detail(db, project_id), current_user)
 
+    def get_project_overview_for_user(
+        self,
+        db: Session,
+        project_id: str,
+        current_user: UserProfileRead,
+    ) -> ProjectOverviewRead:
+        detail = self.get_project_detail_for_user(db, project_id, current_user)
+        selected_vendor = next(
+            (vendor.vendor_name for vendor in detail.vendors if vendor.id == detail.selected_vendor_id),
+            "",
+        )
+        return ProjectOverviewRead(
+            id=detail.id,
+            title=detail.title,
+            current_stage=detail.current_stage,
+            status=detail.status,
+            risk_level=detail.risk_level,
+            current_owner_role=detail.current_owner_role,
+            budget_amount=detail.budget_amount,
+            currency=detail.currency,
+            summary=detail.summary,
+            data_scope=detail.data_scope,
+            selected_vendor_name=selected_vendor,
+            blockers=detail.blocker_summary,
+            allowed_actions=detail.allowed_actions,
+            updated_at=detail.updated_at,
+        )
+
     def update_project(self, db: Session, project_id: str, payload: ProjectUpdate) -> ProjectDetailRead:
         project = self._require_project(db, project_id)
         if project.current_stage != ProcurementStage.business_draft.value or project.status != "active":
             raise ValueError("Project basic information can only be edited in active business draft stage.")
 
-        for field_name in (
-            "title",
-            "requester_name",
-            "department",
-            "vendor_name",
-            "category",
-            "budget_amount",
-            "currency",
-            "summary",
-            "business_value",
-            "target_go_live_date",
-            "data_scope",
-        ):
+        for field_name in ProjectApplicationPolicy.editable_fields:
             value = getattr(payload, field_name)
             if value is not None:
                 setattr(project, field_name, value)
@@ -1963,75 +1985,13 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
                 artifact.required = False
 
     def _build_application_checks(self, project: ProcurementProject) -> list[RequirementCheckRead]:
-        return [
-            RequirementCheckRead(
-                key="title",
-                label="Project title captured",
-                checked=bool(project.title.strip()),
-                detail="Project title is filled in."
-                if project.title.strip()
-                else "Please fill in the procurement project title.",
-            ),
-            RequirementCheckRead(
-                key="requester",
-                label="Requester and department captured",
-                checked=bool(project.requester_name.strip()) and bool(project.department.strip()),
-                detail="Requester and department are filled in."
-                if project.requester_name.strip() and project.department.strip()
-                else "Please fill in requester and department.",
-            ),
-            RequirementCheckRead(
-                key="purpose",
-                label="Procurement purpose described",
-                checked=bool(project.summary.strip()),
-                detail="Procurement purpose and scenario are filled in."
-                if project.summary.strip()
-                else "Please describe the procurement purpose, scope, and business scenario.",
-            ),
-            RequirementCheckRead(
-                key="budget",
-                label="Budget captured",
-                checked=project.budget_amount > 0,
-                detail="Budget amount is filled in."
-                if project.budget_amount > 0
-                else "Please provide a budget amount greater than 0.",
-            ),
-            RequirementCheckRead(
-                key="business_value",
-                label="Business value described",
-                checked=bool(project.business_value.strip()),
-                detail="Business value is filled in."
-                if project.business_value.strip()
-                else "Please describe the expected business value or benefit.",
-            ),
-            RequirementCheckRead(
-                key="target_go_live_date",
-                label="Go-live target captured",
-                checked=bool(project.target_go_live_date.strip()),
-                detail="Target go-live date is filled in."
-                if project.target_go_live_date.strip()
-                else "Please provide the expected go-live date.",
-            ),
-            RequirementCheckRead(
-                key="data_scope",
-                label="Data scope identified",
-                checked=bool(project.data_scope.strip()),
-                detail="Data scope is identified."
-                if project.data_scope.strip()
-                else "Please clarify whether the project involves customer or sensitive data.",
-            ),
-        ]
+        return ProjectApplicationPolicy.checks(project)
 
     def _application_form_ready(self, project: ProcurementProject) -> bool:
-        return all(item.checked for item in self._build_application_checks(project))
+        return ProjectApplicationPolicy.ready(project)
 
     def _application_form_summary(self, project: ProcurementProject) -> str:
-        checks = self._build_application_checks(project)
-        passed_count = sum(1 for item in checks if item.checked)
-        total_count = len(checks)
-        if passed_count == total_count:
-            return f"The procurement application form passed all checks ({passed_count}/{total_count}) and can move to manager review."
-        return f"The procurement application form currently satisfies {passed_count}/{total_count} checks. Complete the missing items before submission."
+        return ProjectApplicationPolicy.summary(project)
 
     def _sync_business_draft_form_state(self, db: Session, project: ProcurementProject) -> None:
         if project.current_stage != ProcurementStage.business_draft.value:
@@ -2138,7 +2098,7 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
         if current_stage == ProcurementStage.business_draft.value:
             for item in self._build_application_checks(project):
                 if not item.checked:
-                    blockers.append(f"采购申表未完成: {item.label}")
+                    blockers.append(f"采购申请未完成：{item.label}")
             return blockers
         for task in tasks:
             if task.stage == current_stage and task.required and task.status != "done":
@@ -2301,34 +2261,21 @@ class ProjectService(ProcurementAnalysisMixin, LegalAnalysisMixin):
     def _serialize_summary(self, db: Session, project: ProcurementProject) -> ProjectSummaryRead:
         return ProjectSummaryRead(
             id=project.id,
-            revision=project.revision,
             title=project.title,
-            requester_name=project.requester_name,
             department=project.department,
             vendor_name=project.vendor_name,
-            selected_vendor_id=project.selected_vendor_id,
-            category=project.category,
             budget_amount=project.budget_amount,
             currency=project.currency,
             current_stage=project.current_stage,
             risk_level=project.risk_level,
             status=project.status,
-            current_owner_role=project.current_owner_role,
-            open_task_count=self.repository.count_open_tasks(db, project.id),
-            open_risk_count=self.repository.count_open_risks(db, project.id),
-            vendor_count=self.repository.count_vendors(db, project.id),
-            created_at=project.created_at,
             updated_at=project.updated_at,
         )
 
     def _redact_summary_for_user(
         self, summary: ProjectSummaryRead, current_user: UserProfileRead
     ) -> ProjectSummaryRead:
-        if current_user.role in {"procurement", "legal", "admin"}:
-            return summary
-        payload = summary.model_dump()
-        payload["vendor_count"] = 1 if summary.selected_vendor_id else 0
-        return ProjectSummaryRead.model_validate(payload)
+        return summary
 
     def _allowed_actions(self, project: ProcurementProject, viewer_role: str) -> list[str]:
         if project.status == "cancelled":

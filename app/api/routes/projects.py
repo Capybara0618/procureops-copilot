@@ -52,6 +52,7 @@ from app.schemas.project import (
     VendorReviewResult,
     VendorSelectRequest,
 )
+from app.schemas.project_core import ProjectOverviewRead
 from app.services.ingestion.service import IngestionService
 from app.services.project_service import ProjectService
 from app.services.task_queue import TaskDispatcher
@@ -96,48 +97,64 @@ def list_projects(
     return project_service.list_projects_for_user(db, current_user)
 
 
-@router.post("", response_model=ProjectDetailRead)
+@router.post("", response_model=ProjectOverviewRead)
 def create_project(
     payload: ProjectCreate,
     db: Session = Depends(get_db),
     project_service: ProjectService = Depends(get_project_service),
     current_user: UserProfileRead = Depends(get_current_user),
-) -> ProjectDetailRead:
+) -> ProjectOverviewRead:
     try:
         project_service.assert_can_create_project(current_user)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    normalized_payload = payload.model_copy(
-        update={
-            "department": current_user.department if current_user.role == "business" else payload.department,
-            "requester_name": payload.requester_name or current_user.display_name,
-        }
+    detail = project_service.create_project(
+        db,
+        payload,
+        created_by_user_id=current_user.id,
+        requester_name=current_user.display_name,
+        department=current_user.department,
     )
-    detail = project_service.create_project(db, normalized_payload, created_by_user_id=current_user.id)
-    return project_service.get_project_detail_for_user(db, detail.id, current_user)
+    return project_service.get_project_overview_for_user(db, detail.id, current_user)
 
 
-@router.post("/demo", response_model=ProjectDetailRead)
+@router.post("/demo", response_model=ProjectOverviewRead)
 def create_demo_project(
     db: Session = Depends(get_db),
     project_service: ProjectService = Depends(get_project_service),
     current_user: UserProfileRead = Depends(get_current_user),
-) -> ProjectDetailRead:
+) -> ProjectOverviewRead:
     try:
         project_service.assert_can_create_demo_project(current_user)
         detail = project_service.create_demo_project(db, created_by_user_id=current_user.id)
-        return project_service.get_project_detail_for_user(db, detail.id, current_user)
+        return project_service.get_project_overview_for_user(db, detail.id, current_user)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
-@router.get("/{project_id}", response_model=ProjectDetailRead)
+@router.get("/{project_id}", response_model=ProjectOverviewRead)
 def get_project(
     project_id: str,
     db: Session = Depends(get_db),
     project_service: ProjectService = Depends(get_project_service),
     current_user: UserProfileRead = Depends(get_current_user),
+) -> ProjectOverviewRead:
+    try:
+        return project_service.get_project_overview_for_user(db, project_id, current_user)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/{project_id}/workspace", response_model=ProjectDetailRead)
+def get_project_workspace(
+    project_id: str,
+    db: Session = Depends(get_db),
+    project_service: ProjectService = Depends(get_project_service),
+    current_user: UserProfileRead = Depends(get_current_user),
 ) -> ProjectDetailRead:
+    """Role workspace with tasks, artifacts, vendors, risks and decisions."""
     try:
         return project_service.get_project_detail_for_user(db, project_id, current_user)
     except PermissionError as exc:
@@ -156,10 +173,7 @@ def update_project(
 ) -> ProjectDetailRead:
     try:
         project_service.assert_can_manage_stage(db, project_id, current_user, "update")
-        normalized_payload = payload.model_copy(
-            update={"department": current_user.department if current_user.role == "business" else payload.department}
-        )
-        detail = project_service.update_project(db, project_id, normalized_payload)
+        detail = project_service.update_project(db, project_id, payload)
         return project_service.get_project_detail_for_user(db, detail.id, current_user)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
