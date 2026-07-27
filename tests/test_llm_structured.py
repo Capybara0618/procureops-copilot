@@ -194,6 +194,112 @@ def test_claim_level_verifier_rejects_wrong_number_and_invalid_reference():
     assert debug["number_mismatch_count"] == 1
 
 
+def test_fallback_investigation_plan_is_derived_from_actual_legal_risks():
+    client = LLMClient()
+    catalog = [
+        {"name": "inspect_contract_changes"},
+        {"name": "search_knowledge"},
+        {"name": "compare_evidence"},
+    ]
+
+    _goal, liability_plan, liability_debug = client.create_investigation_plan(
+        query="请检查责任上限和审计权是否需要升级法务。",
+        task_mode="legal_contract_review",
+        retrieval_context={},
+        tool_catalog=catalog,
+    )
+    _goal, privacy_plan, _debug = client.create_investigation_plan(
+        query="请检查个人信息跨境和子处理方条款。",
+        task_mode="legal_contract_review",
+        retrieval_context={},
+        tool_catalog=catalog,
+    )
+
+    liability_questions = {str(item["question"]) for item in liability_plan}
+    privacy_questions = {str(item["question"]) for item in privacy_plan}
+    assert any("责任上限" in item for item in liability_questions)
+    assert any("审计权" in item for item in liability_questions)
+    assert any("数据处理" in item for item in privacy_questions)
+    assert any("子处理方" in item for item in privacy_questions)
+    assert liability_questions != privacy_questions
+    assert liability_debug["planning_source"] == "deterministic_fallback"
+
+
+def test_fallback_action_selection_changes_after_observation_updates_plan():
+    client = LLMClient()
+    plan = [
+        {
+            "id": "inv-1",
+            "question": "供应商事实是否完整",
+            "required_evidence": "供应商画像",
+            "recommended_tool": "inspect_supplier_profile",
+            "query": "Acme",
+            "priority": 1,
+            "status": "pending",
+            "attempt_count": 0,
+        },
+        {
+            "id": "inv-2",
+            "question": "是否满足数据处理要求",
+            "required_evidence": "数据处理制度",
+            "recommended_tool": "search_knowledge",
+            "query": "数据处理制度",
+            "priority": 2,
+            "status": "pending",
+            "attempt_count": 0,
+        },
+    ]
+    catalog = [{"name": "inspect_supplier_profile"}, {"name": "search_knowledge"}]
+
+    first, _debug = client.select_investigation_action(
+        goal="判断供应商能否进入下一阶段",
+        task_mode="procurement_fit_review",
+        investigation_plan=plan,
+        observations=[],
+        tool_catalog=catalog,
+        retrieved_document_count=0,
+    )
+    plan[0]["status"] = "supported"
+    second, _debug = client.select_investigation_action(
+        goal="判断供应商能否进入下一阶段",
+        task_mode="procurement_fit_review",
+        investigation_plan=plan,
+        observations=[{"investigation_id": "inv-1", "status": "success"}],
+        tool_catalog=catalog,
+        retrieved_document_count=0,
+    )
+
+    assert first["tool_name"] == "inspect_supplier_profile"
+    assert first["investigation_id"] == "inv-1"
+    assert second["tool_name"] == "search_knowledge"
+    assert second["investigation_id"] == "inv-2"
+
+
+def test_observation_success_is_not_automatically_treated_as_evidence():
+    client = LLMClient()
+    evaluation, debug = client.evaluate_investigation_observation(
+        investigation={
+            "question": "责任上限是否符合红线",
+            "required_evidence": "责任上限制度",
+        },
+        action={"tool_name": "search_knowledge"},
+        execution={
+            "status": "success",
+            "tool_name": "search_knowledge",
+            "output_summary": "召回一个片段",
+            "output": {"retrieved_count": 1},
+        },
+        evidence_assessment={
+            "support_score": 0.5,
+            "citation_ids": [1],
+            "available_citation_count": 0,
+        },
+    )
+
+    assert evaluation["status"] == "missing"
+    assert debug["evaluation_source"] == "deterministic_fallback"
+
+
 class _FakeResponse:
     def __init__(self, status_code: int, payload: dict[str, object]) -> None:
         self.status_code = status_code

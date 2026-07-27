@@ -2,15 +2,15 @@
 
 面向企业采购、供应商准入与合同法务审查的 **可审计 Agentic RAG 协同平台**。
 
-它不是“上传 PDF 后聊天”的通用 Demo，而是把业务申请、经理审批、供应商比选、合同红线审查、人工决策和签署归档串成一条完整流程；Agent 在采购和法务节点中负责路由、证据检索、跨文档对比、结构化生成、证据重试与引用校验，但不替代人类做最终批准或法律判断。
+它不是“上传 PDF 后聊天”的通用 Demo，而是把业务申请、经理审批、供应商比选、合同红线审查、人工决策和签署归档串成一条完整流程；Agent 会根据本次供应商事实或合同风险动态建立调查计划，每轮自主选择一个只读工具，观察结果后继续行动、修订计划或停止，但不替代人类做最终批准或法律判断。
 
 ## 为什么值得展示
 
 - **真实业务闭环**：业务、经理、采购、法务、管理员五种角色共同推进采购项目。
 - **状态机边界可证明**：Command、Query、Workflow Gate 与纯 Transition Table 分离；所有跳转同时校验源阶段、动作、目标阶段和角色。
-- **可验证的 Agentic RAG**：复杂问题先拆成证据子问题，9 节点 LangGraph 建立证据台账；缺口会驱动定向重检索，并受轮次、工具调用和 Top-K 预算约束。
+- **真正的有界 Agentic RAG**：8 类 LangGraph 节点实现 `Plan → Act → Observe → Re-plan`；调查项和下一工具不是接口预设序列，而是由本次上下文、已有观察和证据缺口逐轮决定。
 - **可审计且可恢复**：每次运行保存 `trace_id`、条件转移、工具输入输出、检索得分、节点耗时和逐主张引用验证；PostgreSQL 使用持久化 Checkpointer，SQLite 明确只提供进程内历史。
-- **证据不足会自我修正**：引用缺失、冲突或子问题覆盖不足时，优先为缺失子问题改写查询并重新规划；预算耗尽后转为澄清或拒答。
+- **证据不足会自我修正**：工具调用成功不等于证据充分；独立观察评估器会判断 `supported / missing / blocked`，缺口触发查询或工具调整，预算耗尽后转为澄清或拒答。
 - **知识版本可治理**：文档版本独立留痕，新版本索引成功后才原子切换；失败时继续服务上一可用版本，引用携带版本号与权威等级。
 - **检索链路可解释**：自适应选择 BM25 或 pgvector + RRF，法务/歧义/重试场景优先 Hybrid，并返回路由原因、score breakdown 与分阶段耗时。
 - **质量可以量化**：内置基准样本、Recall@K、动作准确率、答案关键点覆盖、Grounded Token Coverage、Pass Rate 和失败归因。
@@ -20,16 +20,18 @@
 
 ```mermaid
 flowchart LR
-    A["用户问题 + 项目上下文"] --> B["意图路由"]
-    B --> C["问题分解"]
-    C --> D["检索规划"]
-    D --> E["受控工具选择与执行"]
-    E --> F["子问题证据台账"]
-    F --> G["Grounded Answer"]
-    G --> H{"引用与证据覆盖充分?"}
-    H -- 否且预算充足 --> I["围绕证据缺口重规划"]
-    I --> E
-    H -- 是或预算耗尽 --> J["回答 / 澄清 / 拒答"]
+    A["用户问题 + 项目上下文"] --> B["目标识别"]
+    B --> C["动态调查规划"]
+    C --> D["选择一个下一动作"]
+    D --> E["执行白名单只读工具"]
+    E --> F["观察与证据充分性判断"]
+    F -- 仍有待办 --> D
+    F -- 证据缺口 --> G["修订调查计划"]
+    G --> D
+    F -- 调查完成 --> H["Grounded Answer"]
+    H --> I{"逐主张引用校验"}
+    I -- 一次最终补证 --> G
+    I -- 通过或预算耗尽 --> J["回答 / 澄清 / 拒答"]
     J --> K["人工确认 / 流程推进"]
 ```
 
@@ -64,7 +66,7 @@ Trace 会明确记录每个决策来自 `model`、`request_constraint`、`policy
 - Markdown、CSV FAQ、PDF、扫描 PDF OCR、DOCX、纯文本和默认关闭的受控网页接入
 - 标题层级保留、句子边界切块、Chunk overlap 和 SHA-256 去重
 - BM25、pgvector cosine search、RRF、自适应检索路由、领域提示和可选 reranker
-- 问题分解、子问题级证据覆盖、动态重规划与有界执行预算
+- 动态调查计划、逐步工具选择、观察充分性评估、证据台账与有界重规划
 - 文档版本、来源权威等级、成功后切换和失败回退
 - 内存 + Redis 两级检索缓存及 Embedding LRU 缓存
 - 稳定哈希 fallback embedding，跨进程结果可复现
@@ -164,7 +166,7 @@ uv run pytest --cov=app --cov-report=term --cov-fail-under=80 -q
 ### 已保存的评测证据
 
 - 100 例业务契约回归：BM25 与 Hybrid RRF 均为 100% Pass Rate；这是固定规则契约测试，不称为开放世界准确率。
-- 20 例真实 `gpt-4o-mini`：32 次模型请求、32 次成功、0 失败、51,778 tokens，平均每例 17.63 秒。
+- 20 例历史真实 `gpt-4o-mini` 基线：32 次模型请求、32 次成功、0 失败、51,778 tokens，平均每例 17.63 秒；该产物早于本次 Plan-Act-Observe 升级，新运行时模型评测需重新固化。
 - 30 例人工标注留出检索集：BM25、Hybrid、自适应均为 Hit@5 100%（95% CI 88.65%–100%）、Hit@1 80%、MRR 0.8944；Hybrid 没有提升精度但平均 95.17ms，自适应保持同等指标且平均 41.78ms，延迟降低约 56.1%。
 - 本地 HTTP 压测：40 请求、并发 4、成功率 100%、10.47 RPS，p50 359.87ms、p95 540.71ms、p99 554.20ms（无外部模型调用）。
 
@@ -181,7 +183,7 @@ uv run alembic downgrade base
 ## 技术栈
 
 - 后端：FastAPI、SQLAlchemy 2、Pydantic 2、Alembic
-- Agent：LangGraph、问题分解、证据台账、动态重规划、执行预算、OpenAI-compatible structured output
+- Agent：LangGraph、Plan-Act-Observe-Re-plan、动态工具选择、证据台账、执行预算、OpenAI-compatible structured output
 - RAG：BM25、pgvector、RRF、Sentence Transformers、CrossEncoder
 - 基础设施：PostgreSQL 16、pgvector、Redis 7、Docker Compose
 - 文档：pypdf、PyMuPDF、RapidOCR、python-docx、BeautifulSoup

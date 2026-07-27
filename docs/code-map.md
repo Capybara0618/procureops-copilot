@@ -83,7 +83,7 @@ app/
 ├─ services/project_workspace.py   # 任务、附件、合同预览、时间线
 ├─ services/project_service.py     # API 兼容 Facade 与组合根
 └─ services/agent/
-   ├─ workflow.py                  # 9 节点 Agentic RAG 图
+   ├─ workflow.py                  # 8 类节点的 Plan-Act-Observe 条件图
    ├─ evidence.py                  # 证据台账和执行预算
    ├─ tools.py                     # 只读工具注册表
    └─ llm.py                       # 模型调用与确定性降级
@@ -105,7 +105,7 @@ app/
 
 `project_service.py` 已迁出确定性命令、查询脱敏、门禁、状态转移、工作区以及采购/法务 Agent 编排。新增业务规则不得再写入该文件；它只负责保持 API 兼容并装配各项能力。
 
-详细依赖决策见 [ADR-0001：项目编排边界](adr/0001-project-orchestration-boundaries.md) 与 [ADR-0002：Agent 审查服务边界](adr/0002-agent-review-service-boundaries.md)。
+详细依赖决策见 [ADR-0001：项目编排边界](adr/0001-project-orchestration-boundaries.md)、[ADR-0002：Agent 审查服务边界](adr/0002-agent-review-service-boundaries.md) 与 [ADR-0003：有界 Agentic RAG 运行时](adr/0003-bounded-agentic-rag-runtime.md)。
 
 ## 前端入口
 

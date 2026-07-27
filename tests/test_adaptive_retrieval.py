@@ -41,7 +41,7 @@ def test_adaptive_retrieval_uses_hybrid_for_ambiguous_or_retry_queries():
         bm25_candidates=ambiguous,
         retry_round=1,
         top_k=5,
-    ) == ("hybrid_rrf", "evidence_retry")
+    ) == ("hybrid_rrf", "agent_plan_revision")
 
 
 def test_explicit_retrieval_strategy_is_respected_for_ablation():

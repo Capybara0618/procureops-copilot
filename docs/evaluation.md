@@ -19,13 +19,13 @@ Agentic RAG 还单独观察以下过程指标，避免只凭最终答案宣称�
 
 | 指标 | 含义 |
 |---|---|
-| `decomposition_coverage` | 复杂问题的预期风险维度是否被子问题覆盖 |
-| `evidence_ledger_coverage` | 有证据支持的子问题占全部子问题的比例 |
+| `average_investigation_count` | 每次运行根据实际输入生成的调查项数量 |
+| `evidence_ledger_coverage` | 有证据支持的调查项占全部调查项的比例 |
 | `replan_trigger_accuracy` | 有真实证据缺口时触发重规划、证据充分时不误触发的比例 |
 | `recovery_rate` | 首轮证据不足的样本中，重规划后达到回答门槛的比例 |
 | `budget_compliance` | 检索轮次、工具调用数和 Top-K 没有越过运行预算的比例 |
 
-这些过程字段保存在 Trace 的 `decomposition`、`evidence_ledger`、`evidence_retry`、`execution_budget` 与 `budget_usage` 中。当前自动化测试覆盖分解、台账生成、缺口触发和预算停止；对外发布新的百分比前仍需运行并固化独立 Agentic 留出集，不能从单元测试数量推导模型泛化能力。
+这些过程字段保存在 Trace 的 `investigation_plan`、`observations`、`plan_revision`、`evidence_ledger`、`execution_budget` 与 `budget_usage` 中。当前自动化测试覆盖输入驱动规划、逐步动作切换、观察充分性、缺口重规划、领域工具隔离和预算停止；对外发布新的百分比前仍需运行并固化独立 Agentic 留出集，不能从单元测试数量推导模型泛化能力。
 
 默认启动会幂等写入 10 个 Smoke Case，其中至少 5 个是越权、无证据或 Prompt Injection 等负向样本。`app/services/evaluation/procurement_review_cases.py` 另有 100 个结构化采购审查样本，并通过与线上相同的采购审查入口执行，用于更细的业务消融。
 
@@ -44,7 +44,7 @@ Agentic RAG 还单独观察以下过程指标，避免只凭最终答案宣称�
 
 100% 的含义仅是“当前固定业务契约全部满足”，不是开放世界模型准确率。Case 由项目规则体系构造，适合防回归，但对真实供应商材料、OCR 噪声、制度冲突和分布外表达的覆盖仍有限。
 
-### 20 例真实模型验证
+### 20 例历史真实模型验证（运行时升级前）
 
 在同一套分层抽样（五种场景各 4 例）上，使用 OpenAI-compatible 网关和 `gpt-4o-mini`：
 
@@ -52,7 +52,7 @@ Agentic RAG 还单独观察以下过程指标，避免只凭最终答案宣称�
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 20 | 100% | 100% | 100% | 32 | 0 | 51,778 | 17.63 s |
 
-每例保存调用前后的 request/success/failure、prompt/completion token、耗时和 `trace_id`。这个小样本的作用是证明真实模型路径、结构化输出和观测链路可运行，不用于声称模型具有 100% 泛化准确率。
+每例保存调用前后的 request/success/failure、prompt/completion token、耗时和 `trace_id`。这个小样本早于 2026-07-27 的 Plan-Act-Observe 运行时升级，作用是证明当时的真实模型路径、结构化输出和观测链路可运行；不能作为新版多轮规划质量证据，也不用于声称模型具有 100% 泛化准确率。
 
 ### 独立留出检索评测（2026-07-15）
 

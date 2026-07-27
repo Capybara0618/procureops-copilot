@@ -38,24 +38,24 @@ def test_query_returns_citations_trace_and_debug_summary(client, auth_headers):
     assert trace.status_code == 200
     trace_payload = trace.json()
     assert [step["node_name"] for step in trace_payload["steps"]] == [
-        "意图路由",
-        "问题分解",
-        "检索规划",
-        "工具选择",
+        "目标识别",
+        "调查规划",
+        "行动选择",
         "工具执行",
-        "证据聚合",
-        "答案生成",
-        "引用校验",
+        "观察评估",
+        "结论生成",
+        "证据校验",
     ]
     assert trace_payload["debug_summary"]["task_mode"] == "procurement_fit_review"
     assert trace_payload["debug_summary"]["intent"] == "procurement_fit_review"
     assert trace_payload["debug_summary"]["route"]["decision_source"] == "request_constraint"
-    assert trace_payload["debug_summary"]["decomposition"]["sub_question_count"] >= 1
+    assert len(trace_payload["debug_summary"]["investigation_plan"]) >= 1
+    assert trace_payload["debug_summary"]["planning"]["investigation_count"] >= 1
     assert trace_payload["debug_summary"]["evidence_ledger_summary"]["supported_count"] >= 1
     assert trace_payload["debug_summary"]["execution_budget"]["max_retrieval_rounds"] == 2
     assert trace_payload["debug_summary"]["generation"]["generation_source"] == "deterministic_fallback"
-    assert trace_payload["debug_summary"]["workflow_transition"]["to"] == "end"
-    assert trace_payload["debug_summary"]["workflow_transition"]["reason"] == "verified"
+    assert trace_payload["debug_summary"]["run_outcome"]["status"] == "completed"
+    assert trace_payload["debug_summary"]["run_outcome"]["reason"] == "verified"
     assert trace_payload["debug_summary"]["checkpoint"] == {
         "backend": "memory",
         "durable": False,
@@ -86,10 +86,12 @@ def test_auto_mode_routes_legal_questions_to_contract_review(client, auth_header
     payload = response.json()
     assert payload["task_mode"] == "legal_contract_review"
     assert payload["debug_summary"]["route"]["decision_source"] == "deterministic_fallback"
-    assert [item["canonical_tool_name"] for item in payload["tool_calls"][:2]] == [
-        "search_knowledge",
-        "compare_evidence",
-    ]
+    tool_names = [item["canonical_tool_name"] for item in payload["tool_calls"]]
+    assert tool_names.count("search_knowledge") >= 2
+    assert tool_names[-1] == "compare_evidence"
+    questions = [item["question"] for item in payload["debug_summary"]["investigation_plan"]]
+    assert any("责任上限" in item for item in questions)
+    assert any("审计权" in item for item in questions)
 
 
 def test_business_cannot_use_internal_assistant_and_non_admin_cannot_search_trace(client, auth_headers):
@@ -107,7 +109,46 @@ def test_business_cannot_use_internal_assistant_and_non_admin_cannot_search_trac
     assert trace_search.status_code == 403
 
 
-def test_low_citation_coverage_triggers_evidence_retry(client, auth_headers, monkeypatch):
+def test_agent_stops_at_failed_tool_node_instead_of_continuing_with_partial_state(
+    client,
+    auth_headers,
+    monkeypatch,
+):
+    from app.api.dependencies import get_container
+
+    procurement_headers = auth_headers("procurement")
+    admin_headers = auth_headers("admin")
+    container = client.app.dependency_overrides.get(get_container, lambda: client.app.state.container)()
+    monkeypatch.setattr(
+        container.retrieval_service,
+        "retrieve",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("retrieval unavailable")),
+    )
+
+    response = client.post(
+        "/chat/query",
+        headers=procurement_headers,
+        json={
+            "query": "供应商准入前必须收集哪些基础材料？",
+            "top_k": 2,
+            "task_mode": "procurement_fit_review",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["next_action"] == "clarify"
+    assert payload["debug_summary"]["run_outcome"] == {
+        "status": "failed_safe",
+        "reason": "RuntimeError",
+        "node": "工具执行",
+    }
+    trace = client.get(f"/trace/{payload['trace_id']}", headers=admin_headers)
+    assert [step["node_name"] for step in trace.json()["steps"]][-1] == "工具执行"
+    assert trace.json()["steps"][-1]["success"] is False
+
+
+def test_missing_observation_triggers_plan_revision_and_new_action(client, auth_headers, monkeypatch):
     from app.api.dependencies import get_container
     from app.schemas.common import Citation
     from app.services.retrieval.service import RetrievedChunk
@@ -137,7 +178,11 @@ def test_low_citation_coverage_triggers_evidence_retry(client, auth_headers, mon
                 score=1.0,
                 score_breakdown={"bm25": 1.0},
             )
-        ], {"call": calls["count"], "plan_top_k": (plan or {}).get("top_k")}
+        ], {
+            "call": calls["count"],
+            "plan_top_k": (plan or {}).get("top_k"),
+            "retry_round": (plan or {}).get("retry_round", 0),
+        }
 
     monkeypatch.setattr(retrieval_service, "retrieve", fake_retrieve)
     monkeypatch.setattr(
@@ -171,41 +216,26 @@ def test_low_citation_coverage_triggers_evidence_retry(client, auth_headers, mon
 
     assert response.status_code == 200, response.text
     payload = response.json()
-    retry_debug = payload["debug_summary"]["evidence_retry"]
-    assert calls["count"] == 2
-    assert retry_debug["triggered"] is True, payload["debug_summary"]
-    assert retry_debug["reason"] == "no_citations"
-    assert retry_debug["retry_plan"]["top_k"] > 2
-    assert payload["debug_summary"]["retrieval"]["call"] == 2
-    assert any("#retry1" in item["tool_name"] for item in payload["tool_calls"])
-    assert payload["debug_summary"]["workflow_transition"] == {
-        "from": "citation_verifier",
-        "to": "end",
-        "reason": "verified",
-        "retry_round": 1,
-        "retry_limit": 1,
-    }
+    assert 2 <= calls["count"] <= 4
+    revision_debug = payload["debug_summary"]["plan_revision"]
+    assert revision_debug["count"] >= 1, payload["debug_summary"]
+    assert revision_debug["history"][0]["reason"] == "observation_evidence_gap"
+    assert payload["debug_summary"]["retrieval"]["call"] == calls["count"]
+    assert any(int(item["debug"].get("retry_round", 0)) >= 1 for item in payload["debug_summary"]["retrieval_history"])
+    assert {item["canonical_tool_name"] for item in payload["tool_calls"]} == {"search_knowledge"}
+    assert payload["debug_summary"]["observations"][0]["evaluation"]["status"] == "missing"
+    assert any(item["evaluation"]["status"] == "supported" for item in payload["debug_summary"]["observations"][1:])
 
     trace = client.get(f"/trace/{payload['trace_id']}", headers=admin_headers)
     assert trace.status_code == 200
-    assert [step["node_name"] for step in trace.json()["steps"]] == [
-        "意图路由",
-        "问题分解",
-        "检索规划",
-        "工具选择",
-        "工具执行",
-        "证据聚合",
-        "答案生成",
-        "引用校验",
-        "证据重检索",
-        "工具执行",
-        "证据聚合",
-        "答案生成",
-        "引用校验",
-    ]
+    node_names = [step["node_name"] for step in trace.json()["steps"]]
+    assert node_names[:6] == ["目标识别", "调查规划", "行动选择", "工具执行", "观察评估", "计划修订"]
+    assert node_names.count("行动选择") in {calls["count"], calls["count"] + 1}
+    assert node_names.count("工具执行") == calls["count"]
+    assert node_names[-2:] == ["结论生成", "证据校验"]
 
 
-def test_multi_risk_request_is_decomposed_and_tracked_in_evidence_ledger(client, auth_headers):
+def test_multi_risk_request_creates_dynamic_investigations_and_evidence_ledger(client, auth_headers):
     legal_headers = auth_headers("legal")
 
     response = client.post(
@@ -220,8 +250,12 @@ def test_multi_risk_request_is_decomposed_and_tracked_in_evidence_ledger(client,
 
     assert response.status_code == 200, response.text
     debug = response.json()["debug_summary"]
-    assert len(debug["sub_questions"]) >= 3
-    assert debug["decomposition"]["complex_request"] is True
-    assert debug["evidence_ledger_summary"]["sub_question_count"] == len(debug["sub_questions"])
+    questions = [item["question"] for item in debug["investigation_plan"]]
+    assert len(questions) >= 4
+    assert any("责任上限" in item for item in questions)
+    assert any("审计权" in item for item in questions)
+    assert any("安全事件通知" in item for item in questions)
+    assert debug["evidence_ledger_summary"]["investigation_count"] == len(questions)
     assert all(item["citation_ids"] for item in debug["evidence_ledger"] if item["status"] == "supported")
-    assert debug["budget_usage"]["retrieval_rounds"] in {1, 2}
+    assert debug["budget_usage"]["retrieval_rounds"] >= 3
+    assert debug["tool_calls"][-1]["canonical_tool_name"] == "compare_evidence"

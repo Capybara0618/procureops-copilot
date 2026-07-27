@@ -9,11 +9,11 @@
 | `ruff check app tests scripts` | 通过 |
 | `ruff check app tests scripts migrations` | 通过 |
 | `ruff format --check app tests scripts migrations` | 通过 |
-| 全量 pytest + coverage gate | 120 passed，3 skipped，81.89% coverage（门槛 80%） |
+| 全量 pytest + coverage gate | 126 passed，3 skipped，81.60% coverage（门槛 80%） |
 | 精简字段契约 | OpenAPI 创建模型固定为 5 个字段；概要响应与 Workspace 集合自动化隔离 |
 | 六阶段边界契约 | 公开阶段顺序、负责人、Agent/人工职责、角色动作和遗留阶段隔离均有自动化覆盖 |
 | 状态机架构契约 | 12 条合法跳转逐条覆盖；非法动作、错误目标、错误角色和 Agent→Command 依赖均自动拒绝；Facade 不再继承 Agent 分析 Mixin |
-| Agentic RAG 回归 | 问题分解、证据台账、缺口重规划、预算停止均有自动化覆盖 |
+| Agentic RAG 回归 | 输入驱动调查规划、逐步动作切换、领域工具隔离、观察充分性、缺口重规划、最终补证上限和预算停止均有自动化覆盖 |
 | 文档版本与并发回归 | 原子版本切换、失败回退、同名上传隔离、项目乐观锁均通过 |
 | SQLite Alembic upgrade → downgrade → upgrade | 通过，当前 revision `20260727_0002` |
 | PostgreSQL/pgvector + Redis/RQ 集成测试 | 2026-07-15 基线 3 passed；本轮未重跑外部服务集成 |
@@ -41,4 +41,4 @@
 
 ## 结论边界
 
-验证证明当前代码的 Agentic RAG 状态图、版本化索引、并发保护、前端构建、SQLite 迁移与覆盖率门槛可运行。20 例真实模型结果来自 2026-07-14 保存产物，本轮没有再次调用外部模型，也没有使用曾在对话中暴露的 Key。它不证明真实企业流量下的容量、SLO、开放世界准确率或完整安全合规；100 例仍是合成业务契约回归，30 例留出集仍是单人标注的小样本。
+验证证明当前代码的 Plan-Act-Observe 条件图、版本化索引、并发保护、前端构建、SQLite 迁移与覆盖率门槛可运行。20 例真实模型结果来自 2026-07-14 保存产物，早于本次 Agent 运行时升级，只能证明当时的 OpenAI-compatible 调用、结构化生成和观测链路，不能作为新版多轮规划质量证据；新版仍需在轮换后的安全凭据下重跑并固化独立 Agentic 留出集。它不证明真实企业流量下的容量、SLO、开放世界准确率或完整安全合规；100 例仍是合成业务契约回归，30 例留出集仍是单人标注的小样本。

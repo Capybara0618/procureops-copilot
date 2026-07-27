@@ -365,7 +365,7 @@ class RetrievalService:
         if requested in {"bm25_only", "hybrid_rrf"}:
             return requested, "explicit_plan"
         if retry_round > 0:
-            return "hybrid_rrf", "evidence_retry"
+            return "hybrid_rrf", "agent_plan_revision"
         if task_mode == "legal_contract_review":
             return "hybrid_rrf", "legal_multi_document_recall"
         if len(bm25_candidates) < min(max(top_k, 1), 3):

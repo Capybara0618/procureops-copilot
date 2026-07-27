@@ -70,6 +70,7 @@ class ProcureOpsAgentService:
                 "top_k": request.top_k,
                 "task_mode": request.task_mode,
                 "retrieval_context": retrieval_context or {},
+                "model_runtime": self.llm_client.runtime_info(),
                 "history": [{"role": msg.role, "content": msg.content} for msg in history_messages[-6:]],
                 "trace_id": trace_id,
                 "trace_steps": [],

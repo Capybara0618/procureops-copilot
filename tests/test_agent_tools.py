@@ -4,7 +4,12 @@ from app.services.agent.tools import build_tool_call, build_tool_registry, get_t
 def test_tool_registry_exposes_canonical_tools_only():
     registry = build_tool_registry()
 
-    assert set(registry) == {"search_knowledge", "compare_evidence"}
+    assert set(registry) == {
+        "inspect_supplier_profile",
+        "inspect_contract_changes",
+        "search_knowledge",
+        "compare_evidence",
+    }
 
 
 def test_canonical_tools_resolve_to_domain_invocations():
@@ -64,3 +69,19 @@ def test_tool_catalog_documents_schemas_and_execution_policy():
         "idempotent": True,
         "automatic_execution": True,
     }
+
+
+def test_tool_catalog_and_resolution_enforce_domain_boundaries():
+    procurement_names = {item["name"] for item in get_tool_catalog("procurement_fit_review")}
+    legal_names = {item["name"] for item in get_tool_catalog("legal_contract_review")}
+
+    assert procurement_names == {"inspect_supplier_profile", "search_knowledge"}
+    assert legal_names == {"inspect_contract_changes", "search_knowledge", "compare_evidence"}
+    assert (
+        resolve_tool_invocation(
+            tool_name="compare_evidence",
+            task_mode="procurement_fit_review",
+            retrieval_plan={"top_k": 5},
+        )
+        is None
+    )

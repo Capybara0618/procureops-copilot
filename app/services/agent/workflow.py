@@ -4,23 +4,20 @@ import json
 import time
 from typing import Callable
 
+from langgraph.graph import END, StateGraph
 from sqlalchemy.orm import Session
 
 from app.schemas.common import Citation
-from app.services.agent.evidence import build_evidence_ledger, build_execution_budget
+from app.services.agent.evidence import build_execution_budget, build_investigation_ledger
 from app.services.agent.llm import LLMClient
 from app.services.agent.tools import build_tool_call, build_tool_registry, get_tool_catalog, resolve_tool_invocation
 from app.services.agent.types import AgentState
 from app.services.retrieval.service import RetrievedChunk, RetrievalService
-from langgraph.graph import END, StateGraph
-
-TASK_TOOL_DEFAULTS = {
-    "procurement_fit_review": ["search_knowledge"],
-    "legal_contract_review": ["search_knowledge", "compare_evidence"],
-}
 
 
 class KnowledgeGraphBuilder:
+    """Build a bounded plan-act-observe agent over read-only enterprise tools."""
+
     def __init__(self, *, llm_client: LLMClient, retrieval_service: RetrievalService) -> None:
         self.llm_client = llm_client
         self.retrieval_service = retrieval_service
@@ -28,46 +25,81 @@ class KnowledgeGraphBuilder:
 
     def build(self, db: Session, *, checkpointer=None):
         graph = StateGraph(AgentState)
-        graph.add_node("intent_router", self._wrap("意图路由", lambda state: self.intent_router(state)))
-        graph.add_node("task_decomposer", self._wrap("问题分解", lambda state: self.task_decomposer(state)))
-        graph.add_node("retrieval_planner", self._wrap("检索规划", lambda state: self.retrieval_planner(state)))
-        graph.add_node("tool_selector", self._wrap("工具选择", lambda state: self.tool_selector(state)))
+        graph.add_node("goal_analyzer", self._wrap("目标识别", self.goal_analyzer))
+        graph.add_node("investigation_planner", self._wrap("调查规划", self.investigation_planner))
+        graph.add_node("action_selector", self._wrap("行动选择", self.action_selector))
         graph.add_node("tool_executor", self._wrap("工具执行", lambda state: self.tool_executor(state, db)))
-        graph.add_node("evidence_aggregator", self._wrap("证据聚合", lambda state: self.evidence_aggregator(state)))
-        graph.add_node("answer_composer", self._wrap("答案生成", lambda state: self.answer_composer(state)))
-        graph.add_node("evidence_retry", self._wrap("证据重检索", lambda state: self.evidence_retry(state, db)))
-        graph.add_node("citation_verifier", self._wrap("引用校验", lambda state: self.citation_verifier(state)))
-        graph.set_entry_point("intent_router")
-        graph.add_edge("intent_router", "task_decomposer")
-        graph.add_edge("task_decomposer", "retrieval_planner")
-        graph.add_edge("retrieval_planner", "tool_selector")
-        graph.add_edge("tool_selector", "tool_executor")
-        graph.add_edge("tool_executor", "evidence_aggregator")
-        graph.add_edge("evidence_aggregator", "answer_composer")
-        graph.add_edge("answer_composer", "citation_verifier")
+        graph.add_node("observation_evaluator", self._wrap("观察评估", self.observation_evaluator))
+        graph.add_node("plan_reviser", self._wrap("计划修订", self.plan_reviser))
+        graph.add_node("answer_composer", self._wrap("结论生成", self.answer_composer))
+        graph.add_node("citation_verifier", self._wrap("证据校验", self.citation_verifier))
+        graph.set_entry_point("goal_analyzer")
+        graph.add_conditional_edges(
+            "goal_analyzer",
+            self._route_after_node,
+            {"continue": "investigation_planner", "end": END},
+        )
+        graph.add_conditional_edges(
+            "investigation_planner",
+            self._route_after_node,
+            {"continue": "action_selector", "end": END},
+        )
+        graph.add_conditional_edges(
+            "action_selector",
+            self._route_after_action,
+            {"continue": "tool_executor", "answer": "answer_composer", "end": END},
+        )
+        graph.add_conditional_edges(
+            "tool_executor",
+            self._route_after_node,
+            {"continue": "observation_evaluator", "end": END},
+        )
+        graph.add_conditional_edges(
+            "observation_evaluator",
+            self._route_after_observation,
+            {
+                "act": "action_selector",
+                "revise": "plan_reviser",
+                "answer": "answer_composer",
+                "end": END,
+            },
+        )
+        graph.add_conditional_edges(
+            "plan_reviser",
+            self._route_after_node,
+            {"continue": "action_selector", "end": END},
+        )
+        graph.add_conditional_edges(
+            "answer_composer",
+            self._route_after_node,
+            {"continue": "citation_verifier", "end": END},
+        )
         graph.add_conditional_edges(
             "citation_verifier",
             self._route_after_verification,
-            {"retry": "evidence_retry", "end": END},
+            {"revise": "plan_reviser", "end": END},
         )
-        graph.add_edge("evidence_retry", "tool_executor")
         return graph.compile(checkpointer=checkpointer)
 
     def _wrap(self, node_name: str, func: Callable[[AgentState], AgentState]) -> Callable[[AgentState], AgentState]:
         def runner(state: AgentState) -> AgentState:
             started = time.perf_counter()
             try:
-                new_state = func(state)
+                new_state = func(dict(state))
                 success = True
             except Exception as exc:
-                new_state = state.copy()
+                new_state = dict(state)
                 new_state["next_action"] = "clarify"
-                new_state["final_answer"] = f"工作流在“{node_name}”阶段发生降级：{exc}"
-                if node_name == "证据重检索":
-                    new_state["evidence_retry_debug"] = {
-                        "triggered": False,
-                        "error": str(exc),
-                    }
+                new_state["draft_answer"] = f"Agent 在“{node_name}”阶段安全停止：{exc}"
+                new_state["final_answer"] = new_state["draft_answer"]
+                new_state["agent_route"] = "end"
+                new_state["run_outcome"] = {
+                    "status": "failed_safe",
+                    "reason": type(exc).__name__,
+                    "node": node_name,
+                }
+                new_state["model_runtime"] = self.llm_client.runtime_info()
+                new_state["debug_summary"] = self._build_debug_summary(new_state)
                 success = False
             latency_ms = round((time.perf_counter() - started) * 1000, 2)
             trace_steps = list(new_state.get("trace_steps", []))
@@ -85,7 +117,7 @@ class KnowledgeGraphBuilder:
 
         return runner
 
-    def intent_router(self, state: AgentState) -> AgentState:
+    def goal_analyzer(self, state: AgentState) -> AgentState:
         route_decision = self.llm_client.route_task(
             query=state["query"],
             task_mode_hint=str(state.get("task_mode", "auto")),
@@ -93,179 +125,374 @@ class KnowledgeGraphBuilder:
         )
         state["route_decision"] = route_decision
         state["task_mode"] = str(route_decision["task_mode"])
+        state["tool_catalog"] = get_tool_catalog(state["task_mode"])
         return state
 
-    def task_decomposer(self, state: AgentState) -> AgentState:
-        sub_questions, decomposition_debug = self.llm_client.decompose_question(
+    def investigation_planner(self, state: AgentState) -> AgentState:
+        goal, plan, planning_debug = self.llm_client.create_investigation_plan(
             query=state["query"],
             task_mode=str(state.get("task_mode", "procurement_fit_review")),
             retrieval_context=dict(state.get("retrieval_context", {})),
+            tool_catalog=list(state.get("tool_catalog", [])),
         )
-        state["sub_questions"] = sub_questions
-        state["decomposition_debug"] = decomposition_debug
+        state["goal"] = goal
+        state["investigation_plan"] = plan
+        state["planning_debug"] = planning_debug
         state["execution_budget"] = build_execution_budget(
             top_k=int(state.get("top_k", 5) or 5),
-            sub_question_count=len(sub_questions),
+            investigation_count=len(plan),
         )
         state["budget_usage"] = {
-            "retrieval_rounds": 0,
+            "iterations": 0,
             "tool_calls": 0,
+            "retrieval_rounds": 0,
+            "plan_revisions": 0,
         }
+        state["observations"] = []
+        state["iteration_count"] = 0
+        state["agent_route"] = "act"
         return state
 
-    def retrieval_planner(self, state: AgentState) -> AgentState:
-        retrieval_context = dict(state.get("retrieval_context", {}))
-        sub_questions = list(state.get("sub_questions", []))
-        retrieval_context["sub_questions"] = sub_questions
-        plan = self.llm_client.build_retrieval_plan(
-            state["query"],
-            str(state.get("task_mode", "procurement_fit_review")),
-            state["top_k"],
-            retrieval_context,
+    def action_selector(self, state: AgentState) -> AgentState:
+        budget = dict(state.get("execution_budget", {}))
+        usage = dict(state.get("budget_usage", {}))
+        retrieval_exhausted = int(usage.get("retrieval_rounds", 0) or 0) >= int(
+            budget.get("max_retrieval_rounds", 1) or 1
         )
-        sub_queries = [
-            str(item.get("question", "")).strip()
-            for item in sub_questions
-            if isinstance(item, dict) and str(item.get("question", "")).strip()
-        ]
-        existing_variants = [str(item) for item in plan.get("query_variants", []) if str(item).strip()]
-        plan["query_variants"] = list(dict.fromkeys([*sub_queries, *existing_variants]))[:8]
-        plan["sub_questions"] = sub_questions
-        if sub_queries:
-            plan["ranking_query"] = sub_queries[0][:240]
-        state["retrieval_plan"] = plan
-        return state
+        if retrieval_exhausted:
+            plan = [dict(item) for item in list(state.get("investigation_plan", []))]
+            for item in plan:
+                if (
+                    str(item.get("status", "pending")) in {"pending", "missing"}
+                    and str(item.get("recommended_tool", "")) == "search_knowledge"
+                ):
+                    item["status"] = "blocked"
+                    item["block_reason"] = "retrieval_budget_exhausted"
+            state["investigation_plan"] = plan
+            state["tool_catalog"] = [
+                item for item in list(state.get("tool_catalog", [])) if item.get("name") != "search_knowledge"
+            ]
+            self._refresh_investigation_ledger(state)
 
-    def tool_selector(self, state: AgentState) -> AgentState:
-        task_mode = str(state.get("task_mode", "procurement_fit_review"))
-        state["tool_sequence"] = list(TASK_TOOL_DEFAULTS.get(task_mode, ["search_knowledge"]))
-        state["tool_catalog"] = get_tool_catalog()
+        document_count = len(
+            {
+                str(item.get("document_id", ""))
+                for item in list(state.get("retrieved_chunks", []))
+                if isinstance(item, dict) and item.get("document_id")
+            }
+        )
+        action, selection_debug = self.llm_client.select_investigation_action(
+            goal=str(state.get("goal", state["query"])),
+            task_mode=str(state.get("task_mode", "procurement_fit_review")),
+            investigation_plan=list(state.get("investigation_plan", [])),
+            observations=list(state.get("observations", [])),
+            tool_catalog=list(state.get("tool_catalog", [])),
+            retrieved_document_count=document_count,
+        )
+        state["selected_action"] = action
+        state["action_selection_debug"] = selection_debug
+        state["active_investigation_id"] = str(action.get("investigation_id", ""))
+        if not action:
+            state["agent_route"] = "answer"
+            state["run_outcome"] = {
+                "status": "ready_to_answer",
+                "reason": "no_actionable_investigation",
+                "unresolved_count": int(dict(state.get("evidence_ledger_summary", {})).get("missing_count", 0) or 0),
+            }
+            return state
+
+        tool_name = str(action.get("tool_name", ""))
+        if tool_name == "search_knowledge":
+            action_query = str(action.get("query") or state["query"])
+            plan = self.llm_client.build_retrieval_plan(
+                action_query,
+                str(state.get("task_mode", "procurement_fit_review")),
+                int(state.get("top_k", 5) or 5),
+            )
+            context_hints = [
+                str(item)
+                for item in dict(state.get("retrieval_context", {})).get("document_hints", [])
+                if str(item).strip()
+            ]
+            plan["document_hints"] = list(dict.fromkeys([*list(plan.get("document_hints", [])), *context_hints]))[:12]
+            plan["top_k"] = min(
+                int(plan.get("top_k", state.get("top_k", 5)) or 5),
+                int(budget.get("max_top_k", 16) or 16),
+            )
+            active_item = next(
+                (
+                    item
+                    for item in list(state.get("investigation_plan", []))
+                    if str(item.get("id", "")) == str(action.get("investigation_id", ""))
+                ),
+                {},
+            )
+            plan["retry_round"] = int(active_item.get("attempt_count", 0) or 0)
+            state["retrieval_plan"] = plan
         return state
 
     def tool_executor(self, state: AgentState, db: Session) -> AgentState:
-        tool_calls = list(state.get("tool_calls", []))
-        resolved_tool_sequence: list[dict[str, object]] = []
-        for tool_name in list(state.get("tool_sequence", [])):
-            if not tool_name:
-                continue
-            invocation = resolve_tool_invocation(
-                tool_name=tool_name,
-                task_mode=str(state.get("task_mode", "procurement_fit_review")),
-                retrieval_plan=dict(state.get("retrieval_plan", {})),
-            )
-            if invocation is None:
-                resolved_tool_sequence.append(
-                    {
-                        "requested_name": tool_name,
-                        "canonical_name": "",
-                        "status": "error",
-                    }
-                )
-                tool_calls.append(
-                    build_tool_call(
-                        tool_name=tool_name,
-                        purpose="未注册工具",
-                        status="error",
-                        input_summary=f"task_mode={state.get('task_mode', '')}",
-                        output_summary="未找到对应工具定义。",
-                    ).model_dump(mode="json")
-                )
-                continue
+        action = dict(state.get("selected_action", {}))
+        tool_name = str(action.get("tool_name", ""))
+        iteration = int(state.get("iteration_count", 0) or 0) + 1
+        if not tool_name:
+            state["last_tool_execution"] = {
+                "status": "error",
+                "tool_name": "",
+                "output_summary": "没有可执行的调查行动。",
+                "output": {},
+            }
+            return state
 
-            call_input_args = self._build_call_input_args(invocation.canonical_name, invocation.input_args, state)
-            resolved_tool_sequence.append(
-                {
-                    "requested_name": invocation.requested_name,
-                    "canonical_name": invocation.canonical_name,
-                    "domain": invocation.domain,
-                    "tool_type": invocation.spec.tool_type,
-                    "status": "ready",
-                }
-            )
-            tool = self.tool_registry.get(invocation.canonical_name)
-            if tool is None:
-                tool_calls.append(
-                    build_tool_call(
-                        tool_name=tool_name,
-                        canonical_tool_name=invocation.canonical_name,
-                        tool_type=invocation.spec.tool_type,
-                        domain=invocation.domain,
-                        purpose="未注册工具",
-                        status="error",
-                        input_summary=f"task_mode={state.get('task_mode', '')}",
-                        output_summary="未找到对应工具实现。",
-                        input_args=call_input_args,
-                    ).model_dump(mode="json")
-                )
-                continue
-
-            if invocation.spec.side_effects != "none" or invocation.spec.requires_human_approval:
-                resolved_tool_sequence[-1]["status"] = "approval_required"
-                tool_calls.append(
-                    build_tool_call(
-                        tool_name=tool_name,
-                        canonical_tool_name=invocation.canonical_name,
-                        tool_type=invocation.spec.tool_type,
-                        domain=invocation.domain,
-                        purpose=invocation.spec.purpose,
-                        status="approval_required",
-                        input_summary=self._summarize_tool_input(invocation.canonical_name, state),
-                        output_summary="有副作用的工具禁止自动执行，需经人工审批并提供幂等键。",
-                        input_args={**call_input_args, "idempotency_key": state.get("trace_id", "")},
-                        output={"executed": False, "reason": "human_approval_required"},
-                    ).model_dump(mode="json")
-                )
-                state["next_action"] = "clarify"
-                continue
-
-            execution = tool.execute(
-                invocation=invocation,
-                state=state,
-                db=db,
-                retrieval_service=self.retrieval_service,
-            )
-            state.update(execution.state_updates)
-            retry_round = int(state.get("evidence_retry_round", 0) or 0)
-            tool_calls.append(
+        budget = dict(state.get("execution_budget", {}))
+        usage = dict(state.get("budget_usage", {}))
+        if tool_name == "search_knowledge" and int(usage.get("retrieval_rounds", 0) or 0) >= int(
+            budget.get("max_retrieval_rounds", 1) or 1
+        ):
+            state["last_tool_execution"] = {
+                "status": "error",
+                "tool_name": tool_name,
+                "output_summary": "知识检索预算已耗尽，拒绝继续调用。",
+                "output": {"reason": "retrieval_budget_exhausted"},
+            }
+            return self._record_tool_call(
+                state,
                 build_tool_call(
-                    tool_name=invocation.requested_name
-                    if retry_round <= 0
-                    else f"{invocation.requested_name}#retry{retry_round}",
+                    tool_name=tool_name,
+                    canonical_tool_name=tool_name,
+                    tool_type="retrieval",
+                    domain=("legal" if state.get("task_mode") == "legal_contract_review" else "procurement"),
+                    purpose="拒绝超预算检索",
+                    status="error",
+                    input_summary=str(action.get("query", ""))[:120],
+                    output_summary=state["last_tool_execution"]["output_summary"],
+                    output={"reason": "retrieval_budget_exhausted"},
+                ).model_dump(mode="json"),
+                iteration=iteration,
+                retrieval=False,
+            )
+
+        invocation = resolve_tool_invocation(
+            tool_name=tool_name,
+            task_mode=str(state.get("task_mode", "procurement_fit_review")),
+            retrieval_plan=dict(state.get("retrieval_plan", {})),
+        )
+        if invocation is None:
+            state["last_tool_execution"] = {
+                "status": "error",
+                "tool_name": tool_name,
+                "output_summary": "调查计划选择了未注册或不属于当前领域的工具。",
+                "output": {},
+            }
+            return self._record_tool_call(
+                state,
+                build_tool_call(
+                    tool_name=tool_name,
+                    purpose="拒绝未注册工具",
+                    status="error",
+                    input_summary=str(action.get("query", ""))[:120],
+                    output_summary=state["last_tool_execution"]["output_summary"],
+                ).model_dump(mode="json"),
+                iteration=iteration,
+                retrieval=False,
+            )
+
+        input_args = self._build_call_input_args(invocation.canonical_name, invocation.input_args, state)
+        if invocation.spec.side_effects != "none" or invocation.spec.requires_human_approval:
+            state["last_tool_execution"] = {
+                "status": "approval_required",
+                "tool_name": tool_name,
+                "output_summary": "有副作用的工具禁止自动执行。",
+                "output": {"executed": False, "reason": "human_approval_required"},
+            }
+            return self._record_tool_call(
+                state,
+                build_tool_call(
+                    tool_name=tool_name,
                     canonical_tool_name=invocation.canonical_name,
                     tool_type=invocation.spec.tool_type,
                     domain=invocation.domain,
                     purpose=invocation.spec.purpose,
-                    status="success",
-                    input_summary=self._summarize_tool_input(invocation.canonical_name, state),
-                    output_summary=execution.output_summary,
-                    input_args=call_input_args,
-                    output=execution.output,
-                ).model_dump(mode="json")
+                    status="approval_required",
+                    input_summary=str(action.get("query", ""))[:120],
+                    output_summary="有副作用的工具禁止自动执行，需经人工审批。",
+                    input_args={**input_args, "idempotency_key": state.get("trace_id", "")},
+                    output={"executed": False, "reason": "human_approval_required"},
+                ).model_dump(mode="json"),
+                iteration=iteration,
+                retrieval=False,
             )
-        state["tool_calls"] = tool_calls
-        state["resolved_tool_sequence"] = resolved_tool_sequence
-        budget_usage = dict(state.get("budget_usage", {}))
-        budget_usage["tool_calls"] = len(tool_calls)
-        budget_usage["retrieval_rounds"] = int(state.get("evidence_retry_round", 0) or 0) + 1
-        state["budget_usage"] = budget_usage
+
+        execution = self.tool_registry[invocation.canonical_name].execute(
+            invocation=invocation,
+            state=state,
+            db=db,
+            retrieval_service=self.retrieval_service,
+        )
+        state.update(execution.state_updates)
+        state["last_tool_execution"] = {
+            "status": "success",
+            "tool_name": invocation.canonical_name,
+            "output_summary": execution.output_summary,
+            "output": execution.output,
+        }
+        tool_call = build_tool_call(
+            tool_name=f"{invocation.canonical_name}#step{iteration}",
+            canonical_tool_name=invocation.canonical_name,
+            tool_type=invocation.spec.tool_type,
+            domain=invocation.domain,
+            purpose=invocation.spec.purpose,
+            status="success",
+            input_summary=self._summarize_tool_input(invocation.canonical_name, state),
+            output_summary=execution.output_summary,
+            input_args=input_args,
+            output=execution.output,
+        ).model_dump(mode="json")
+        return self._record_tool_call(
+            state,
+            tool_call,
+            iteration=iteration,
+            retrieval=invocation.spec.tool_type == "retrieval",
+        )
+
+    def _record_tool_call(
+        self,
+        state: AgentState,
+        tool_call: dict[str, object],
+        *,
+        iteration: int,
+        retrieval: bool,
+    ) -> AgentState:
+        calls = list(state.get("tool_calls", []))
+        calls.append(tool_call)
+        state["tool_calls"] = calls
+        state["iteration_count"] = iteration
+        usage = dict(state.get("budget_usage", {}))
+        usage["iterations"] = iteration
+        usage["tool_calls"] = len(calls)
+        if retrieval:
+            usage["retrieval_rounds"] = int(usage.get("retrieval_rounds", 0) or 0) + 1
+        state["budget_usage"] = usage
         return state
 
-    def evidence_aggregator(self, state: AgentState) -> AgentState:
-        chunks = [RetrievedChunk(**item) for item in state.get("retrieved_chunks", [])]
-        ledger, summary = build_evidence_ledger(
-            sub_questions=list(state.get("sub_questions", [])),
-            chunks=chunks,
+    def observation_evaluator(self, state: AgentState) -> AgentState:
+        action = dict(state.get("selected_action", {}))
+        execution = dict(state.get("last_tool_execution", {}))
+        investigation_id = str(action.get("investigation_id", ""))
+        observations = list(state.get("observations", []))
+        observation = {
+            "id": f"obs-{len(observations) + 1}",
+            "investigation_id": investigation_id,
+            "tool_name": str(execution.get("tool_name", action.get("tool_name", ""))),
+            "status": str(execution.get("status", "error")),
+            "summary": str(execution.get("output_summary", "")),
+            "output": dict(execution.get("output", {})),
+            "iteration": int(state.get("iteration_count", 0) or 0),
+        }
+        observations.append(observation)
+        state["observations"] = observations
+
+        plan = [dict(item) for item in list(state.get("investigation_plan", []))]
+        active = next((item for item in plan if str(item.get("id", "")) == investigation_id), None)
+        if active is not None:
+            active["attempt_count"] = int(active.get("attempt_count", 0) or 0) + 1
+            chunks = [RetrievedChunk(**item) for item in state.get("retrieved_chunks", [])]
+            item_ledger, _summary = build_investigation_ledger(
+                investigation_plan=[active],
+                chunks=chunks,
+                observations=observations,
+            )
+            evidence_assessment = {
+                **(item_ledger[0] if item_ledger else {}),
+                "available_citation_count": len(list(state.get("citations", []))),
+                "available_citation_titles": list(
+                    dict.fromkeys(
+                        str(item.get("document_title", ""))
+                        for item in list(state.get("citations", []))
+                        if isinstance(item, dict) and item.get("document_title")
+                    )
+                ),
+            }
+            evaluation, evaluation_debug = self.llm_client.evaluate_investigation_observation(
+                investigation=active,
+                action=action,
+                execution=execution,
+                evidence_assessment=evidence_assessment,
+            )
+            if active.get("source") == "citation_verifier" and evaluation["status"] == "missing":
+                evaluation = {
+                    **evaluation,
+                    "status": "blocked",
+                    "rationale": f"{evaluation['rationale']} 已用完一次最终补证机会。",
+                }
+            active["status"] = str(evaluation["status"])
+            observation["evaluation"] = evaluation
+            observation["evaluation_debug"] = evaluation_debug
+        state["investigation_plan"] = plan
+        self._refresh_investigation_ledger(state)
+
+        budget = dict(state.get("execution_budget", {}))
+        usage = dict(state.get("budget_usage", {}))
+        exhausted = int(usage.get("tool_calls", 0) or 0) >= int(budget.get("max_tool_calls", 1) or 1) or int(
+            usage.get("iterations", 0) or 0
+        ) >= int(budget.get("max_iterations", 1) or 1)
+        pending = [
+            item
+            for item in plan
+            if str(item.get("status", "pending")) == "pending" and int(item.get("attempt_count", 0) or 0) < 3
+        ]
+        missing = [
+            item
+            for item in plan
+            if str(item.get("status", "pending")) == "missing" and int(item.get("attempt_count", 0) or 0) < 3
+        ]
+        revision_exhausted = int(usage.get("plan_revisions", 0) or 0) >= int(budget.get("max_plan_revisions", 1) or 1)
+        if missing and not exhausted and not revision_exhausted:
+            state["agent_route"] = "revise"
+            state["revision_reason"] = "observation_evidence_gap"
+        elif pending and not exhausted:
+            state["agent_route"] = "act"
+        else:
+            state["agent_route"] = "answer"
+            unresolved_count = len(pending) + len(missing)
+            state["run_outcome"] = {
+                "status": "ready_to_answer" if not unresolved_count else "budget_exhausted",
+                "reason": "plan_resolved" if not unresolved_count else "execution_budget_exhausted",
+                "unresolved_count": unresolved_count,
+            }
+        return state
+
+    def plan_reviser(self, state: AgentState) -> AgentState:
+        budget = dict(state.get("execution_budget", {}))
+        revised, revision_debug = self.llm_client.revise_investigation_plan(
+            goal=str(state.get("goal", state["query"])),
+            task_mode=str(state.get("task_mode", "procurement_fit_review")),
+            investigation_plan=list(state.get("investigation_plan", [])),
+            observations=list(state.get("observations", [])),
+            tool_catalog=list(state.get("tool_catalog", [])),
+            revision_reason=str(state.get("revision_reason", "new_observation")),
+            max_investigations=int(budget.get("max_investigations", 6) or 6),
         )
-        state["evidence_ledger"] = ledger
-        state["evidence_ledger_summary"] = summary
+        state["investigation_plan"] = revised
+        history = list(dict(state.get("plan_revision_debug", {})).get("history", []))
+        history.append(revision_debug)
+        state["plan_revision_debug"] = {
+            "count": len(history),
+            "latest": revision_debug,
+            "history": history,
+        }
+        usage = dict(state.get("budget_usage", {}))
+        usage["plan_revisions"] = int(usage.get("plan_revisions", 0) or 0) + 1
+        state["budget_usage"] = usage
+        state["agent_route"] = "act"
         return state
 
     def answer_composer(self, state: AgentState) -> AgentState:
         citations = [Citation.model_validate(item) for item in state.get("citations", [])]
         retrieved_chunks = [RetrievedChunk(**item) for item in state.get("retrieved_chunks", [])]
         answer, confidence, next_action, generation_debug = self.llm_client.compose_answer(
-            query=state["query"],
-            task_mode=state.get("task_mode", "procurement_fit_review"),
+            query=f"{state.get('goal', '')}\n原始任务：{state['query']}".strip(),
+            task_mode=str(state.get("task_mode", "procurement_fit_review")),
             citations=citations,
             retrieved_chunks=retrieved_chunks,
             comparison_view=state.get("comparison_view"),
@@ -278,221 +505,85 @@ class KnowledgeGraphBuilder:
         state["generation_debug"] = generation_debug
         return state
 
-    def evidence_retry(self, state: AgentState, db: Session) -> AgentState:
-        state = dict(state)
-        retry_reason = str(dict(state.get("workflow_transition", {})).get("reason", "insufficient_evidence"))
-        verification_debug = dict(state.get("verification_debug", {}))
-        verified_confidence = float(state.get("confidence", 0.0) or 0.0)
-        verified_action = str(state.get("next_action", "clarify"))
-        citations = list(state.get("citations", []))
-        previous_plan = dict(state.get("retrieval_plan", {}))
-        retry_plan = self._build_retry_plan(state, retry_reason=retry_reason, previous_plan=previous_plan)
-        previous_debug = dict(state.get("retrieval_debug", {}))
-        previous_citation_count = len(citations)
-        previous_tool_calls = list(state.get("tool_calls", []))
-        previous_tool_count = len(previous_tool_calls)
-
-        state["evidence_retry_round"] = int(state.get("evidence_retry_round", 0) or 0) + 1
-        state["retrieval_plan"] = retry_plan
-        state["resolved_tool_sequence"] = []
-        state.pop("retrieved_chunks", None)
-        state.pop("citations", None)
-        state.pop("compressed_context", None)
-        state.pop("retrieval_debug", None)
-        state.pop("comparison_view", None)
-        state.pop("draft_answer", None)
-        state.pop("final_answer", None)
-        state["workflow_route"] = "retrying"
-        state["evidence_retry_debug"] = {
-            "triggered": True,
-            "reason": retry_reason,
-            "previous_verification": verification_debug,
-            "previous_confidence": verified_confidence,
-            "previous_action": verified_action,
-            "previous_citation_count": previous_citation_count,
-            "previous_tool_count": previous_tool_count,
-            "previous_retrieval": previous_debug,
-            "retry_plan": retry_plan,
-            "retry_round": state["evidence_retry_round"],
-            "retry_status": "scheduled",
-        }
-        return state
-
     def citation_verifier(self, state: AgentState) -> AgentState:
         answer = str(state.get("draft_answer", ""))
-        citation_records = list(state.get("citations", []))
-        citations = [Citation.model_validate(item) for item in citation_records]
+        citations = [Citation.model_validate(item) for item in state.get("citations", [])]
         verified_confidence, verified_action, verification_debug = self.llm_client.verify_citations(answer, citations)
-        state["confidence"] = round(min(state.get("confidence", 0.0), verified_confidence), 2)
+        state["confidence"] = round(min(float(state.get("confidence", 0.0) or 0.0), verified_confidence), 2)
         state["verification_debug"] = verification_debug
-        retry_reason = self._evidence_retry_reason(
-            citations,
-            verification_debug,
-            verified_action,
-            dict(state.get("evidence_ledger_summary", {})),
+        reason = self._verification_revision_reason(
+            citations=citations,
+            verification_debug=verification_debug,
+            verified_action=verified_action,
+            ledger_summary=dict(state.get("evidence_ledger_summary", {})),
         )
-        retry_round = int(state.get("evidence_retry_round", 0) or 0)
         budget = dict(state.get("execution_budget", {}))
-        max_retrieval_rounds = max(int(budget.get("max_retrieval_rounds", 2) or 2), 1)
-        retry_limit = max(max_retrieval_rounds - 1, 0)
-        max_tool_calls = max(int(budget.get("max_tool_calls", 4) or 4), 1)
-        tool_call_count = len(list(state.get("tool_calls", [])))
-        can_retry = retry_round < retry_limit and tool_call_count < max_tool_calls
-        if retry_reason and can_retry:
-            state["workflow_route"] = "retry"
-            state["workflow_transition"] = {
-                "from": "citation_verifier",
-                "to": "evidence_retry",
-                "reason": retry_reason,
-                "retry_round": retry_round + 1,
-                "retry_limit": retry_limit,
-                "budget_remaining": {
-                    "retrieval_rounds": max(retry_limit - retry_round, 0),
-                    "tool_calls": max(max_tool_calls - tool_call_count, 0),
-                },
-            }
-            state["pre_retry_verification_debug"] = verification_debug
+        usage = dict(state.get("budget_usage", {}))
+        can_revise = (
+            int(usage.get("tool_calls", 0) or 0) < int(budget.get("max_tool_calls", 1) or 1)
+            and int(usage.get("plan_revisions", 0) or 0) < int(budget.get("max_plan_revisions", 1) or 1)
+            and len(list(state.get("investigation_plan", []))) < int(budget.get("max_investigations", 6) or 6)
+            and not any(
+                str(item.get("source", "")) == "citation_verifier" for item in list(state.get("investigation_plan", []))
+            )
+        )
+        if reason and can_revise:
+            plan = [dict(item) for item in list(state.get("investigation_plan", []))]
+            plan.append(
+                {
+                    "id": f"inv-{len(plan) + 1}",
+                    "question": "补足最终结论中尚未获得可靠支持的主张",
+                    "required_evidence": "能够直接支持结论的制度或条款引用",
+                    "recommended_tool": "search_knowledge",
+                    "query": f"{state['query']} {reason} 适用制度 直接证据",
+                    "priority": 99,
+                    "status": "pending",
+                    "attempt_count": 0,
+                    "source": "citation_verifier",
+                }
+            )
+            state["investigation_plan"] = plan
+            state["agent_route"] = "revise"
+            state["revision_reason"] = reason
             return state
 
-        state["workflow_route"] = "end"
-        state["workflow_transition"] = {
-            "from": "citation_verifier",
-            "to": "end",
-            "reason": "verified" if not retry_reason else "execution_budget_exhausted",
-            "retry_round": retry_round,
-            "retry_limit": retry_limit,
-            **({"budget_usage": dict(state.get("budget_usage", {}))} if retry_reason else {}),
-        }
+        state["agent_route"] = "end"
         if verified_action != "answer":
             state["next_action"] = verified_action
-            if verification_debug.get("has_conflict"):
-                answer = f"{answer}\n\n说明：当前引用到的多份资料存在潜在冲突，建议进一步确认适用的制度版本或部门范围。"
         state["final_answer"] = answer
-        evidence_retry_debug = state.get("evidence_retry_debug")
-        if not evidence_retry_debug and dict(state.get("retrieval_plan", {})).get("retry_round"):
-            evidence_retry_debug = {
-                "triggered": True,
-                "reason": dict(state.get("retrieval_plan", {})).get("retry_reason", "unknown"),
-                "retry_plan": state.get("retrieval_plan", {}),
-                "retry_citation_count": len(citations),
-            }
-        elif evidence_retry_debug:
-            evidence_retry_debug = {
-                **dict(evidence_retry_debug),
-                "retry_status": "completed",
-                "retry_citation_count": len(citations),
-                "final_verification": verification_debug,
-            }
-            state["evidence_retry_debug"] = evidence_retry_debug
-        state["debug_summary"] = {
-            "task_mode": state.get("task_mode", "procurement_fit_review"),
-            "intent": state.get("task_mode", "procurement_fit_review"),
-            "route": state.get("route_decision", {}),
-            "decomposition": state.get("decomposition_debug", {}),
-            "sub_questions": list(state.get("sub_questions", [])),
-            "execution_budget": state.get("execution_budget", {}),
-            "budget_usage": state.get("budget_usage", {}),
-            "model_runtime": self.llm_client.runtime_info(),
-            "generation": state.get("generation_debug", {}),
-            "tool_sequence": list(state.get("tool_sequence", [])),
-            "resolved_tool_sequence": list(state.get("resolved_tool_sequence", [])),
-            "tool_catalog": list(state.get("tool_catalog", [])),
-            "tool_calls": list(state.get("tool_calls", [])),
-            "retrieval_plan": state.get("retrieval_plan", {}),
-            "retrieval": state.get("retrieval_debug", {}),
-            "comparison_view": state.get("comparison_view", {}),
-            "evidence_ledger": list(state.get("evidence_ledger", [])),
-            "evidence_ledger_summary": state.get("evidence_ledger_summary", {}),
-            "verification": verification_debug,
-            "evidence_retry": evidence_retry_debug or {"triggered": False},
-            "workflow_transition": state.get("workflow_transition", {}),
+        existing_outcome = dict(state.get("run_outcome", {}))
+        state["run_outcome"] = {
+            **existing_outcome,
+            "status": "completed" if not reason else "completed_with_evidence_gap",
+            "reason": "verified" if not reason else ("execution_budget_exhausted" if not can_revise else reason),
+            "verification_action": verified_action,
         }
+        state["model_runtime"] = self.llm_client.runtime_info()
+        state["debug_summary"] = self._build_debug_summary(state)
         return state
 
-    @staticmethod
-    def _route_after_verification(state: AgentState) -> str:
-        return "retry" if state.get("workflow_route") == "retry" else "end"
+    def _refresh_investigation_ledger(self, state: AgentState) -> None:
+        chunks = [RetrievedChunk(**item) for item in state.get("retrieved_chunks", [])]
+        ledger, summary = build_investigation_ledger(
+            investigation_plan=list(state.get("investigation_plan", [])),
+            chunks=chunks,
+            observations=list(state.get("observations", [])),
+        )
+        state["evidence_ledger"] = ledger
+        state["evidence_ledger_summary"] = summary
 
     @staticmethod
-    def _summarize_input(node_name: str, state: AgentState) -> str:
-        if node_name == "工具执行":
-            plan = state.get("retrieval_plan", {})
-            return f"task_mode={state.get('task_mode')} top_k={plan.get('top_k')} role={state.get('user_role')}"
-        return f"task_mode={state.get('task_mode')} query={state['query'][:80]}"
-
-    @staticmethod
-    def _summarize_output(node_name: str, state: AgentState) -> str:
-        if node_name == "意图路由":
-            return json.dumps(state.get("route_decision", {}), ensure_ascii=False)
-        if node_name == "检索规划":
-            return json.dumps(
-                {
-                    "planner_source": dict(state.get("retrieval_plan", {})).get("planner_source"),
-                    "query_variant_count": len(dict(state.get("retrieval_plan", {})).get("query_variants", [])),
-                    "document_hints": dict(state.get("retrieval_plan", {})).get("document_hints", []),
-                },
-                ensure_ascii=False,
-            )
-        if node_name == "工具选择":
-            return json.dumps(
-                {
-                    "task_mode": state.get("task_mode"),
-                    "tool_sequence": list(state.get("tool_sequence", [])),
-                    "resolved_tool_catalog_size": len(list(state.get("tool_catalog", []))),
-                },
-                ensure_ascii=False,
-            )
-        if node_name == "工具执行":
-            retrieval_debug = state.get("retrieval_debug", {})
-            return json.dumps(
-                {
-                    "tool_count": len(state.get("tool_calls", [])),
-                    "citation_count": len(state.get("citations", [])),
-                    "resolved_tool_sequence": list(state.get("resolved_tool_sequence", [])),
-                    "retrieval": retrieval_debug,
-                },
-                ensure_ascii=False,
-            )
-        if node_name == "答案生成":
-            return f"next_action={state.get('next_action', '')} confidence={state.get('confidence', 0.0)}"
-        if node_name == "证据重检索":
-            return json.dumps(state.get("evidence_retry_debug", {"triggered": False}), ensure_ascii=False)
-        return json.dumps(state.get("verification_debug", {}), ensure_ascii=False)
-
-    @staticmethod
-    def _summarize_tool_input(tool_name: str, state: AgentState) -> str:
-        if tool_name == "search_knowledge":
-            plan = state.get("retrieval_plan", {})
-            return f"query={state.get('query', '')[:80]} top_k={plan.get('top_k')}"
-        if tool_name == "compare_evidence":
-            return f"documents={len(list(state.get('retrieved_chunks', []))[:3])}"
-        return state.get("query", "")[:80]
-
-    @staticmethod
-    def _build_call_input_args(
-        tool_name: str,
-        input_args: dict[str, object],
-        state: AgentState,
-    ) -> dict[str, object]:
-        args = dict(input_args)
-        if tool_name == "search_knowledge":
-            args["query"] = state.get("query", "")
-        if tool_name == "compare_evidence":
-            retrieved = list(state.get("retrieved_chunks", []))
-            args["document_ids"] = list(dict.fromkeys(str(chunk["document_id"]) for chunk in retrieved[:3]))
-        return args
-
-    @staticmethod
-    def _evidence_retry_reason(
-        citations: list[object],
+    def _verification_revision_reason(
+        *,
+        citations: list[Citation],
         verification_debug: dict[str, object],
         verified_action: str,
-        evidence_ledger_summary: dict[str, object],
+        ledger_summary: dict[str, object],
     ) -> str:
         if not citations:
             return "no_citations"
-        if evidence_ledger_summary and not bool(evidence_ledger_summary.get("complete", False)):
-            return "sub_question_evidence_gap"
+        if ledger_summary and int(ledger_summary.get("missing_count", 0) or 0) > 0:
+            return "investigation_evidence_gap"
         if verification_debug.get("has_conflict"):
             return "conflicting_evidence"
         if verification_debug.get("invalid_citation_ids"):
@@ -502,48 +593,139 @@ class KnowledgeGraphBuilder:
             and float(verification_debug.get("claim_support_rate", 0.0) or 0.0) < 0.8
         ):
             return "unsupported_claim"
-        coverage_ratio = float(verification_debug.get("coverage_ratio", 0.0) or 0.0)
-        if coverage_ratio < 0.18 or verified_action != "answer":
+        if float(verification_debug.get("coverage_ratio", 0.0) or 0.0) < 0.18 or verified_action != "answer":
             return "low_citation_coverage"
         return ""
 
     @staticmethod
-    def _build_retry_plan(
+    def _route_after_observation(state: AgentState) -> str:
+        if dict(state.get("run_outcome", {})).get("status") == "failed_safe":
+            return "end"
+        route = str(state.get("agent_route", "answer"))
+        return route if route in {"act", "revise"} else "answer"
+
+    @staticmethod
+    def _route_after_verification(state: AgentState) -> str:
+        return "revise" if state.get("agent_route") == "revise" else "end"
+
+    @staticmethod
+    def _route_after_node(state: AgentState) -> str:
+        return "end" if dict(state.get("run_outcome", {})).get("status") == "failed_safe" else "continue"
+
+    @staticmethod
+    def _route_after_action(state: AgentState) -> str:
+        if dict(state.get("run_outcome", {})).get("status") == "failed_safe":
+            return "end"
+        return "answer" if state.get("agent_route") == "answer" else "continue"
+
+    @staticmethod
+    def _build_call_input_args(
+        tool_name: str,
+        input_args: dict[str, object],
         state: AgentState,
-        *,
-        retry_reason: str,
-        previous_plan: dict[str, object],
     ) -> dict[str, object]:
-        retry_plan = dict(previous_plan)
-        top_k = int(retry_plan.get("top_k") or state.get("top_k", 5) or 5)
-        rerank_k = int(retry_plan.get("rerank_k") or max(top_k * 3, 10))
-        budget = dict(state.get("execution_budget", {}))
-        max_top_k = max(int(budget.get("max_top_k", 10) or 10), top_k)
-        retry_plan["top_k"] = min(max(top_k + 2, top_k * 2), max_top_k)
-        retry_plan["rerank_k"] = min(max(rerank_k + 6, retry_plan["top_k"] * 3), 30)
-        retry_plan["retry_reason"] = retry_reason
-        retry_plan["retry_round"] = int(state.get("evidence_retry_round", 0) or 0) + 1
+        args = dict(input_args)
+        action = dict(state.get("selected_action", {}))
+        if tool_name == "search_knowledge":
+            args["query"] = action.get("query", state.get("query", ""))
+        if tool_name == "compare_evidence":
+            retrieved = list(state.get("retrieved_chunks", []))
+            args["document_ids"] = list(
+                dict.fromkeys(str(chunk["document_id"]) for chunk in retrieved if chunk.get("document_id"))
+            )[:5]
+        args["investigation_id"] = action.get("investigation_id", "")
+        return args
 
-        query = str(state.get("query", ""))
-        query_variants = [str(item) for item in retry_plan.get("query_variants", []) if str(item).strip()]
-        missing_sub_questions = [
-            str(item.get("question", "")).strip()
-            for item in list(state.get("evidence_ledger", []))
-            if isinstance(item, dict) and item.get("status") == "missing" and str(item.get("question", "")).strip()
-        ]
-        fallback_variants = [
-            *missing_sub_questions,
-            query,
-            f"{query} 必备材料 制度依据 风险 升级条件",
-            f"{query} 引用依据 审查清单 红线 条款",
-        ]
-        retry_plan["query_variants"] = list(dict.fromkeys([*query_variants, *fallback_variants]))[:8]
+    @staticmethod
+    def _summarize_tool_input(tool_name: str, state: AgentState) -> str:
+        action = dict(state.get("selected_action", {}))
+        if tool_name == "search_knowledge":
+            plan = state.get("retrieval_plan", {})
+            return f"investigation={action.get('investigation_id')} query={str(action.get('query', ''))[:80]} top_k={plan.get('top_k')}"
+        if tool_name == "compare_evidence":
+            return f"investigation={action.get('investigation_id')} documents={len(state.get('retrieved_chunks', []))}"
+        return f"investigation={action.get('investigation_id')} context_inspection=true"
 
-        document_hints = [str(item) for item in retry_plan.get("document_hints", []) if str(item).strip()]
-        task_mode = str(state.get("task_mode", "procurement_fit_review"))
-        if task_mode == "legal_contract_review":
-            document_hints.extend(["法务核心", "合同审查红线", "标准主服务协议", "供应商回传红线"])
-        else:
-            document_hints.extend(["采购核心", "供应商准入", "采购审批矩阵", "安全评审", "常见问答"])
-        retry_plan["document_hints"] = list(dict.fromkeys(document_hints))[:10]
-        return retry_plan
+    @staticmethod
+    def _build_debug_summary(state: AgentState) -> dict[str, object]:
+        return {
+            "task_mode": state.get("task_mode", "procurement_fit_review"),
+            "intent": state.get("task_mode", "procurement_fit_review"),
+            "route": state.get("route_decision", {}),
+            "goal": state.get("goal", ""),
+            "investigation_plan": list(state.get("investigation_plan", [])),
+            "planning": state.get("planning_debug", {}),
+            "observations": list(state.get("observations", [])),
+            "plan_revision": state.get("plan_revision_debug", {"count": 0, "history": []}),
+            "execution_budget": state.get("execution_budget", {}),
+            "budget_usage": state.get("budget_usage", {}),
+            "model_runtime": state.get("model_runtime", {}),
+            "generation": state.get("generation_debug", {}),
+            "tool_catalog": list(state.get("tool_catalog", [])),
+            "tool_calls": list(state.get("tool_calls", [])),
+            "retrieval_plan": state.get("retrieval_plan", {}),
+            "retrieval": state.get("retrieval_debug", {}),
+            "retrieval_history": list(state.get("retrieval_history", [])),
+            "comparison_view": state.get("comparison_view", {}),
+            "evidence_ledger": list(state.get("evidence_ledger", [])),
+            "evidence_ledger_summary": state.get("evidence_ledger_summary", {}),
+            "verification": state.get("verification_debug", {}),
+            "run_outcome": state.get("run_outcome", {}),
+        }
+
+    @staticmethod
+    def _summarize_input(node_name: str, state: AgentState) -> str:
+        if node_name in {"行动选择", "工具执行", "观察评估"}:
+            return json.dumps(
+                {
+                    "goal": state.get("goal", ""),
+                    "active_investigation_id": state.get("active_investigation_id", ""),
+                    "selected_action": state.get("selected_action", {}),
+                },
+                ensure_ascii=False,
+            )
+        return f"task_mode={state.get('task_mode')} query={state.get('query', '')[:100]}"
+
+    @staticmethod
+    def _summarize_output(node_name: str, state: AgentState) -> str:
+        if node_name == "目标识别":
+            return json.dumps(state.get("route_decision", {}), ensure_ascii=False)
+        if node_name == "调查规划":
+            return json.dumps(
+                {
+                    "goal": state.get("goal", ""),
+                    "planning": state.get("planning_debug", {}),
+                    "investigation_count": len(state.get("investigation_plan", [])),
+                },
+                ensure_ascii=False,
+            )
+        if node_name == "行动选择":
+            return json.dumps(
+                {
+                    "selected_action": state.get("selected_action", {}),
+                    "selection": state.get("action_selection_debug", {}),
+                },
+                ensure_ascii=False,
+            )
+        if node_name == "工具执行":
+            return json.dumps(state.get("last_tool_execution", {}), ensure_ascii=False)
+        if node_name == "观察评估":
+            return json.dumps(
+                {
+                    "route": state.get("agent_route", ""),
+                    "ledger": state.get("evidence_ledger_summary", {}),
+                },
+                ensure_ascii=False,
+            )
+        if node_name == "计划修订":
+            return json.dumps(dict(state.get("plan_revision_debug", {})).get("latest", {}), ensure_ascii=False)
+        if node_name == "结论生成":
+            return f"next_action={state.get('next_action', '')} confidence={state.get('confidence', 0.0)}"
+        return json.dumps(
+            {
+                "route": state.get("agent_route", ""),
+                "verification": state.get("verification_debug", {}),
+                "outcome": state.get("run_outcome", {}),
+            },
+            ensure_ascii=False,
+        )
