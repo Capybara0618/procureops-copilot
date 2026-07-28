@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-import uuid
 from urllib.parse import urlparse
 
 from sqlalchemy.orm import Session
@@ -90,7 +89,7 @@ class ProcurementAnalysisMixin:
             answer="\n".join(answer_lines),
             citations=[],
             confidence=0.18 if missing_items else 0.0,
-            trace_id=str(uuid.uuid4()),
+            trace_id="",
             next_action=next_action,
             intent="procurement_fit_review",
             task_mode="procurement_fit_review",
@@ -109,9 +108,7 @@ class ProcurementAnalysisMixin:
     ) -> dict[str, object]:
         dossier = supplier_dossier or SupplierDossier(vendor_name=draft.vendor_name)
         missing_fields = [
-            check.label
-            for check in list(requirement_checks or [])
-            if check.required and check.status != "pass"
+            check.label for check in list(requirement_checks or []) if check.required and check.status != "pass"
         ]
         risk_signals: list[str] = []
         if draft.handles_company_data:
@@ -187,7 +184,9 @@ class ProcurementAnalysisMixin:
             retrieval_focus.extend(["供应商信息完整性", "供应商准入字段要求"])
 
         public_source = ", ".join(dossier.source_urls) or draft.source_url or "未提供"
-        service_summary = draft.profile_summary or (supplier_profile.company_summary if supplier_profile else "") or "未提供"
+        service_summary = (
+            draft.profile_summary or (supplier_profile.company_summary if supplier_profile else "") or "未提供"
+        )
         return {
             "review_node": "procurement_supplier_fit_review",
             "project": {
@@ -411,9 +410,15 @@ class ProcurementAnalysisMixin:
             if draft.quoted_amount > 0 and float(project.budget_amount or 0) > 0:
                 budget = float(project.budget_amount or 0)
                 if draft.quoted_amount > budget * 1.2:
-                    return "fail", f"供应商能力初步匹配，但报价 {draft.quoted_amount:.2f} {project.currency} 明显高于项目预算 {budget:.2f} {project.currency}，当前不建议继续推进。"
+                    return (
+                        "fail",
+                        f"供应商能力初步匹配，但报价 {draft.quoted_amount:.2f} {project.currency} 明显高于项目预算 {budget:.2f} {project.currency}，当前不建议继续推进。",
+                    )
                 if draft.quoted_amount > budget:
-                    return "warn", f"{fit_detail} 但当前报价 {draft.quoted_amount:.2f} {project.currency} 已高于项目预算 {budget:.2f} {project.currency}，建议先确认商务可行性。"
+                    return (
+                        "warn",
+                        f"{fit_detail} 但当前报价 {draft.quoted_amount:.2f} {project.currency} 已高于项目预算 {budget:.2f} {project.currency}，建议先确认商务可行性。",
+                    )
                 fit_detail = f"{fit_detail} 当前报价 {draft.quoted_amount:.2f} {project.currency} 在预算范围内。"
             return "pass", fit_detail
 
@@ -421,9 +426,15 @@ class ProcurementAnalysisMixin:
             return "fail", "当前缺少可用于判断需求匹配度的产品或服务说明，暂不建议直接推进。"
 
         if software_match:
-            return "warn", "供应商属于软件或平台类服务，但当前描述没有体现和本项目核心场景的直接匹配点，建议采购要求业务补充功能对照。"
+            return (
+                "warn",
+                "供应商属于软件或平台类服务，但当前描述没有体现和本项目核心场景的直接匹配点，建议采购要求业务补充功能对照。",
+            )
 
-        return "warn", "已能识别供应商主体和基础能力，但与当前项目需求的直接匹配信号较弱，建议采购补充使用场景或功能对照后再确认。"
+        return (
+            "warn",
+            "已能识别供应商主体和基础能力，但与当前项目需求的直接匹配信号较弱，建议采购补充使用场景或功能对照后再确认。",
+        )
 
     def _build_procurement_agent_assessment(
         self,
@@ -492,7 +503,9 @@ class ProcurementAnalysisMixin:
             StructuredCheckItemRead(
                 label="主体与来源是否成立",
                 status="pass" if material_gate.decision == "pass" else "fail",
-                detail="；".join(material_gate.blocking_reasons[:3]) if material_gate.blocking_reasons else "已识别到供应商主体、来源和基础服务能力。",
+                detail="；".join(material_gate.blocking_reasons[:3])
+                if material_gate.blocking_reasons
+                else "已识别到供应商主体、来源和基础服务能力。",
             )
         ]
         check_items.append(
@@ -571,7 +584,9 @@ class ProcurementAnalysisMixin:
                 "next_step": "补充供应商说明或采购背景后重新运行供应商审查。",
             }
 
-        evidence_text = "\n".join([review.answer, *(citation.snippet for citation in list(review.citations or [])[:4])]).lower()
+        evidence_text = "\n".join(
+            [review.answer, *(citation.snippet for citation in list(review.citations or [])[:4])]
+        ).lower()
         escalation_terms = (
             "legal review",
             "legal approval",
@@ -714,17 +729,25 @@ class ProcurementAnalysisMixin:
                 StructuredCheckItemRead(
                     label="Supplier baseline information",
                     status="pass" if vendor.profile_summary or vendor.source_url else "warn",
-                    detail="Source information or supplier summary is available." if vendor.profile_summary or vendor.source_url else "Please add a public source link or supplier summary.",
+                    detail="Source information or supplier summary is available."
+                    if vendor.profile_summary or vendor.source_url
+                    else "Please add a public source link or supplier summary.",
                 ),
                 StructuredCheckItemRead(
                     label="Onboarding recommendation",
-                    status="pass" if vendor.ai_recommendation == "recommend_proceed" else "warn" if vendor.ai_recommendation == "needs_follow_up" else "fail",
+                    status="pass"
+                    if vendor.ai_recommendation == "recommend_proceed"
+                    else "warn"
+                    if vendor.ai_recommendation == "needs_follow_up"
+                    else "fail",
                     detail=conclusion,
                 ),
                 StructuredCheckItemRead(
                     label="Data and compliance risks",
                     status="fail" if risk_flags else "pass",
-                    detail="; ".join(risk_flags[:3]) if risk_flags else "No structured data or compliance risk flags were detected.",
+                    detail="; ".join(risk_flags[:3])
+                    if risk_flags
+                    else "No structured data or compliance risk flags were detected.",
                 ),
             ],
             risk_flags=risk_flags,
@@ -742,7 +765,9 @@ class ProcurementAnalysisMixin:
         urls = list(self._find_valid_source_urls(combined_text))
         supplier_profile = self._build_rule_supplier_profile(project, materials, combined_text)
         vendor_name = self._extract_vendor_name(combined_text, materials) or supplier_profile.vendor_name
-        source_url = (urls[0] if urls else "") or (supplier_profile.source_urls[0] if supplier_profile.source_urls else "")
+        source_url = (urls[0] if urls else "") or (
+            supplier_profile.source_urls[0] if supplier_profile.source_urls else ""
+        )
         source_platform = self._extract_source_platform(source_url, materials)
         contact_name = self._extract_contact_name(combined_text)
         contact_email = self._extract_contact_email(combined_text)
@@ -820,7 +845,9 @@ class ProcurementAnalysisMixin:
                 trailing_ascii_name = ascii_name_match.group(1).strip(" :;,.")
         if trailing_ascii_name:
             return trailing_ascii_name
-        if first_meaningful_line and not re.search(r"(whitepaper|policy|contract|terms)", first_meaningful_line, flags=re.IGNORECASE):
+        if first_meaningful_line and not re.search(
+            r"(whitepaper|policy|contract|terms)", first_meaningful_line, flags=re.IGNORECASE
+        ):
             return first_meaningful_line
         return ""
 
@@ -895,7 +922,9 @@ class ProcurementAnalysisMixin:
         if "price" in lowered or "fee" in lowered or "报价" in combined_text:
             note_lines.append("Commercial or pricing terms were detected in the materials.")
         if project.data_scope != "none" or "data" in lowered or "数据" in combined_text:
-            note_lines.append("The project or materials suggest a data-processing scenario, so compliance and security should be checked closely.")
+            note_lines.append(
+                "The project or materials suggest a data-processing scenario, so compliance and security should be checked closely."
+            )
         if "agreement" in lowered or "msa" in lowered or "合同" in combined_text:
             note_lines.append("Contract-related content was detected and can be reused in the legal review stage.")
         if supplier_profile:
@@ -955,12 +984,17 @@ class ProcurementAnalysisMixin:
         data_involvement = ""
         if (project.data_scope or "none") != "none":
             data_involvement = project.data_scope
-        elif any(token in lowered for token in ["customer data", "personal data", "data processing", "api", "saas", "login", "account"]):
+        elif any(
+            token in lowered
+            for token in ["customer data", "personal data", "data processing", "api", "saas", "login", "account"]
+        ):
             data_involvement = "customer_data"
 
         return SupplierProfileInsights(
             extraction_mode="rules_only",
-            confidence=0.72 if any([source_urls, security_signals, compliance_signals, legal_signals, data_involvement]) else 0.45,
+            confidence=0.72
+            if any([source_urls, security_signals, compliance_signals, legal_signals, data_involvement])
+            else 0.45,
             vendor_name="",
             company_summary="",
             products_services="",
@@ -988,7 +1022,9 @@ class ProcurementAnalysisMixin:
             merged.append(segment)
         return "?".join(merged)[:500]
 
-    def _serialize_supplier_profile(self, supplier_profile: SupplierProfileInsights | None) -> SupplierProfileRead | None:
+    def _serialize_supplier_profile(
+        self, supplier_profile: SupplierProfileInsights | None
+    ) -> SupplierProfileRead | None:
         if supplier_profile is None:
             return None
         return SupplierProfileRead(
@@ -1048,7 +1084,9 @@ class ProcurementAnalysisMixin:
         ):
             matched.append("supplier_identity")
 
-        if self._find_valid_source_urls(text) or any(token in text for token in ["官网", "official site", "company website"]):
+        if self._find_valid_source_urls(text) or any(
+            token in text for token in ["官网", "official site", "company website"]
+        ):
             matched.append("public_source")
 
         if any(
@@ -1271,7 +1309,7 @@ class ProcurementAnalysisMixin:
                 decision="fail",
                 relevance_score=0.0,
                 blocking_reasons=("未提供供应商表格信息。",),
-        )
+            )
 
         matched_types: list[str] = []
         valid_source_urls: list[str] = []
@@ -1293,7 +1331,11 @@ class ProcurementAnalysisMixin:
             if raw_urls and not urls:
                 social_only_count += 1
 
-        if draft.source_url and not self._looks_like_social_source(draft.source_url) and not self._looks_like_academic_source(draft.source_url):
+        if (
+            draft.source_url
+            and not self._looks_like_social_source(draft.source_url)
+            and not self._looks_like_academic_source(draft.source_url)
+        ):
             valid_source_urls.append(draft.source_url)
         if supplier_profile:
             for url in supplier_profile.source_urls:
@@ -1305,9 +1347,7 @@ class ProcurementAnalysisMixin:
         vendor_name = draft.vendor_name or (supplier_profile.vendor_name if supplier_profile else "")
         vendor_name_valid = bool(vendor_name.strip()) and not self._is_placeholder_vendor_name(vendor_name)
         subject_evidence = bool(
-            vendor_name_valid
-            or valid_source_urls
-            or {"supplier_identity", "public_source"}.intersection(matched_types)
+            vendor_name_valid or valid_source_urls or {"supplier_identity", "public_source"}.intersection(matched_types)
         )
         capability_evidence = bool({"product_service", "commercial"}.intersection(matched_types))
 
@@ -1367,11 +1407,20 @@ class ProcurementAnalysisMixin:
             legal_entity = vendor_name
 
         source_urls = list(self._find_valid_source_urls(combined_text))
-        if draft.source_url and draft.source_url not in source_urls and not self._looks_like_social_source(draft.source_url) and not self._looks_like_academic_source(draft.source_url):
+        if (
+            draft.source_url
+            and draft.source_url not in source_urls
+            and not self._looks_like_social_source(draft.source_url)
+            and not self._looks_like_academic_source(draft.source_url)
+        ):
             source_urls.append(draft.source_url)
         if supplier_profile:
             for url in supplier_profile.source_urls:
-                if url not in source_urls and not self._looks_like_social_source(url) and not self._looks_like_academic_source(url):
+                if (
+                    url not in source_urls
+                    and not self._looks_like_social_source(url)
+                    and not self._looks_like_academic_source(url)
+                ):
                     source_urls.append(url)
 
         if any(token in lowered for token in ["saas", "cloud", "hosting", "multi-tenant"]):
@@ -1387,14 +1436,34 @@ class ProcurementAnalysisMixin:
             data_access_level = project.data_scope
         elif draft.handles_company_data:
             data_access_level = "customer_data"
-        elif any(token in lowered for token in ["personal information", "personal data", "customer data", "data processing", "api", "saas", "login", "account", "客户数据", "个人信息", "账号", "日志", "附件"]):
+        elif any(
+            token in lowered
+            for token in [
+                "personal information",
+                "personal data",
+                "customer data",
+                "data processing",
+                "api",
+                "saas",
+                "login",
+                "account",
+                "客户数据",
+                "个人信息",
+                "账号",
+                "日志",
+                "附件",
+            ]
+        ):
             data_access_level = "customer_data"
         else:
             data_access_level = "none"
 
         hosting_region = ""
         hosting_patterns = [
-            ("mainland_china", r"(mainland china|china mainland|beijing region|shanghai region|cn-north|cn-east|中国大陆|境内|北京|上海)"),
+            (
+                "mainland_china",
+                r"(mainland china|china mainland|beijing region|shanghai region|cn-north|cn-east|中国大陆|境内|北京|上海)",
+            ),
             ("china", r"(china|domestic deployment|中国)"),
             ("singapore", r"(singapore|新加坡)"),
             ("united_states", r"(united states|us-east|us-west|美国)"),
@@ -1405,7 +1474,23 @@ class ProcurementAnalysisMixin:
                 hosting_region = label
                 break
 
-        subprocessor_signal = "mentioned" if any(token in lowered for token in ["subprocessor", "subprocessors", "third-party processor", "outsourced processing", "子处理", "分包", "外包处理"]) or draft.requires_system_integration else "not_mentioned"
+        subprocessor_signal = (
+            "mentioned"
+            if any(
+                token in lowered
+                for token in [
+                    "subprocessor",
+                    "subprocessors",
+                    "third-party processor",
+                    "outsourced processing",
+                    "子处理",
+                    "分包",
+                    "外包处理",
+                ]
+            )
+            or draft.requires_system_integration
+            else "not_mentioned"
+        )
 
         security_signal_summary: list[str] = []
         if supplier_profile:
@@ -1438,7 +1523,6 @@ class ProcurementAnalysisMixin:
             security_signal_summary=tuple(security_signal_summary[:6]),
         )
 
-
     def _is_data_related_supplier(
         self,
         project: ProcurementProject,
@@ -1461,10 +1545,10 @@ class ProcurementAnalysisMixin:
                 "data processing",
                 "hosting",
                 "cloud service",
-                "宸ュ崟",
-                "鐧诲綍",
-                "为信息",
-                "瀹㈡埛鏁版嵁",
+                "工单",
+                "登录",
+                "个人信息",
+                "客户数据",
             ]
         ):
             return True
@@ -1557,7 +1641,15 @@ class ProcurementAnalysisMixin:
                 (
                     "security_materials",
                     "安全问卷或安全白皮书",
-                    ("安全问卷", "安全白皮书", "security questionnaire", "security whitepaper", "iso27001", "soc 2", "soc2"),
+                    (
+                        "安全问卷",
+                        "安全白皮书",
+                        "security questionnaire",
+                        "security whitepaper",
+                        "iso27001",
+                        "soc 2",
+                        "soc2",
+                    ),
                     "涉及数据或系统接入时，需要安全问卷、安全白皮书或等价安全能力材料。",
                 ),
                 (
@@ -1569,7 +1661,16 @@ class ProcurementAnalysisMixin:
                 (
                     "hosting_and_data_flow",
                     "数据存储/部署/数据流说明",
-                    ("部署区域", "部署位置", "存储地点", "备份位置", "数据流", "hosting region", "data flow", "data residency"),
+                    (
+                        "部署区域",
+                        "部署位置",
+                        "存储地点",
+                        "备份位置",
+                        "数据流",
+                        "hosting region",
+                        "data flow",
+                        "data residency",
+                    ),
                     "需要明确数据存储、部署、备份位置或主要数据流。",
                 ),
                 (
@@ -1600,9 +1701,7 @@ class ProcurementAnalysisMixin:
         material_gate: ProcurementMaterialGate,
         requirement_checks: list[ProcurementRequirementCheck],
     ) -> str:
-        missing_required = [
-            check for check in requirement_checks if check.required and check.status != "pass"
-        ]
+        missing_required = [check for check in requirement_checks if check.required and check.status != "pass"]
         hard_reject_markers = (
             "供应商信息不足",
             "论文或研究资料",
@@ -1611,9 +1710,7 @@ class ProcurementAnalysisMixin:
             "不能单独作为准入依据",
         )
         if missing_required and not any(
-            marker in reason
-            for reason in material_gate.blocking_reasons
-            for marker in hard_reject_markers
+            marker in reason for reason in material_gate.blocking_reasons for marker in hard_reject_markers
         ):
             return "needs_required_info"
         if material_gate.decision != "pass":
@@ -1703,9 +1800,7 @@ class ProcurementAnalysisMixin:
                 purpose="核对供应商审查所需的关键表格字段是否齐备。",
                 status="success" if not missing_required else "warn",
                 input_summary=f"required_checks={len([check for check in requirement_checks if check.required])}",
-                output_summary=(
-                    "missing=" + (", ".join(missing_required[:4]) if missing_required else "none")
-                ),
+                output_summary=("missing=" + (", ".join(missing_required[:4]) if missing_required else "none")),
             ),
         ]
 
@@ -1788,7 +1883,7 @@ class ProcurementAnalysisMixin:
         )
         citations = self.agent_service.retrieval_service.to_citations(retrieved)
         retrieval_trace = self._build_tool_call_read(
-            tool_name="retrieve_procurement_knowledge",
+            tool_name="search_knowledge",
             purpose="预检未通过时仍召回采购制度依据，供采购查看风险原因和补充方向。",
             status="success" if citations else "warn",
             input_summary=f"query={query[:80]} top_k={plan.get('top_k')}",

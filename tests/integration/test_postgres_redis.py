@@ -37,12 +37,12 @@ def test_pgvector_schema_hnsw_and_live_redis_retrieval(tmp_path):
             )
         ).scalar_one()
         assert vector_type == "vector(512)"
-        assert connection.execute(
-            text(
-                "SELECT indexname FROM pg_indexes "
-                "WHERE tablename='chunks' AND indexdef ILIKE '%hnsw%'"
-            )
-        ).scalar_one() == "idx_chunks_embedding_vector_hnsw"
+        assert (
+            connection.execute(
+                text("SELECT indexname FROM pg_indexes WHERE tablename='chunks' AND indexdef ILIKE '%hnsw%'")
+            ).scalar_one()
+            == "idx_chunks_embedding_vector_hnsw"
+        )
 
     settings = build_settings(
         database_url=DATABASE_URL,
@@ -76,9 +76,10 @@ def test_pgvector_schema_hnsw_and_live_redis_retrieval(tmp_path):
         assert task.json()["status"] == "indexed"
 
         with engine.connect() as connection:
-            assert connection.execute(
-                text("SELECT count(*) FROM chunks WHERE embedding_vector IS NOT NULL")
-            ).scalar_one() >= 1
+            assert (
+                connection.execute(text("SELECT count(*) FROM chunks WHERE embedding_vector IS NOT NULL")).scalar_one()
+                >= 1
+            )
 
         first = client.post(
             "/chat/query",

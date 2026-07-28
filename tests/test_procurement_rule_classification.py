@@ -16,8 +16,7 @@ def _project() -> ProcurementProject:
         category="software",
         budget_amount=200000,
         currency="CNY",
-        summary="引入客服系统处理客户工单。",
-        business_value="提升客服效率",
+        summary="引入客服系统处理客户工单并提升客服效率。",
         data_scope="customer_data",
     )
 
@@ -109,8 +108,7 @@ def test_generic_dashboard_overlap_does_not_prove_business_fit():
         category="software",
         budget_amount=300000,
         currency="CNY",
-        summary="统计交付准时率、质量问题和价格波动。",
-        business_value="提升供应商复盘效率",
+        summary="统计交付准时率、质量问题和价格波动，提升供应商复盘效率。",
         data_scope="none",
     )
     draft = ProcurementAgentVendorDraft(

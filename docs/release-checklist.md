@@ -1,44 +1,71 @@
-# 公开投递检查清单
+# 公开发布检查清单
 
-## 仓库内容
+## 代码与仓库
 
-- [ ] README 首屏在 30 秒内说清业务问题、Agent 边界、架构与可复现证据。
-- [ ] `LICENSE`、`.env.example`、Dockerfile、Compose、Alembic 和 CI 均存在。
-- [ ] 只保留最终评测产物；临时数据库、上传文件、缓存、日志和 Smoke 中间目录不提交。
-- [ ] 仓库中没有 API Key、数据库密码、真实公司材料、个人邮箱或访问 Token。
-- [ ] 所有简历数字都能在测试日志或 `artifacts/evaluation` 中定位。
+- [ ] `git status` 只包含本次预期修改。
+- [ ] README 首屏能在 30 秒内说明业务问题、Agent 边界和两个核心结果。
+- [ ] 公开文档不再把旧 V5、旧 19/20 模型实验作为当前结论，也不引用已删除目录。
+- [ ] `artifacts/evaluation` 只保留 V7、V3 failure discovery、V4 formal。
+- [ ] Sealed Manifest 引用的 development datasets 全部进入 Git。
+- [ ] `LICENSE`、`.env.example`、Dockerfile、Compose、Alembic、CI、CodeQL、Dependabot 完整。
+- [ ] 仓库中没有真实 API Key、密码、Token、个人材料或企业数据。
 
-## 发布前验证
+## 自动验证
 
 ```powershell
-uv sync --extra dev --extra ml
+uv lock --check
 uv run ruff check app tests scripts
-uv run pytest --cov=app --cov-report=term-missing --cov-fail-under=80 -q
-docker compose config --quiet
-docker build -t procureops-copilot:verify .
+uv run ruff format --check app tests scripts
+uv run --with pip-audit pip-audit
+uv run pytest --cov=app --cov-report=term --cov-fail-under=80 -q
+
+cd frontend
+npm ci
+npm run build
+npm audit --omit=dev --audit-level=high
 ```
 
-另外执行 PostgreSQL/pgvector + Redis/RQ 集成测试、Alembic upgrade/downgrade/upgrade 往返、前端 JavaScript 语法检查和密钥扫描。评测时记录 Git commit、模型名、Embedding 模型、Case 数、数据版本、Token、失败数和延迟。
+- [ ] PostgreSQL/pgvector/Redis/RQ integration：3/3。
+- [ ] Alembic 隔离库 `head → 20260727_0002 → head`。
+- [ ] `alembic check` 无新 upgrade。
+- [ ] `docker compose config --quiet`。
+- [ ] Docker image 在本机或 GitHub CI 至少一处真实构建成功。
+- [ ] OpenAPI 登录、项目主链、Agent query、Trace 和前端至少完成一次 smoke。
 
-## GitHub 仓库设置
+## 评测证据
 
-- [ ] 仓库描述：`Auditable RAG + Agent platform for procurement and contract review`。
-- [ ] Topics：`rag`、`agent`、`langgraph`、`fastapi`、`pgvector`、`redis`、`llm-evaluation`。
-- [ ] README 添加 3–5 分钟演示视频链接或 GIF；如果暂时没有视频，不放空链接。
-- [ ] 创建 `v1.0.0-portfolio` Release，并附测试与评测摘要。
-- [ ] 将项目置顶；个人主页简介与求职方向保持一致。
+- [ ] V7 Dataset、Manifest、Corpus、源码哈希可校验。
+- [ ] V7 只写 Top-5：BM25、Hybrid、Adaptive 三组当前数字。
+- [ ] Adaptive 只写点估计持平与相对 Hybrid 延迟 -40.64%，不写非劣通过。
+- [ ] V3 12/24 失败报告继续保留。
+- [ ] V4 写 23/24，不回写成 24/24。
+- [ ] 自然场景和 controlled recovery 分开报告。
+- [ ] V4 标明 deterministic fallback、0 model requests。
+- [ ] post-seal compare fix 指向 commit `6fee827` 后的回归测试。
 
-## 简历与投递
+## GitHub
 
-- [ ] 项目名统一写作 `ProcureOps Copilot`，不要同时使用多个旧名称。
-- [ ] 每条项目经历采用“解决的问题 + 技术决策 + 可验证结果”。
-- [ ] 不写“生产级”“零幻觉”“100% 准确”等无法证明的表述。
-- [ ] 简历只保留 3–4 条最强 bullet，详细取舍放在 GitHub 和面试中。
-- [ ] 投递前轮换开发期间使用过的 API Key，并删除本地终端/录屏中的泄露画面。
+- [ ] 仓库名统一为 `procureops-copilot`。
+- [ ] Description：`Auditable Agentic RAG for procurement onboarding and contract review`。
+- [ ] Topics：`agentic-rag`、`langgraph`、`fastapi`、`pgvector`、`redis`、`llm-evaluation`。
+- [ ] 默认分支 CI 与 CodeQL 为绿色。
+- [ ] PR 描述包含架构变化、正式实验、验证结果和已知边界。
+- [ ] Release 只引用当前 canonical artifacts。
+- [ ] 项目置顶；不保留旧名称和失效链接。
 
-## 仍需企业化的边界
+## 简历
 
-- OIDC/SSO、密钥托管、租户级隔离与数据库行级策略。
-- 对象存储、病毒扫描、恶意文档隔离与异步 OCR 资源池。
-- OpenTelemetry/集中日志、告警、SLO、容量压测与灾难恢复。
-- 更大规模的人工标注集、对抗性 Prompt Injection 集和线上反馈闭环。
+- [ ] 项目名称、技术栈与 GitHub 一致。
+- [ ] 只保留 4 条：Agent loop、Evidence/Trace、Adaptive Retrieval、工程验证。
+- [ ] 每个数字都能定位到当前报告。
+- [ ] 不写“生产级”“零幻觉”“大规模”“真实企业准确率”。
+- [ ] 面试前能解释 23/24 失败、V3 失败和非劣检验未通过。
+- [ ] 所有曾在聊天、终端或录屏中暴露的 Key 已轮换。
+
+## 尚未企业化
+
+- OIDC/SSO 与组织级多租户。
+- 对象存储、病毒扫描和恶意文档隔离。
+- Transactional Outbox 与队列补偿告警。
+- OpenTelemetry、集中日志、SLO 和容量/灾备演练。
+- 领域专家标注的真实脱敏集与真实模型多次重复评测。

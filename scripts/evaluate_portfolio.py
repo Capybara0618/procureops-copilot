@@ -25,6 +25,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from app.core.config import build_settings
 from app.core.factory import create_container
 from app.db.init_db import init_db
+from app.services.evaluation.statistics import percentile, rounded_interval, wilson_interval
 from app.services.evaluation.procurement_benchmark import ProcurementBenchmarkService
 from app.services.evaluation.procurement_review_cases import (
     PROCUREMENT_REVIEW_EVAL_CASES,
@@ -207,9 +208,12 @@ def _run_pipeline(
                         "llm_requests": int(_metric_delta(after, before, "requests")),
                         "llm_successes": int(_metric_delta(after, before, "successes")),
                         "llm_failures": int(_metric_delta(after, before, "failures")),
+                        "llm_retries": int(_metric_delta(after, before, "retries")),
+                        "llm_fallbacks": int(_metric_delta(after, before, "fallbacks")),
                         "prompt_tokens": int(_metric_delta(after, before, "prompt_tokens")),
                         "completion_tokens": int(_metric_delta(after, before, "completion_tokens")),
                         "total_tokens": int(_metric_delta(after, before, "total_tokens")),
+                        "estimated_cost_usd": _metric_delta(after, before, "estimated_cost_usd"),
                     }
                 )
                 rows.append(row)
@@ -231,6 +235,7 @@ def _run_pipeline(
         "case_count": len(rows),
         "passed_count": sum(bool(row["passed"]) for row in rows),
         "pass_rate": round(sum(bool(row["passed"]) for row in rows) / denominator, 4),
+        "pass_rate_95ci": rounded_interval(wilson_interval(sum(bool(row["passed"]) for row in rows), len(rows))),
         "required_tag_recall": round(sum(float(row["required_tag_recall"]) for row in rows) / denominator, 4),
         "required_missing_recall": round(
             sum(float(row["required_missing_recall"]) for row in rows) / denominator,
@@ -246,10 +251,19 @@ def _run_pipeline(
         "llm_requests": sum(int(row["llm_requests"]) for row in rows),
         "llm_successes": sum(int(row["llm_successes"]) for row in rows),
         "llm_failures": sum(int(row["llm_failures"]) for row in rows),
+        "llm_retries": sum(int(row["llm_retries"]) for row in rows),
+        "llm_fallbacks": sum(int(row["llm_fallbacks"]) for row in rows),
         "prompt_tokens": sum(int(row["prompt_tokens"]) for row in rows),
         "completion_tokens": sum(int(row["completion_tokens"]) for row in rows),
         "total_tokens": sum(int(row["total_tokens"]) for row in rows),
+        "estimated_cost_usd": round(sum(float(row["estimated_cost_usd"]) for row in rows), 8),
+        "estimated_cost_per_case_usd": round(
+            sum(float(row["estimated_cost_usd"]) for row in rows) / denominator,
+            8,
+        ),
         "average_case_latency_ms": round(sum(float(row["elapsed_ms"]) for row in rows) / denominator, 2),
+        "case_latency_p50_ms": round(percentile([float(row["elapsed_ms"]) for row in rows], 0.5), 2),
+        "case_latency_p95_ms": round(percentile([float(row["elapsed_ms"]) for row in rows], 0.95), 2),
         "elapsed_seconds": round(perf_counter() - pipeline_started, 2),
     }
     return summary, rows
@@ -272,9 +286,12 @@ def _write_csv(path: Path, rows: list[dict[str, object]]) -> None:
         "llm_requests",
         "llm_successes",
         "llm_failures",
+        "llm_retries",
+        "llm_fallbacks",
         "prompt_tokens",
         "completion_tokens",
         "total_tokens",
+        "estimated_cost_usd",
         "elapsed_ms",
         "trace_id",
     ]
@@ -303,14 +320,15 @@ def _write_markdown(path: Path, payload: dict[str, object]) -> None:
         f"- Embedding: `{payload['embedding_model']}`",
         f"- Cases: `{payload['case_count']}` stratified cases",
         "",
-        "| Pipeline | Pass Rate | Tag Recall | Missing Recall | Citation Match | LLM Calls | Tokens | Avg Latency |",
+        "| Pipeline | Pass Rate (95% CI) | Tag Recall | Missing Recall | Citation Match | Calls / Fallbacks | Tokens | p50 / p95 Latency |",
         "|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for name, metrics in payload["pipelines"].items():
         lines.append(
-            f"| {name} | {metrics['pass_rate']:.1%} | {metrics['required_tag_recall']:.1%} | "
+            f"| {name} | {metrics['pass_rate']:.1%} ({metrics['pass_rate_95ci'][0]:.1%}–{metrics['pass_rate_95ci'][1]:.1%}) | {metrics['required_tag_recall']:.1%} | "
             f"{metrics['required_missing_recall']:.1%} | {metrics['citation_match_rate']:.1%} | "
-            f"{metrics['llm_requests']} | {metrics['total_tokens']} | {metrics['average_case_latency_ms']:.0f} ms |"
+            f"{metrics['llm_requests']} / {metrics['llm_fallbacks']} | {metrics['total_tokens']} | "
+            f"{metrics['case_latency_p50_ms']:.0f} / {metrics['case_latency_p95_ms']:.0f} ms |"
         )
     lines.extend(
         [
@@ -325,7 +343,9 @@ def _write_markdown(path: Path, payload: dict[str, object]) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run reproducible portfolio evaluation on stratified procurement cases.")
+    parser = argparse.ArgumentParser(
+        description="Run reproducible portfolio evaluation on stratified procurement cases."
+    )
     parser.add_argument("--database-url", default=os.getenv("PORTFOLIO_EVAL_DATABASE_URL", ""))
     parser.add_argument("--api-base", default=os.getenv("OPENAI_BASE_URL") or os.getenv("OPENAI_API_BASE", ""))
     parser.add_argument("--api-key", default=os.getenv("OPENAI_API_KEY", ""))

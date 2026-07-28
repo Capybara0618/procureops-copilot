@@ -1,0 +1,124 @@
+{
+  "benchmark": "retrieval_benchmark_v7_sealed",
+  "sealed_at": "2026-07-28T13:45:00+08:00",
+  "status_before_first_run": "sealed_author_curated_one_shot",
+  "scope_note": "Author-curated, independently authored holdout. It is not a third-party blind benchmark and must not be rerun or tuned against.",
+  "pre_run_incident": "The first process was rejected by startup validation before indexing or evaluating any case because runtime code still expected migration 0004. Runtime head discovery was fixed, added to the source lock, and all formal runs use new databases and output directories.",
+  "dataset": {
+    "path": "data/evaluation/retrieval_benchmark_v7_sealed.jsonl",
+    "sha256": "8afa666cc8a59648176d71e5e804880e709a188bbd056bd8b45f632934953d3f",
+    "case_count": 60,
+    "domain_count_each": 30,
+    "scenario_family_count": 30,
+    "expression_variants_per_family": 2,
+    "query_style_count_each_per_domain": 6,
+    "query_overlap_with_v5_v6": 0,
+    "template_overlap_with_v5_v6": 0,
+    "evidence_bundle_overlap_with_v5_v6": 0,
+    "annotation_version": "v7.0"
+  },
+  "development_references": [
+    {
+      "path": "data/evaluation/retrieval_benchmark_v5.jsonl",
+      "sha256": "49b8fe60d1eeb6964174caa7e7dd55188c3978e18f6b3b951319875591962413"
+    },
+    {
+      "path": "data/evaluation/retrieval_benchmark_v6_blind.jsonl",
+      "sha256": "ab9bb7549bd5bf351ab57a9d9f5cc62a91c4578f54ae6c3590f8bae8ce93c5bd"
+    }
+  ],
+  "corpus": {
+    "document_count": 30,
+    "items_sha256": "92629e5c60eee240ca564f3c960c6eac22008834ea1e40e4abd955ae6cb4626e"
+  },
+  "locked_configuration": {
+    "top_k": 5,
+    "pipelines": [
+      "bm25_only",
+      "hybrid_rrf",
+      "adaptive"
+    ],
+    "pipeline_execution": "independent_process_and_fresh_database",
+    "embedding_backend": "sentence_transformer",
+    "embedding_model": "BAAI/bge-small-zh-v1.5",
+    "embedding_model_revision": "7999e1d3359715c523056ef9478215996d62a620",
+    "embedding_dimensions": 512,
+    "embedding_contract": "query_passage_v2",
+    "fusion_policy": "document_rrf_v2",
+    "routing_policy": "adaptive_query_shape_v3",
+    "rrf_k": 60,
+    "rrf_weights": {
+      "bm25": 1.0,
+      "semantic": 1.0
+    },
+    "semantic_discovery_slots": 1,
+    "reranker_enabled": false,
+    "bootstrap_samples": 2000,
+    "bootstrap_seed": 20260715
+  },
+  "preregistered_reporting": {
+    "primary_comparison": "adaptive_minus_bm25",
+    "primary_metric": "paired cluster-bootstrap Recall@5",
+    "secondary_metrics": [
+      "nDCG@5",
+      "MRR",
+      "average retrieval latency",
+      "P95 retrieval latency",
+      "semantic invocation rate"
+    ],
+    "adaptive_noninferiority_margin_recall_at_5": -0.02,
+    "selection_rule": "maximize case-macro Recall@5, then topic-macro Recall@5, then case-macro nDCG@5, then minimize P95 latency",
+    "required_breakdowns": [
+      "overall",
+      "topic family",
+      "domain",
+      "query style",
+      "difficulty"
+    ],
+    "no_post_result_retuning": true
+  },
+  "evaluation_sources": [
+    {
+      "path": "app/db/init_db.py",
+      "sha256": "df388dfab2deb0d62f3fb5ddba821d949e80f8cb47b978cc0736be909ba69459"
+    },
+    {
+      "path": "app/services/ingestion/service.py",
+      "sha256": "98639a221122b46854a03a7499a99a7b2ed938f12822939e2fd79d97481149fe"
+    },
+    {
+      "path": "app/services/retrieval/domain_policy.py",
+      "sha256": "3c1e3dd43e415fb8b933b6a14ac6e6ccb6c6da734f766e8015d7c6e8cc99c31c"
+    },
+    {
+      "path": "app/services/retrieval/embeddings.py",
+      "sha256": "cdf0ade215453dbb89cb7c8f7a57bb15bec433192910d479c45e6acf780ef7ff"
+    },
+    {
+      "path": "app/services/retrieval/routing.py",
+      "sha256": "1b4ee98b1692be7b7f103bbf3ecc693435b384eca501d61a307b3c4cbd76ba74"
+    },
+    {
+      "path": "app/services/retrieval/service.py",
+      "sha256": "1493748f850419397a4391eccf95e0668a060f07f977d1c152b862ed0ecb8976"
+    },
+    {
+      "path": "scripts/analyze_retrieval_runs.py",
+      "sha256": "90e439e88b9ce0902c6bc93e817bb17eeaf448939770801bab90ced794dd1480"
+    },
+    {
+      "path": "scripts/evaluate_rag.py",
+      "sha256": "7e438dcfd00df771658f18069eaf02b40e0a1463b7a39f82433b80b694038870"
+    },
+    {
+      "path": "uv.lock",
+      "sha256": "64eeb07750e59c32827be2867ba12dee0fe44a3bd4577f1f73f39e8da9c21fe7"
+    }
+  ],
+  "environment_lock": {
+    "git_head_before_run": "a04f127754b4047ca7671288c5c62045c5c238ac",
+    "git_worktree_dirty_before_run": true,
+    "evaluation_source_manifest_sha256": "1775d71a538e14a2f68b62d977918f4197c0bfdc34364563fd0dfc551b3e314e",
+    "uv_lock_sha256": "64eeb07750e59c32827be2867ba12dee0fe44a3bd4577f1f73f39e8da9c21fe7"
+  }
+}

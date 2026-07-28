@@ -19,6 +19,34 @@ if database_url:
     config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
+EXTERNAL_RUNTIME_TABLES = {
+    "checkpoint_migrations",
+    "checkpoints",
+    "checkpoint_blobs",
+    "checkpoint_writes",
+}
+
+
+def include_object(object_, name: str | None, type_: str, reflected: bool, compare_to) -> bool:
+    """Exclude PostgreSQL-only vector objects that are owned by explicit migrations.
+
+    The ORM model intentionally stays portable for SQLite tests, while the
+    initial PostgreSQL migration creates the pgvector column and HNSW index.
+    Without this boundary Alembic autogenerate incorrectly proposes removing
+    both objects on every PostgreSQL schema check.
+    """
+    if not reflected:
+        return True
+    if type_ == "table" and name in EXTERNAL_RUNTIME_TABLES:
+        return False
+    table_name = getattr(getattr(object_, "table", None), "name", "")
+    if table_name in EXTERNAL_RUNTIME_TABLES:
+        return False
+    if type_ == "column" and table_name == "chunks" and name == "embedding_vector":
+        return False
+    if type_ == "index" and name == "idx_chunks_embedding_vector_hnsw":
+        return False
+    return True
 
 
 def run_migrations_offline() -> None:
@@ -28,6 +56,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        include_object=include_object,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -40,7 +69,12 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            compare_type=True,
+            include_object=include_object,
+        )
         with context.begin_transaction():
             context.run_migrations()
 

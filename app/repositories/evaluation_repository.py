@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -128,7 +128,7 @@ class EvaluationRepository:
         run.metrics_json = json.dumps(metrics, ensure_ascii=False)
         run.failure_examples_json = json.dumps(failure_examples, ensure_ascii=False)
         run.failure_tag_counts_json = json.dumps(failure_tag_counts, ensure_ascii=False)
-        run.completed_at = datetime.utcnow()
+        run.completed_at = datetime.now(UTC).replace(tzinfo=None)
         db.flush()
         return run
 

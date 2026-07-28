@@ -1,11 +1,10 @@
-import React, { useEffect } from "https://esm.sh/react@18.3.1";
+import React, { useEffect } from "react";
 import { API_BASE_URL, DEMO_QUESTIONS, displayLabel, toneOf } from "./config.js";
 
 const NAV_ICONS = {
   overview: "layout-dashboard",
   projects: "workflow",
   knowledge: "database",
-  assistant: "message-square-text",
   audit: "shield-check",
 };
 

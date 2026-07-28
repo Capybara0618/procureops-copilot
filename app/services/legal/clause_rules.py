@@ -49,7 +49,13 @@ LEGAL_CLAUSE_RULES: tuple[dict[str, object], ...] = (
     {
         "name": "便利终止",
         "patterns": ["便利终止", "无因终止", "解除合同", "termination for convenience"],
-        "weak_patterns": ["不得无故终止", "不接受便利终止", "只能.*违约.*终止", "不得提前解除合同", "除非.*违约.*解除合同"],
+        "weak_patterns": [
+            "不得无故终止",
+            "不接受便利终止",
+            "只能.*违约.*终止",
+            "不得提前解除合同",
+            "除非.*违约.*解除合同",
+        ],
         "critical": True,
     },
     {

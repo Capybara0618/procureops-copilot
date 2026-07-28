@@ -1,13 +1,14 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import UTC, datetime
 
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
-from app.models.entities import Chunk, Document, IndexingTask, IndexingTaskStatus
+from app.models.entities import Chunk, Document, DocumentVersion, IndexingTask, IndexingTaskStatus
 
 
 class DocumentRepository:
@@ -29,6 +30,35 @@ class DocumentRepository:
         statement = select(Document).order_by(Document.updated_at.desc())
         return list(db.scalars(statement))
 
+    def active_knowledge_fingerprint(self, db: Session) -> str:
+        rows = db.execute(
+            select(
+                Document.id,
+                Document.version,
+                Document.sha256,
+                Document.allowed_roles,
+                Document.tags,
+            )
+            .where(Document.status == IndexingTaskStatus.indexed.value)
+            .order_by(Document.id.asc())
+        ).all()
+        payload = json.dumps(
+            [
+                {
+                    "document_id": document_id,
+                    "version": version,
+                    "sha256": sha256,
+                    "allowed_roles": allowed_roles,
+                    "tags": tags,
+                }
+                for document_id, version, sha256, allowed_roles, tags in rows
+            ],
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
     def get_documents(self, db: Session, document_ids: Iterable[str]) -> list[Document]:
         statement = select(Document).where(Document.id.in_(list(document_ids)))
         return list(db.scalars(statement))
@@ -38,6 +68,19 @@ class DocumentRepository:
 
     def get_document_by_sha(self, db: Session, sha256: str) -> Document | None:
         statement = select(Document).where(Document.sha256 == sha256)
+        return db.scalar(statement)
+
+    def get_document_version_by_sha(self, db: Session, sha256: str) -> DocumentVersion | None:
+        statement = (
+            select(DocumentVersion).where(DocumentVersion.sha256 == sha256).order_by(DocumentVersion.created_at.desc())
+        )
+        return db.scalar(statement)
+
+    def get_current_document_version(self, db: Session, document: Document) -> DocumentVersion | None:
+        statement = select(DocumentVersion).where(
+            DocumentVersion.document_id == document.id,
+            DocumentVersion.version == document.version,
+        )
         return db.scalar(statement)
 
     def get_document_by_title(self, db: Session, title: str) -> Document | None:
@@ -55,18 +98,17 @@ class DocumentRepository:
         allowed_roles: str,
         tags: str,
         status: str,
-    ) -> tuple[Document, bool]:
-        duplicate = False
-        existing_same_sha = self.get_document_by_sha(db, sha256)
-        if existing_same_sha is not None:
-            existing_same_sha.status = IndexingTaskStatus.indexed.value
-            existing_same_sha.parse_status = IndexingTaskStatus.indexed.value
-            existing_same_sha.last_error = ""
-            db.flush()
-            return existing_same_sha, True
+    ) -> tuple[Document, DocumentVersion, bool]:
+        existing_version = self.get_document_version_by_sha(db, sha256)
+        if existing_version is not None and existing_version.status != IndexingTaskStatus.failed.value:
+            existing_same_sha = self.get_document(db, existing_version.document_id)
+            if existing_same_sha is None:
+                raise ValueError(f"Document version {existing_version.id} has no parent document.")
+            return existing_same_sha, existing_version, True
 
         document = self.get_document_by_title(db, title)
         if document is None:
+            next_version = 1
             document = Document(
                 title=title,
                 source_type=source_type,
@@ -80,24 +122,34 @@ class DocumentRepository:
                 last_error="",
             )
             db.add(document)
+            db.flush()
         else:
-            document.source_type = source_type
-            document.source_path = source_path
-            document.sha256 = sha256
-            document.allowed_roles = allowed_roles
-            document.tags = tags
-            document.parse_status = status
-            document.status = status
-            document.version = max(document.version, 1) + 1
-            document.last_error = ""
+            latest_version = db.scalar(
+                select(func.max(DocumentVersion.version)).where(DocumentVersion.document_id == document.id)
+            )
+            next_version = max(int(latest_version or 0), document.version) + 1
+
+        version = DocumentVersion(
+            document_id=document.id,
+            version=next_version,
+            source_type=source_type,
+            source_path=source_path,
+            sha256=sha256,
+            allowed_roles=allowed_roles,
+            tags=tags,
+            authority_level="internal_policy",
+            status=status,
+        )
+        db.add(version)
         db.flush()
-        return document, duplicate
+        return document, version, False
 
     def finalize_document_index(
         self,
         db: Session,
         *,
         document_id: str,
+        document_version_id: str | None,
         chunks: list[dict[str, object]],
         source_type: str,
         source_path: str,
@@ -107,7 +159,12 @@ class DocumentRepository:
         document = self.get_document(db, document_id)
         if document is None:
             raise ValueError(f"Unknown document id: {document_id}")
+        version = db.get(DocumentVersion, document_version_id) if document_version_id else None
+        if version is None or version.document_id != document_id:
+            raise ValueError(f"Unknown document version id: {document_version_id or 'missing'}")
 
+        document.version = version.version
+        document.sha256 = version.sha256
         document.source_type = source_type
         document.source_path = source_path
         document.allowed_roles = allowed_roles
@@ -115,14 +172,32 @@ class DocumentRepository:
         document.status = IndexingTaskStatus.indexed.value
         document.parse_status = IndexingTaskStatus.indexed.value
         document.last_error = ""
+        version.source_type = source_type
+        version.source_path = source_path
+        version.allowed_roles = allowed_roles
+        version.tags = tags
+        version.status = IndexingTaskStatus.indexed.value
+        previous_versions = list(
+            db.scalars(
+                select(DocumentVersion).where(
+                    DocumentVersion.document_id == document.id,
+                    DocumentVersion.id != version.id,
+                    DocumentVersion.status != "retired",
+                )
+            )
+        )
+        for previous in previous_versions:
+            previous.status = "retired"
+            previous.retired_at = datetime.now(UTC).replace(tzinfo=None)
         vector_enabled = self.is_pgvector_enabled(db)
 
-        db.execute(delete(Chunk).where(Chunk.document_id == document.id))
+        db.execute(delete(Chunk).where(Chunk.document_version_id == version.id))
         db.flush()
 
         for order_index, chunk in enumerate(chunks):
             chunk_row = Chunk(
                 document_id=document.id,
+                document_version_id=version.id,
                 order_index=order_index,
                 heading=str(chunk.get("heading", "")),
                 location=str(chunk.get("location", "")),
@@ -138,13 +213,24 @@ class DocumentRepository:
                 self._sync_chunk_vector(db, chunk_id=chunk_row.id, embedding=chunk.get("embedding", []))
         return document
 
-    def mark_document_failed(self, db: Session, *, document_id: str, error: str) -> None:
+    def mark_document_failed(
+        self,
+        db: Session,
+        *,
+        document_id: str,
+        document_version_id: str | None = None,
+        error: str,
+    ) -> None:
         document = self.get_document(db, document_id)
         if document is None:
             return
-        document.status = IndexingTaskStatus.failed.value
-        document.parse_status = IndexingTaskStatus.failed.value
-        document.last_error = error[:2000]
+        version = db.get(DocumentVersion, document_version_id) if document_version_id else None
+        if version is not None:
+            version.status = IndexingTaskStatus.failed.value
+        if version is None or document.version == version.version:
+            document.status = IndexingTaskStatus.failed.value
+            document.parse_status = IndexingTaskStatus.failed.value
+            document.last_error = error[:2000]
         db.flush()
 
     def create_indexing_task(
@@ -152,6 +238,7 @@ class DocumentRepository:
         db: Session,
         *,
         document_id: str,
+        document_version_id: str | None,
         source_name: str,
         source_type: str,
         source_path: str,
@@ -166,6 +253,7 @@ class DocumentRepository:
     ) -> IndexingTask:
         task = IndexingTask(
             document_id=document_id,
+            document_version_id=document_version_id,
             source_name=source_name,
             source_type=source_type,
             source_path=source_path,
@@ -177,7 +265,9 @@ class DocumentRepository:
             duplicate=duplicate,
             chunk_count=chunk_count,
             last_error=last_error,
-            completed_at=datetime.utcnow() if status in {IndexingTaskStatus.indexed.value, IndexingTaskStatus.failed.value} else None,
+            completed_at=datetime.now(UTC).replace(tzinfo=None)
+            if status in {IndexingTaskStatus.indexed.value, IndexingTaskStatus.failed.value}
+            else None,
         )
         db.add(task)
         db.flush()
@@ -207,7 +297,7 @@ class DocumentRepository:
         if duplicate is not None:
             task.duplicate = duplicate
         if status in {IndexingTaskStatus.indexed.value, IndexingTaskStatus.failed.value}:
-            task.completed_at = datetime.utcnow()
+            task.completed_at = datetime.now(UTC).replace(tzinfo=None)
         db.flush()
         return task
 
@@ -221,11 +311,14 @@ class DocumentRepository:
         db.flush()
         return int(result.rowcount or 0)
 
-    def fetch_chunks(self, db: Session) -> list[tuple[Chunk, Document]]:
+    def fetch_chunks(self, db: Session) -> list[tuple[Chunk, Document, DocumentVersion]]:
         statement = (
-            select(Chunk, Document)
+            select(Chunk, Document, DocumentVersion)
             .join(Document, Chunk.document_id == Document.id)
+            .join(DocumentVersion, Chunk.document_version_id == DocumentVersion.id)
             .where(Document.status == IndexingTaskStatus.indexed.value)
+            .where(DocumentVersion.version == Document.version)
+            .where(DocumentVersion.status == IndexingTaskStatus.indexed.value)
             .order_by(Document.updated_at.desc(), Chunk.order_index.asc())
         )
         return list(db.execute(statement).all())
@@ -254,20 +347,24 @@ class DocumentRepository:
                     d.title AS document_title,
                     d.tags AS document_tags,
                     d.source_type AS source_type,
+                    v.version AS document_version,
+                    v.authority_level AS authority_level,
                     c.location AS location,
                     c.content AS content,
                     c.heading AS heading,
                     1 - (c.embedding_vector <=> CAST(:embedding AS vector)) AS vector_score
                 FROM chunks c
                 JOIN documents d ON c.document_id = d.id
+                JOIN document_versions v ON c.document_version_id = v.id
                 WHERE d.status = :status
+                  AND v.status = :status
+                  AND v.version = d.version
                   AND c.embedding_vector IS NOT NULL
                   AND d.allowed_roles LIKE :role_pattern
                   {document_filter}
                 ORDER BY c.embedding_vector <=> CAST(:embedding AS vector)
                 LIMIT :candidate_limit
-                """
-                .replace("{document_filter}", document_filter)
+                """.replace("{document_filter}", document_filter)
             ),
             {
                 "embedding": json.dumps(embedding),

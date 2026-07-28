@@ -177,7 +177,11 @@ class CrossEncoderReranker:
                 minimum=min_retrieval,
                 maximum=max_retrieval,
             )
-            hint_bonus = 0.02 if any(hint.lower() in f"{chunk.document_title} {chunk.heading}".lower() for hint in document_hints) else 0.0
+            hint_bonus = (
+                0.02
+                if any(hint.lower() in f"{chunk.document_title} {chunk.heading}".lower() for hint in document_hints)
+                else 0.0
+            )
             final_score = round(ce_score + retrieval_prior_weight * retrieval_prior + hint_bonus, 6)
             chunk.score = final_score
             chunk.score_breakdown["cross_encoder"] = round(ce_score, 6)
@@ -325,11 +329,7 @@ class CrossEncoderReranker:
         if not normalized_parts:
             return query
 
-        preferred = [
-            item
-            for item in normalized_parts
-            if 24 <= len(item) <= 260
-        ]
+        preferred = [item for item in normalized_parts if 24 <= len(item) <= 260]
         if preferred:
             primary = preferred[0]
             secondary = next((item for item in preferred[1:] if item != primary), "")

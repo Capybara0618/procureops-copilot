@@ -1,0 +1,715 @@
+{
+  "analysis_version": "retrieval_run_comparison_v3",
+  "dataset": {
+    "path": "data\\evaluation\\retrieval_benchmark_v7_sealed.jsonl",
+    "sha256": "8afa666cc8a59648176d71e5e804880e709a188bbd056bd8b45f632934953d3f",
+    "case_count": 60,
+    "domain_breakdown": {
+      "procurement_fit_review": 30,
+      "legal_contract_review": 30
+    },
+    "query_style_breakdown": {
+      "keyword": 12,
+      "paraphrase": 12,
+      "implicit": 12,
+      "noisy": 12,
+      "multi_signal": 12
+    },
+    "split_breakdown": {
+      "frozen_test": 60
+    },
+    "difficulty_breakdown": {
+      "hard": 45,
+      "medium": 15
+    }
+  },
+  "top_k": 5,
+  "baseline": {
+    "label": "retrieval_v7_sealed_bm25_formal",
+    "path": "artifacts/evaluation/retrieval_v7_sealed_bm25_formal/retrieval_benchmark_v7_sealed.json",
+    "pipeline": "bm25_only",
+    "runtime": {
+      "embedding_backend": "sentence_transformer",
+      "embedding_model": "BAAI/bge-small-zh-v1.5",
+      "embedding_model_revision": "7999e1d3359715c523056ef9478215996d62a620",
+      "embedding_dimensions": 512,
+      "embedding_runtime": {
+        "requested_backend": "sentence_transformer",
+        "active_backend": "sentence_transformer",
+        "ready": true,
+        "model": "BAAI/bge-small-zh-v1.5",
+        "requested_model": "BAAI/bge-small-zh-v1.5",
+        "model_revision": "7999e1d3359715c523056ef9478215996d62a620",
+        "dimensions": 512,
+        "encoding_contract_version": "query_passage_v2",
+        "query_instruction": "为这个句子生成表示以用于检索相关文章：",
+        "load_error": ""
+      },
+      "reranker_enabled": false,
+      "database_backend": "postgresql_pgvector",
+      "semantic_backend_configured": true,
+      "semantic_backend_active": false,
+      "fusion_policy_version": "document_rrf_v2",
+      "routing_policy_version": "adaptive_query_shape_v3",
+      "rrf_k": 60,
+      "rrf_weights": {
+        "bm25": 1.0,
+        "semantic": 1.0
+      },
+      "top_k": 5,
+      "sealed_run": true,
+      "protocol_manifest": {
+        "path": "data\\evaluation\\retrieval_benchmark_v7_sealed_manifest.json",
+        "sha256": "8be4efbdeed23d1255df045e471e714c85353abd1c37fe1abac04013dec61b66"
+      },
+      "protocol_validation": {
+        "status": "passed",
+        "corpus_manifest_sha256": "92629e5c60eee240ca564f3c960c6eac22008834ea1e40e4abd955ae6cb4626e",
+        "evaluation_source_manifest_sha256": "1775d71a538e14a2f68b62d977918f4197c0bfdc34364563fd0dfc551b3e314e"
+      },
+      "python_version": "3.13.12",
+      "platform": "Windows-11-10.0.26200-SP0",
+      "database_runtime": {
+        "backend": "postgresql_pgvector",
+        "server_version": "16.13 (Debian 16.13-1.pgdg12+1)",
+        "pgvector_version": "0.8.2",
+        "database": "procureops_v7_bm25_formal",
+        "url": "postgresql+psycopg://postgres:***@localhost:5432/procureops_v7_bm25_formal"
+      },
+      "evaluation_source_manifest": [
+        {
+          "path": "app/db/init_db.py",
+          "sha256": "df388dfab2deb0d62f3fb5ddba821d949e80f8cb47b978cc0736be909ba69459"
+        },
+        {
+          "path": "app/services/ingestion/service.py",
+          "sha256": "98639a221122b46854a03a7499a99a7b2ed938f12822939e2fd79d97481149fe"
+        },
+        {
+          "path": "app/services/retrieval/domain_policy.py",
+          "sha256": "3c1e3dd43e415fb8b933b6a14ac6e6ccb6c6da734f766e8015d7c6e8cc99c31c"
+        },
+        {
+          "path": "app/services/retrieval/embeddings.py",
+          "sha256": "cdf0ade215453dbb89cb7c8f7a57bb15bec433192910d479c45e6acf780ef7ff"
+        },
+        {
+          "path": "app/services/retrieval/routing.py",
+          "sha256": "1b4ee98b1692be7b7f103bbf3ecc693435b384eca501d61a307b3c4cbd76ba74"
+        },
+        {
+          "path": "app/services/retrieval/service.py",
+          "sha256": "1493748f850419397a4391eccf95e0668a060f07f977d1c152b862ed0ecb8976"
+        },
+        {
+          "path": "scripts/analyze_retrieval_runs.py",
+          "sha256": "90e439e88b9ce0902c6bc93e817bb17eeaf448939770801bab90ced794dd1480"
+        },
+        {
+          "path": "scripts/evaluate_rag.py",
+          "sha256": "7e438dcfd00df771658f18069eaf02b40e0a1463b7a39f82433b80b694038870"
+        },
+        {
+          "path": "uv.lock",
+          "sha256": "64eeb07750e59c32827be2867ba12dee0fe44a3bd4577f1f73f39e8da9c21fe7"
+        }
+      ]
+    },
+    "quality": {
+      "case_macro": {
+        "case_count": 60,
+        "recall_at_5": 0.8431,
+        "ndcg_at_5": 0.8161,
+        "reciprocal_rank": 0.9186
+      },
+      "topic_macro": {
+        "topic_count": 30,
+        "recall_at_5": 0.8431,
+        "ndcg_at_5": 0.8161,
+        "reciprocal_rank": 0.9186
+      },
+      "complex_query_macro": {
+        "case_count": 36,
+        "recall_at_5": 0.8009,
+        "ndcg_at_5": 0.7453,
+        "reciprocal_rank": 0.8782
+      },
+      "by_domain": {
+        "legal_contract_review": {
+          "case_count": 30,
+          "recall_at_5": 0.8139,
+          "ndcg_at_5": 0.7939,
+          "reciprocal_rank": 0.8928
+        },
+        "procurement_fit_review": {
+          "case_count": 30,
+          "recall_at_5": 0.8722,
+          "ndcg_at_5": 0.8382,
+          "reciprocal_rank": 0.9444
+        }
+      },
+      "by_query_style": {
+        "implicit": {
+          "case_count": 12,
+          "recall_at_5": 0.7917,
+          "ndcg_at_5": 0.668,
+          "reciprocal_rank": 0.7944
+        },
+        "keyword": {
+          "case_count": 12,
+          "recall_at_5": 0.9236,
+          "ndcg_at_5": 0.8844,
+          "reciprocal_rank": 0.9583
+        },
+        "multi_signal": {
+          "case_count": 12,
+          "recall_at_5": 0.875,
+          "ndcg_at_5": 0.8525,
+          "reciprocal_rank": 1.0
+        },
+        "noisy": {
+          "case_count": 12,
+          "recall_at_5": 0.7361,
+          "ndcg_at_5": 0.7154,
+          "reciprocal_rank": 0.8403
+        },
+        "paraphrase": {
+          "case_count": 12,
+          "recall_at_5": 0.8889,
+          "ndcg_at_5": 0.9602,
+          "reciprocal_rank": 1.0
+        }
+      },
+      "by_difficulty": {
+        "hard": {
+          "case_count": 45,
+          "recall_at_5": 0.8259,
+          "ndcg_at_5": 0.8057,
+          "reciprocal_rank": 0.9137
+        },
+        "medium": {
+          "case_count": 15,
+          "recall_at_5": 0.8945,
+          "ndcg_at_5": 0.8473,
+          "reciprocal_rank": 0.9333
+        }
+      }
+    },
+    "routing": {
+      "semantic_invocation_count": 0,
+      "semantic_invocation_rate": 0.0,
+      "semantic_skip_rate": 1.0,
+      "selected_strategy_counts": {
+        "bm25_only": 60
+      },
+      "strategy_reason_counts": {
+        "explicit_plan": 60
+      }
+    },
+    "latency": {
+      "average_ms": 24.21,
+      "p95_ms": 28.03
+    }
+  },
+  "comparisons": [
+    {
+      "label": "retrieval_v7_sealed_hybrid_formal",
+      "path": "artifacts/evaluation/retrieval_v7_sealed_hybrid_formal/retrieval_benchmark_v7_sealed.json",
+      "pipeline": "hybrid_rrf",
+      "runtime": {
+        "embedding_backend": "sentence_transformer",
+        "embedding_model": "BAAI/bge-small-zh-v1.5",
+        "embedding_model_revision": "7999e1d3359715c523056ef9478215996d62a620",
+        "embedding_dimensions": 512,
+        "embedding_runtime": {
+          "requested_backend": "sentence_transformer",
+          "active_backend": "sentence_transformer",
+          "ready": true,
+          "model": "BAAI/bge-small-zh-v1.5",
+          "requested_model": "BAAI/bge-small-zh-v1.5",
+          "model_revision": "7999e1d3359715c523056ef9478215996d62a620",
+          "dimensions": 512,
+          "encoding_contract_version": "query_passage_v2",
+          "query_instruction": "为这个句子生成表示以用于检索相关文章：",
+          "load_error": ""
+        },
+        "reranker_enabled": false,
+        "database_backend": "postgresql_pgvector",
+        "semantic_backend_configured": true,
+        "semantic_backend_active": true,
+        "fusion_policy_version": "document_rrf_v2",
+        "routing_policy_version": "adaptive_query_shape_v3",
+        "rrf_k": 60,
+        "rrf_weights": {
+          "bm25": 1.0,
+          "semantic": 1.0
+        },
+        "top_k": 5,
+        "sealed_run": true,
+        "protocol_manifest": {
+          "path": "data\\evaluation\\retrieval_benchmark_v7_sealed_manifest.json",
+          "sha256": "8be4efbdeed23d1255df045e471e714c85353abd1c37fe1abac04013dec61b66"
+        },
+        "protocol_validation": {
+          "status": "passed",
+          "corpus_manifest_sha256": "92629e5c60eee240ca564f3c960c6eac22008834ea1e40e4abd955ae6cb4626e",
+          "evaluation_source_manifest_sha256": "1775d71a538e14a2f68b62d977918f4197c0bfdc34364563fd0dfc551b3e314e"
+        },
+        "python_version": "3.13.12",
+        "platform": "Windows-11-10.0.26200-SP0",
+        "database_runtime": {
+          "backend": "postgresql_pgvector",
+          "server_version": "16.13 (Debian 16.13-1.pgdg12+1)",
+          "pgvector_version": "0.8.2",
+          "database": "procureops_v7_hybrid_formal",
+          "url": "postgresql+psycopg://postgres:***@localhost:5432/procureops_v7_hybrid_formal"
+        },
+        "evaluation_source_manifest": [
+          {
+            "path": "app/db/init_db.py",
+            "sha256": "df388dfab2deb0d62f3fb5ddba821d949e80f8cb47b978cc0736be909ba69459"
+          },
+          {
+            "path": "app/services/ingestion/service.py",
+            "sha256": "98639a221122b46854a03a7499a99a7b2ed938f12822939e2fd79d97481149fe"
+          },
+          {
+            "path": "app/services/retrieval/domain_policy.py",
+            "sha256": "3c1e3dd43e415fb8b933b6a14ac6e6ccb6c6da734f766e8015d7c6e8cc99c31c"
+          },
+          {
+            "path": "app/services/retrieval/embeddings.py",
+            "sha256": "cdf0ade215453dbb89cb7c8f7a57bb15bec433192910d479c45e6acf780ef7ff"
+          },
+          {
+            "path": "app/services/retrieval/routing.py",
+            "sha256": "1b4ee98b1692be7b7f103bbf3ecc693435b384eca501d61a307b3c4cbd76ba74"
+          },
+          {
+            "path": "app/services/retrieval/service.py",
+            "sha256": "1493748f850419397a4391eccf95e0668a060f07f977d1c152b862ed0ecb8976"
+          },
+          {
+            "path": "scripts/analyze_retrieval_runs.py",
+            "sha256": "90e439e88b9ce0902c6bc93e817bb17eeaf448939770801bab90ced794dd1480"
+          },
+          {
+            "path": "scripts/evaluate_rag.py",
+            "sha256": "7e438dcfd00df771658f18069eaf02b40e0a1463b7a39f82433b80b694038870"
+          },
+          {
+            "path": "uv.lock",
+            "sha256": "64eeb07750e59c32827be2867ba12dee0fe44a3bd4577f1f73f39e8da9c21fe7"
+          }
+        ]
+      },
+      "quality": {
+        "case_macro": {
+          "case_count": 60,
+          "recall_at_5": 0.8375,
+          "ndcg_at_5": 0.8166,
+          "reciprocal_rank": 0.9186
+        },
+        "topic_macro": {
+          "topic_count": 30,
+          "recall_at_5": 0.8375,
+          "ndcg_at_5": 0.8166,
+          "reciprocal_rank": 0.9186
+        },
+        "complex_query_macro": {
+          "case_count": 36,
+          "recall_at_5": 0.7917,
+          "ndcg_at_5": 0.7461,
+          "reciprocal_rank": 0.8782
+        },
+        "by_domain": {
+          "legal_contract_review": {
+            "case_count": 30,
+            "recall_at_5": 0.8139,
+            "ndcg_at_5": 0.7939,
+            "reciprocal_rank": 0.8928
+          },
+          "procurement_fit_review": {
+            "case_count": 30,
+            "recall_at_5": 0.8611,
+            "ndcg_at_5": 0.8392,
+            "reciprocal_rank": 0.9444
+          }
+        },
+        "by_query_style": {
+          "implicit": {
+            "case_count": 12,
+            "recall_at_5": 0.7361,
+            "ndcg_at_5": 0.653,
+            "reciprocal_rank": 0.7944
+          },
+          "keyword": {
+            "case_count": 12,
+            "recall_at_5": 0.9236,
+            "ndcg_at_5": 0.8844,
+            "reciprocal_rank": 0.9583
+          },
+          "multi_signal": {
+            "case_count": 12,
+            "recall_at_5": 0.9028,
+            "ndcg_at_5": 0.87,
+            "reciprocal_rank": 1.0
+          },
+          "noisy": {
+            "case_count": 12,
+            "recall_at_5": 0.7361,
+            "ndcg_at_5": 0.7154,
+            "reciprocal_rank": 0.8403
+          },
+          "paraphrase": {
+            "case_count": 12,
+            "recall_at_5": 0.8889,
+            "ndcg_at_5": 0.9602,
+            "reciprocal_rank": 1.0
+          }
+        },
+        "by_difficulty": {
+          "hard": {
+            "case_count": 45,
+            "recall_at_5": 0.8185,
+            "ndcg_at_5": 0.8064,
+            "reciprocal_rank": 0.9137
+          },
+          "medium": {
+            "case_count": 15,
+            "recall_at_5": 0.8945,
+            "ndcg_at_5": 0.8473,
+            "reciprocal_rank": 0.9333
+          }
+        }
+      },
+      "routing": {
+        "semantic_invocation_count": 60,
+        "semantic_invocation_rate": 1.0,
+        "semantic_skip_rate": 0.0,
+        "selected_strategy_counts": {
+          "hybrid_rrf": 60
+        },
+        "strategy_reason_counts": {
+          "explicit_plan": 60
+        }
+      },
+      "paired_delta_vs_baseline": {
+        "recall_at_5": {
+          "mean": -0.0056,
+          "paired_bootstrap_95ci": [
+            -0.0278,
+            0.0167
+          ],
+          "paired_cluster_bootstrap_95ci": [
+            -0.0278,
+            0.0167
+          ],
+          "cluster_count": 30,
+          "wins": 2,
+          "ties": 55,
+          "losses": 3
+        },
+        "ndcg_at_5": {
+          "mean": 0.0005,
+          "paired_bootstrap_95ci": [
+            -0.0075,
+            0.0105
+          ],
+          "paired_cluster_bootstrap_95ci": [
+            -0.0075,
+            0.0105
+          ],
+          "cluster_count": 30,
+          "wins": 2,
+          "ties": 55,
+          "losses": 3
+        },
+        "reciprocal_rank": {
+          "mean": 0.0,
+          "paired_bootstrap_95ci": [
+            0.0,
+            0.0
+          ],
+          "paired_cluster_bootstrap_95ci": [
+            0.0,
+            0.0
+          ],
+          "cluster_count": 30,
+          "wins": 0,
+          "ties": 60,
+          "losses": 0
+        }
+      },
+      "latency": {
+        "average_ms": 155.82,
+        "p95_ms": 296.3,
+        "average_ratio_vs_baseline": 6.436
+      },
+      "noninferiority_vs_baseline": {
+        "metric": "recall_at_5",
+        "margin": -0.02,
+        "ci_lower_bound": -0.0278,
+        "ci_method": "paired_cluster_bootstrap_by_topic_signature",
+        "passed": false
+      }
+    },
+    {
+      "label": "retrieval_v7_sealed_adaptive_formal",
+      "path": "artifacts/evaluation/retrieval_v7_sealed_adaptive_formal/retrieval_benchmark_v7_sealed.json",
+      "pipeline": "adaptive",
+      "runtime": {
+        "embedding_backend": "sentence_transformer",
+        "embedding_model": "BAAI/bge-small-zh-v1.5",
+        "embedding_model_revision": "7999e1d3359715c523056ef9478215996d62a620",
+        "embedding_dimensions": 512,
+        "embedding_runtime": {
+          "requested_backend": "sentence_transformer",
+          "active_backend": "sentence_transformer",
+          "ready": true,
+          "model": "BAAI/bge-small-zh-v1.5",
+          "requested_model": "BAAI/bge-small-zh-v1.5",
+          "model_revision": "7999e1d3359715c523056ef9478215996d62a620",
+          "dimensions": 512,
+          "encoding_contract_version": "query_passage_v2",
+          "query_instruction": "为这个句子生成表示以用于检索相关文章：",
+          "load_error": ""
+        },
+        "reranker_enabled": false,
+        "database_backend": "postgresql_pgvector",
+        "semantic_backend_configured": true,
+        "semantic_backend_active": true,
+        "fusion_policy_version": "document_rrf_v2",
+        "routing_policy_version": "adaptive_query_shape_v3",
+        "rrf_k": 60,
+        "rrf_weights": {
+          "bm25": 1.0,
+          "semantic": 1.0
+        },
+        "top_k": 5,
+        "sealed_run": true,
+        "protocol_manifest": {
+          "path": "data\\evaluation\\retrieval_benchmark_v7_sealed_manifest.json",
+          "sha256": "8be4efbdeed23d1255df045e471e714c85353abd1c37fe1abac04013dec61b66"
+        },
+        "protocol_validation": {
+          "status": "passed",
+          "corpus_manifest_sha256": "92629e5c60eee240ca564f3c960c6eac22008834ea1e40e4abd955ae6cb4626e",
+          "evaluation_source_manifest_sha256": "1775d71a538e14a2f68b62d977918f4197c0bfdc34364563fd0dfc551b3e314e"
+        },
+        "python_version": "3.13.12",
+        "platform": "Windows-11-10.0.26200-SP0",
+        "database_runtime": {
+          "backend": "postgresql_pgvector",
+          "server_version": "16.13 (Debian 16.13-1.pgdg12+1)",
+          "pgvector_version": "0.8.2",
+          "database": "procureops_v7_adaptive_formal",
+          "url": "postgresql+psycopg://postgres:***@localhost:5432/procureops_v7_adaptive_formal"
+        },
+        "evaluation_source_manifest": [
+          {
+            "path": "app/db/init_db.py",
+            "sha256": "df388dfab2deb0d62f3fb5ddba821d949e80f8cb47b978cc0736be909ba69459"
+          },
+          {
+            "path": "app/services/ingestion/service.py",
+            "sha256": "98639a221122b46854a03a7499a99a7b2ed938f12822939e2fd79d97481149fe"
+          },
+          {
+            "path": "app/services/retrieval/domain_policy.py",
+            "sha256": "3c1e3dd43e415fb8b933b6a14ac6e6ccb6c6da734f766e8015d7c6e8cc99c31c"
+          },
+          {
+            "path": "app/services/retrieval/embeddings.py",
+            "sha256": "cdf0ade215453dbb89cb7c8f7a57bb15bec433192910d479c45e6acf780ef7ff"
+          },
+          {
+            "path": "app/services/retrieval/routing.py",
+            "sha256": "1b4ee98b1692be7b7f103bbf3ecc693435b384eca501d61a307b3c4cbd76ba74"
+          },
+          {
+            "path": "app/services/retrieval/service.py",
+            "sha256": "1493748f850419397a4391eccf95e0668a060f07f977d1c152b862ed0ecb8976"
+          },
+          {
+            "path": "scripts/analyze_retrieval_runs.py",
+            "sha256": "90e439e88b9ce0902c6bc93e817bb17eeaf448939770801bab90ced794dd1480"
+          },
+          {
+            "path": "scripts/evaluate_rag.py",
+            "sha256": "7e438dcfd00df771658f18069eaf02b40e0a1463b7a39f82433b80b694038870"
+          },
+          {
+            "path": "uv.lock",
+            "sha256": "64eeb07750e59c32827be2867ba12dee0fe44a3bd4577f1f73f39e8da9c21fe7"
+          }
+        ]
+      },
+      "quality": {
+        "case_macro": {
+          "case_count": 60,
+          "recall_at_5": 0.8431,
+          "ndcg_at_5": 0.8181,
+          "reciprocal_rank": 0.9186
+        },
+        "topic_macro": {
+          "topic_count": 30,
+          "recall_at_5": 0.8431,
+          "ndcg_at_5": 0.8181,
+          "reciprocal_rank": 0.9186
+        },
+        "complex_query_macro": {
+          "case_count": 36,
+          "recall_at_5": 0.8009,
+          "ndcg_at_5": 0.7486,
+          "reciprocal_rank": 0.8782
+        },
+        "by_domain": {
+          "legal_contract_review": {
+            "case_count": 30,
+            "recall_at_5": 0.8139,
+            "ndcg_at_5": 0.7939,
+            "reciprocal_rank": 0.8928
+          },
+          "procurement_fit_review": {
+            "case_count": 30,
+            "recall_at_5": 0.8722,
+            "ndcg_at_5": 0.8422,
+            "reciprocal_rank": 0.9444
+          }
+        },
+        "by_query_style": {
+          "implicit": {
+            "case_count": 12,
+            "recall_at_5": 0.7361,
+            "ndcg_at_5": 0.653,
+            "reciprocal_rank": 0.7944
+          },
+          "keyword": {
+            "case_count": 12,
+            "recall_at_5": 0.9236,
+            "ndcg_at_5": 0.8844,
+            "reciprocal_rank": 0.9583
+          },
+          "multi_signal": {
+            "case_count": 12,
+            "recall_at_5": 0.9306,
+            "ndcg_at_5": 0.8775,
+            "reciprocal_rank": 1.0
+          },
+          "noisy": {
+            "case_count": 12,
+            "recall_at_5": 0.7361,
+            "ndcg_at_5": 0.7154,
+            "reciprocal_rank": 0.8403
+          },
+          "paraphrase": {
+            "case_count": 12,
+            "recall_at_5": 0.8889,
+            "ndcg_at_5": 0.9602,
+            "reciprocal_rank": 1.0
+          }
+        },
+        "by_difficulty": {
+          "hard": {
+            "case_count": 45,
+            "recall_at_5": 0.8259,
+            "ndcg_at_5": 0.8083,
+            "reciprocal_rank": 0.9137
+          },
+          "medium": {
+            "case_count": 15,
+            "recall_at_5": 0.8945,
+            "ndcg_at_5": 0.8473,
+            "reciprocal_rank": 0.9333
+          }
+        }
+      },
+      "routing": {
+        "semantic_invocation_count": 21,
+        "semantic_invocation_rate": 0.35,
+        "semantic_skip_rate": 0.65,
+        "selected_strategy_counts": {
+          "bm25_only": 39,
+          "hybrid_rrf": 21
+        },
+        "strategy_reason_counts": {
+          "keyword_list_lexical_query": 6,
+          "specific_but_multi_document_scope": 20,
+          "specific_document_anchor": 2,
+          "ambiguous_lexical_ranking": 1,
+          "high_confidence_lexical_match": 1,
+          "legal_lexical_first_corrective_on_gap": 30
+        }
+      },
+      "paired_delta_vs_baseline": {
+        "recall_at_5": {
+          "mean": 0.0,
+          "paired_bootstrap_95ci": [
+            -0.0222,
+            0.0222
+          ],
+          "paired_cluster_bootstrap_95ci": [
+            -0.0222,
+            0.0222
+          ],
+          "cluster_count": 30,
+          "wins": 2,
+          "ties": 56,
+          "losses": 2
+        },
+        "ndcg_at_5": {
+          "mean": 0.002,
+          "paired_bootstrap_95ci": [
+            -0.0055,
+            0.012
+          ],
+          "paired_cluster_bootstrap_95ci": [
+            -0.006,
+            0.011
+          ],
+          "cluster_count": 30,
+          "wins": 2,
+          "ties": 56,
+          "losses": 2
+        },
+        "reciprocal_rank": {
+          "mean": 0.0,
+          "paired_bootstrap_95ci": [
+            0.0,
+            0.0
+          ],
+          "paired_cluster_bootstrap_95ci": [
+            0.0,
+            0.0
+          ],
+          "cluster_count": 30,
+          "wins": 0,
+          "ties": 60,
+          "losses": 0
+        }
+      },
+      "latency": {
+        "average_ms": 92.49,
+        "p95_ms": 291.0,
+        "average_ratio_vs_baseline": 3.82
+      },
+      "noninferiority_vs_baseline": {
+        "metric": "recall_at_5",
+        "margin": -0.02,
+        "ci_lower_bound": -0.0222,
+        "ci_method": "paired_cluster_bootstrap_by_topic_signature",
+        "passed": false
+      }
+    }
+  ],
+  "recommended_by_locked_rule": "retrieval_v7_sealed_adaptive_formal",
+  "selection_rule": "maximize case-macro Recall, then topic-macro Recall, then case-macro nDCG, then minimize independently measured P95 latency",
+  "protocol_validation": {
+    "status": "passed",
+    "errors": [],
+    "warnings": [],
+    "knowledge_manifest_sha256": "92629e5c60eee240ca564f3c960c6eac22008834ea1e40e4abd955ae6cb4626e",
+    "evaluation_source_manifest_sha256": "1775d71a538e14a2f68b62d977918f4197c0bfdc34364563fd0dfc551b3e314e"
+  }
+}

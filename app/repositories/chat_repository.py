@@ -15,13 +15,13 @@ class ChatRepository:
         if session_id:
             existing = db.get(ChatSession, session_id)
             if existing and (
-                existing.user_id == user_id
-                or existing.user_id.startswith("project-")
-                or user_id.startswith("project-")
+                existing.user_id == user_id or existing.user_id.startswith("project-") or user_id.startswith("project-")
             ):
                 return existing
 
-        session = ChatSession(id=session_id or str(uuid.uuid4()), user_id=user_id, title=seed_title[:80] or "New Session")
+        session = ChatSession(
+            id=session_id or str(uuid.uuid4()), user_id=user_id, title=seed_title[:80] or "New Session"
+        )
         db.add(session)
         db.flush()
         return session
@@ -30,7 +30,9 @@ class ChatRepository:
         return db.get(ChatSession, session_id)
 
     def list_messages(self, db: Session, session_id: str) -> list[ChatMessage]:
-        statement = select(ChatMessage).where(ChatMessage.session_id == session_id).order_by(ChatMessage.created_at.asc())
+        statement = (
+            select(ChatMessage).where(ChatMessage.session_id == session_id).order_by(ChatMessage.created_at.asc())
+        )
         return list(db.scalars(statement))
 
     def add_message(
@@ -54,7 +56,33 @@ class ChatRepository:
         db.flush()
         return message
 
-    def create_trace(self, db: Session, *, trace_id: str, session_id: str, user_id: str, user_role: str, query: str) -> TraceRecord:
+    def synchronize_assistant_message(
+        self,
+        db: Session,
+        *,
+        trace_id: str,
+        content: str,
+        citations_json: str,
+    ) -> None:
+        statement = (
+            select(ChatMessage)
+            .where(
+                ChatMessage.trace_id == trace_id,
+                ChatMessage.role == "assistant",
+            )
+            .order_by(ChatMessage.created_at.desc())
+            .limit(1)
+        )
+        message = db.scalar(statement)
+        if message is None:
+            return
+        message.content = content
+        message.citations_json = citations_json
+        db.flush()
+
+    def create_trace(
+        self, db: Session, *, trace_id: str, session_id: str, user_id: str, user_role: str, query: str
+    ) -> TraceRecord:
         trace = TraceRecord(trace_id=trace_id, session_id=session_id, user_id=user_id, user_role=user_role, query=query)
         db.add(trace)
         db.flush()
@@ -130,7 +158,9 @@ class ChatRepository:
             conditions.append(TraceRecord.created_at <= created_before)
         if failed_only:
             failing_steps = exists(
-                select(TraceStep.id).where(and_(TraceStep.trace_id == TraceRecord.trace_id, TraceStep.success.is_(False)))
+                select(TraceStep.id).where(
+                    and_(TraceStep.trace_id == TraceRecord.trace_id, TraceStep.success.is_(False))
+                )
             )
             conditions.append((TraceRecord.next_action != "answer") | failing_steps)
         if conditions:
@@ -141,9 +171,7 @@ class ChatRepository:
         for trace in traces:
             has_failure = trace.next_action != "answer" or bool(
                 db.scalar(
-                    select(TraceStep.id).where(
-                        and_(TraceStep.trace_id == trace.trace_id, TraceStep.success.is_(False))
-                    )
+                    select(TraceStep.id).where(and_(TraceStep.trace_id == trace.trace_id, TraceStep.success.is_(False)))
                 )
             )
             results.append((trace, has_failure))

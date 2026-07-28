@@ -1,0 +1,206 @@
+{
+  "validation_version": "sealed_agentic_preflight_v2",
+  "valid": true,
+  "errors": [],
+  "dataset": {
+    "path": "D:\\Code\\RAG+Agent项目\\data\\evaluation\\agentic_rag_challenge_v3_sealed.jsonl",
+    "sha256": "9c35e95f5bd4e2c14671970bc71aaea1d86b0c108298bae77dd8b5cd193fa4e4",
+    "case_count": 24
+  },
+  "references": [
+    {
+      "path": "D:\\Code\\RAG+Agent项目\\data\\evaluation\\agentic_rag_benchmark_v1.jsonl",
+      "sha256": "8ec6afb18dad7779329f2c406b03d9faf11fa47c8ff636ff147f482bf60f9752",
+      "case_count": 12
+    },
+    {
+      "path": "D:\\Code\\RAG+Agent项目\\data\\evaluation\\agentic_rag_benchmark_v2.jsonl",
+      "sha256": "f1fc3af76aa2c5f5f6a0b59ce991b1c4fcbdaa9aa31e127974b9ae96f8c5c79c",
+      "case_count": 50
+    },
+    {
+      "path": "D:\\Code\\RAG+Agent项目\\data\\evaluation\\agentic_rag_benchmark_v3.jsonl",
+      "sha256": "a401b1eac1cf47dc2c743adf96b03baed9c3695159aff4a387b34b4b5392df38",
+      "case_count": 70
+    },
+    {
+      "path": "D:\\Code\\RAG+Agent项目\\data\\evaluation\\agentic_rag_benchmark_v4.jsonl",
+      "sha256": "ec9235880da2874b3ecb31c3f053b0cdca140e222a61dda645f73b7e189b2518",
+      "case_count": 90
+    },
+    {
+      "path": "D:\\Code\\RAG+Agent项目\\data\\evaluation\\adaptive_rag_challenge_v1.jsonl",
+      "sha256": "02cc55976abedae443011c6744352fa1c512a2b5ac9f5266e625feffe46a65bc",
+      "case_count": 20
+    },
+    {
+      "path": "D:\\Code\\RAG+Agent项目\\data\\evaluation\\adaptive_rag_challenge_v2.jsonl",
+      "sha256": "a3e404763bb0e29a1a5a323cbac1eba9cc05d4d475af6075ed20169b914b96d5",
+      "case_count": 20
+    }
+  ],
+  "domain_counts": {
+    "procurement_fit_review": 12,
+    "legal_contract_review": 12
+  },
+  "scenario_counts": {
+    "lexical_fast_path": 12,
+    "hybrid_first": 4,
+    "corrective_retry": 8
+  },
+  "exact_query_overlap_count": 0,
+  "template_query_overlap_count": 0,
+  "corpus_manifest": [
+    {
+      "title": "法务核心-AI数据与模型条款指引.md",
+      "sha256": "172e223b4bb5053d143a97a593f9c0fb93c98c52256786f8b9d5fcf04a44255b",
+      "bytes": 1004
+    },
+    {
+      "title": "法务核心-付款税务与发票条款指引.md",
+      "sha256": "4f3c6be0e5a752db1f08e4e2490157efd98f28395baa6503eb6bac3eb38be1de",
+      "bytes": 899
+    },
+    {
+      "title": "法务核心-供应商回传红线协议.md",
+      "sha256": "88db45738e4dbf67ab3341d654cd8589450f92e538ae3ac5ac4982e45490059e",
+      "bytes": 459
+    },
+    {
+      "title": "法务核心-保密与信息安全附件基线.md",
+      "sha256": "2ed6d19f64490cda9fb11d79a675996fc24f49db8f4b77b91adccbff84b0eca9",
+      "bytes": 905
+    },
+    {
+      "title": "法务核心-变更控制与验收条款指引.md",
+      "sha256": "3e0edb32cc5eb57d3da0562a0912a02683c53c36d860a2b01f17a2009c6e52f4",
+      "bytes": 941
+    },
+    {
+      "title": "法务核心-合同审查红线指引.md",
+      "sha256": "e4973c45bec28715b839858632bf758ada0bdc74e51cae44ebb34d6eed1b8c89",
+      "bytes": 554
+    },
+    {
+      "title": "法务核心-数据处理供应商检查清单.md",
+      "sha256": "1641f136af4013fbe3d7a7c2f674827f7b330a50b8db65ab2fa665ab1001644b",
+      "bytes": 971
+    },
+    {
+      "title": "法务核心-数据处理协议条款基线.md",
+      "sha256": "c545cf825f9ff5953ce01c3e5cca7ade4a3fb3b5c16d93df7903e7e22c65b0a3",
+      "bytes": 998
+    },
+    {
+      "title": "法务核心-服务水平与业务连续性条款.md",
+      "sha256": "23af52111dd8930f5e3d3a53326cef2c3b838681a975e252af118ce5d31ee6bd",
+      "bytes": 915
+    },
+    {
+      "title": "法务核心-标准主服务协议模板.md",
+      "sha256": "25c33dd746d5978afb034dcbb0f8e146d851058cf0e18ab1875f33584e5d0703",
+      "bytes": 783
+    },
+    {
+      "title": "法务核心-知识产权与侵权赔偿指引.md",
+      "sha256": "08e3caf25508fffe3e901afcaa89b2cd301e19eb873934ad33ad503e7ad3b98c",
+      "bytes": 1055
+    },
+    {
+      "title": "法务核心-续约终止与退出迁移指引.md",
+      "sha256": "fc0f02a79c24a7f66c70c79db7e418956494fddd3704d696df96722d9e6a8064",
+      "bytes": 876
+    },
+    {
+      "title": "法务核心-跨境传输与子处理方规则.md",
+      "sha256": "4cec232f4d84b553bba5ab1257a292447ac82c4cdca32c61874144ca9640f8f0",
+      "bytes": 905
+    },
+    {
+      "title": "法务核心-适用法律与争议解决红线.md",
+      "sha256": "4346afbe659c29db271d89662f4e6e2e8d3e6700e3def6967b7a0fbdd039c483",
+      "bytes": 854
+    },
+    {
+      "title": "采购核心-AI服务采购专项要求.md",
+      "sha256": "35ae8e300faa3f985719629fe7cf3feaf1969c5021beb9a795a2d6d76e43e432",
+      "bytes": 1522
+    },
+    {
+      "title": "采购核心-供应商准入办法.md",
+      "sha256": "ff857496a5f77e968995acc1d7e793d4f158d32e925dba3e9bdafa0f8c29e578",
+      "bytes": 2897
+    },
+    {
+      "title": "采购核心-供应商背景核验清单.md",
+      "sha256": "5915d4349f1602caa5c9828241576665db17c04c3a993b1f6ba60873bb1d4c6d",
+      "bytes": 1546
+    },
+    {
+      "title": "采购核心-外包与服务类供应商筛选要点.md",
+      "sha256": "d1e8d396d16ebe84d7dae7eb647ab48563ba9d0b97882eb8ec5f597733762cd3",
+      "bytes": 930
+    },
+    {
+      "title": "采购核心-安全评审操作流程.md",
+      "sha256": "f1103dc3ff2395aef53e3cabbb7be1b33f8526f53b2756e02912ad4cdfbbfad6",
+      "bytes": 2749
+    },
+    {
+      "title": "采购核心-小额SaaS快速引入指引.md",
+      "sha256": "9cb5864433f1218c4ef28f29103f844e158707a47f009316c0a6c1f67fbb9bc5",
+      "bytes": 1184
+    },
+    {
+      "title": "采购核心-常见问答.csv",
+      "sha256": "fddde9755aee0fd1858c2b6c7fcc4b23f3cb12c8ac4fbad205edf38477cfc46c",
+      "bytes": 2091
+    },
+    {
+      "title": "采购核心-竞争性比选与单一来源规则.md",
+      "sha256": "f074e9926662e6f6dc07636e02c8405121f6ae56bcf14c4144e5beadb9ad80a9",
+      "bytes": 1112
+    },
+    {
+      "title": "采购核心-第三方数据处理补充说明.md",
+      "sha256": "e15e1b664633bd5773dca68e06b3ba9cf15575636a2f6b4ba9165a537f1fab6d",
+      "bytes": 1250
+    },
+    {
+      "title": "采购核心-系统接入类采购补充要求.md",
+      "sha256": "1d9c7bbfb2719ba69de4081bbf08ffa81fdae0726900ac8364854295292f156e",
+      "bytes": 1239
+    },
+    {
+      "title": "采购核心-试用转正式采购规则.md",
+      "sha256": "0dd3c5f39b55464cf310e330322dd81d5bac403ba1b3294d6be8af42b69504d2",
+      "bytes": 925
+    },
+    {
+      "title": "采购核心-软件续费与价格治理.md",
+      "sha256": "a231b59bc578436c9662f45e8566e706ded523cb913638a47cfb36af2295de24",
+      "bytes": 1104
+    },
+    {
+      "title": "采购核心-采购升级判断案例集.md",
+      "sha256": "10a85c7a8d8b59dbd5424c0a308c609419fc2bbfb46f52b0345bb15a9feede3f",
+      "bytes": 1195
+    },
+    {
+      "title": "采购核心-采购审批矩阵.md",
+      "sha256": "5d968c126af299d24ff5aaf52b7b21621bbe0d5a2c4307ecb7e0a8d3723ad44d",
+      "bytes": 2950
+    },
+    {
+      "title": "采购核心-预算例外处理说明.md",
+      "sha256": "3fc9049b5a6d990c357d2367bef25e13b25f0b3b9c7c7dcbe7a8b498245ec4db",
+      "bytes": 998
+    },
+    {
+      "title": "采购核心-验收变更与付款控制.md",
+      "sha256": "fa86c79e44715f1d99b5c6ed74d71d2ef5c5f6bb7dc92643d47cc675603adef5",
+      "bytes": 1061
+    }
+  ],
+  "corpus_manifest_sha256": "92629e5c60eee240ca564f3c960c6eac22008834ea1e40e4abd955ae6cb4626e"
+}

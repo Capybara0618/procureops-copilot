@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -19,7 +19,9 @@ def query_chat(
     agent_service: ProcureOpsAgentService = Depends(get_agent_service),
     current_user: UserProfileRead = Depends(require_roles("manager", "procurement", "legal", "admin")),
 ) -> QueryResponse:
-    return agent_service.query(db, payload.model_copy(update={"user_role": current_user.role}), current_user=current_user)
+    return agent_service.query(
+        db, payload.model_copy(update={"user_role": current_user.role}), current_user=current_user
+    )
 
 
 @router.get("/sessions/{session_id}", response_model=SessionRead)

@@ -28,10 +28,7 @@ class ProcurementBenchmarkService:
         scenario_groups: dict[str, list[ProcurementBenchmarkCaseResult]] = defaultdict(list)
         for result in results:
             scenario_groups[result.scenario_type].append(result)
-        scenario_metrics = {
-            scenario: self._aggregate(group)
-            for scenario, group in sorted(scenario_groups.items())
-        }
+        scenario_metrics = {scenario: self._aggregate(group) for scenario, group in sorted(scenario_groups.items())}
         return ProcurementBenchmarkRead(
             status="completed",
             case_count=len(results),
@@ -67,8 +64,9 @@ class ProcurementBenchmarkService:
             category=case.project.category,
             budget_amount=case.project.budget_amount,
             currency=case.project.currency,
-            summary=case.project.summary,
-            business_value=case.project.business_value,
+            summary=" ".join(
+                part.strip() for part in (case.project.summary, case.project.business_value) if part.strip()
+            ),
             data_scope=case.project.data_scope,
             current_stage=ProcurementStage.procurement_sourcing.value,
             current_owner_role="procurement",
@@ -104,7 +102,9 @@ class ProcurementBenchmarkService:
         required_tag_recall = self._set_recall(required_tags, actual_tags)
         required_missing_recall = self._set_recall(required_missing, actual_missing)
         cited_titles = sorted({citation.document_title for citation in review.citations})
-        citation_match = not expected.acceptable_titles or bool(set(cited_titles).intersection(expected.acceptable_titles))
+        citation_match = not expected.acceptable_titles or bool(
+            set(cited_titles).intersection(expected.acceptable_titles)
+        )
         passed = (
             required_tag_recall == 1.0
             and not forbidden_tag_violations

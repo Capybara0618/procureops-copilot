@@ -32,3 +32,12 @@ class TraceSearchResult(BaseModel):
     confidence: float
     created_at: datetime
     has_failure: bool
+
+
+class CheckpointRead(BaseModel):
+    checkpoint_id: str
+    created_at: datetime | None = None
+    step: int
+    source: str
+    updated_channels: list[str] = Field(default_factory=list)
+    pending_write_count: int = 0

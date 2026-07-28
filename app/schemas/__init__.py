@@ -1,1 +1,1 @@
-﻿"""API schemas."""
+"""API schemas."""

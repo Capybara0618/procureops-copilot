@@ -125,12 +125,7 @@ VENDOR_PREFIXES = ("星云", "蓝图", "远帆", "明点", "智策", "衡石", "
 
 
 def _vendor_name(product: str, index: int) -> str:
-    short_product = (
-        product.replace("系统", "")
-        .replace("平台", "")
-        .replace("工具", "")
-        .replace("机器人", "")
-    )
+    short_product = product.replace("系统", "").replace("平台", "").replace("工具", "").replace("机器人", "")
     return f"{VENDOR_PREFIXES[index % len(VENDOR_PREFIXES)]}{short_product}{index + 1:02d}"
 
 
@@ -340,7 +335,14 @@ def _data_review_cases() -> list[ProcurementReviewEvalCase]:
                     required_analysis_tags=required_tags,
                     forbidden_analysis_tags=("material_gate_failed", "source_reliability_risk", "subject_identity_gap"),
                     required_missing_materials=tuple(required_missing),
-                    forbidden_missing_materials=("供应商主体信息", "产品/服务说明", "可追溯公开来源", "采购用途/商务背景", "供应商联系邮箱", "报价或预计合作金额"),
+                    forbidden_missing_materials=(
+                        "供应商主体信息",
+                        "产品/服务说明",
+                        "可追溯公开来源",
+                        "采购用途/商务背景",
+                        "供应商联系邮箱",
+                        "报价或预计合作金额",
+                    ),
                     acceptable_titles=(TITLE_SECURITY, TITLE_DATA, TITLE_INTEGRATION, TITLE_APPROVAL, TITLE_ESCALATION),
                 ),
             )
@@ -387,7 +389,12 @@ def _source_identity_cases() -> list[ProcurementReviewEvalCase]:
                     required_analysis_tags=tuple(required_tags),
                     forbidden_analysis_tags=("data_handling_risk", "system_integration_risk"),
                     required_missing_materials=(),
-                    forbidden_missing_materials=("安全问卷或安全白皮书", "数据处理说明或隐私/DPA材料", "数据存储/部署/数据流说明", "安全事件通知承诺"),
+                    forbidden_missing_materials=(
+                        "安全问卷或安全白皮书",
+                        "数据处理说明或隐私/DPA材料",
+                        "数据存储/部署/数据流说明",
+                        "安全事件通知承诺",
+                    ),
                     acceptable_titles=(TITLE_ONBOARDING, TITLE_BACKGROUND, TITLE_FAQ),
                 ),
             )
@@ -421,7 +428,13 @@ def _capability_gap_cases() -> list[ProcurementReviewEvalCase]:
                 ),
                 expected=_expected(
                     required_analysis_tags=("business_fit_gap",),
-                    forbidden_analysis_tags=("material_gate_failed", "source_reliability_risk", "subject_identity_gap", "data_handling_risk", "system_integration_risk"),
+                    forbidden_analysis_tags=(
+                        "material_gate_failed",
+                        "source_reliability_risk",
+                        "subject_identity_gap",
+                        "data_handling_risk",
+                        "system_integration_risk",
+                    ),
                     required_missing_materials=(),
                     forbidden_missing_materials=COMMON_FORBIDDEN_MISSING,
                     acceptable_titles=(TITLE_SERVICE, TITLE_ONBOARDING, TITLE_FAQ),

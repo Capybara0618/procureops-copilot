@@ -1,0 +1,240 @@
+{
+  "protocol_version": "agentic_sealed_v1",
+  "suite": "agentic",
+  "sealed_at": "2026-07-28T06:04:02.208002+00:00",
+  "status_before_first_run": "sealed_author_curated_one_shot",
+  "scope_note": "Author-curated holdout for an internship portfolio, not a third-party blind benchmark. Corrective cases disclose a one-shot empty-retrieval fault fixture; natural cases are reported separately for the single-pass ablation.",
+  "dataset": {
+    "path": "data\\evaluation\\agentic_rag_challenge_v3_sealed.jsonl",
+    "sha256": "9c35e95f5bd4e2c14671970bc71aaea1d86b0c108298bae77dd8b5cd193fa4e4",
+    "case_count": 24,
+    "split": "frozen_test",
+    "domain_breakdown": {
+      "procurement_fit_review": 12,
+      "legal_contract_review": 12
+    },
+    "scenario_breakdown": {
+      "lexical_fast_path": 12,
+      "hybrid_first": 4,
+      "corrective_retry": 8
+    },
+    "difficulty_breakdown": {
+      "medium": 7,
+      "easy": 1,
+      "hard": 16
+    },
+    "controlled_recovery_cases": 8,
+    "annotation_version": "v3.0"
+  },
+  "static_preflight": {
+    "path": "artifacts\\evaluation\\agentic_rag_v3_preflight.json",
+    "sha256": "3876977714d9556a54da036575f4de7586694138c87609f6e189f1ce3a40b6c0",
+    "validation_version": "sealed_agentic_preflight_v2"
+  },
+  "development_references": [
+    {
+      "path": "data\\evaluation\\agentic_rag_benchmark_v1.jsonl",
+      "sha256": "8ec6afb18dad7779329f2c406b03d9faf11fa47c8ff636ff147f482bf60f9752"
+    },
+    {
+      "path": "data\\evaluation\\agentic_rag_benchmark_v2.jsonl",
+      "sha256": "f1fc3af76aa2c5f5f6a0b59ce991b1c4fcbdaa9aa31e127974b9ae96f8c5c79c"
+    },
+    {
+      "path": "data\\evaluation\\agentic_rag_benchmark_v3.jsonl",
+      "sha256": "a401b1eac1cf47dc2c743adf96b03baed9c3695159aff4a387b34b4b5392df38"
+    },
+    {
+      "path": "data\\evaluation\\agentic_rag_benchmark_v4.jsonl",
+      "sha256": "ec9235880da2874b3ecb31c3f053b0cdca140e222a61dda645f73b7e189b2518"
+    },
+    {
+      "path": "data\\evaluation\\adaptive_rag_challenge_v1.jsonl",
+      "sha256": "02cc55976abedae443011c6744352fa1c512a2b5ac9f5266e625feffe46a65bc"
+    },
+    {
+      "path": "data\\evaluation\\adaptive_rag_challenge_v2.jsonl",
+      "sha256": "a3e404763bb0e29a1a5a323cbac1eba9cc05d4d475af6075ed20169b914b96d5"
+    }
+  ],
+  "corpus": {
+    "document_count": 30,
+    "items_sha256": "92629e5c60eee240ca564f3c960c6eac22008834ea1e40e4abd955ae6cb4626e"
+  },
+  "locked_configuration": {
+    "model_mode": "deterministic_fallback",
+    "top_k": 5,
+    "embedding_backend": "sentence_transformer",
+    "embedding_model": "BAAI/bge-small-zh-v1.5",
+    "embedding_model_revision": "7999e1d3359715c523056ef9478215996d62a620",
+    "embedding_dimensions": 512,
+    "reranker_enabled": false,
+    "fusion_policy": "document_rrf_v2",
+    "routing_policy": "adaptive_query_shape_v3",
+    "rrf_k": 60,
+    "rrf_weights": {
+      "bm25": 1.0,
+      "semantic": 1.0
+    },
+    "control_fixture": "one_shot_empty_retrieval",
+    "single_pass_baseline": "single_pass_adaptive_rag"
+  },
+  "preregistered_reporting": {
+    "primary_metric": "Agent control-contract pass rate with Wilson 95% CI",
+    "causal_recovery_contract": [
+      "exactly one observation_evidence_gap revision",
+      "retry query differs from first query",
+      "retry selects hybrid_rrf with real semantic candidates",
+      "the same investigation recovers from missing to supported",
+      "retry adds expected evidence and final evidence groups are complete"
+    ],
+    "comparison_contract": "compare_evidence must cover every expected evidence group",
+    "natural_case_ablation": "bounded Agentic RAG versus one single-pass Adaptive retrieval on identical input; controlled fault-injection cases are excluded from the natural-case headline",
+    "required_breakdowns": [
+      "overall",
+      "domain",
+      "scenario"
+    ],
+    "no_post_result_retuning": true
+  },
+  "evaluation_sources": [
+    {
+      "path": "app/api/routes/chat.py",
+      "sha256": "7008be75842b0b071a07d5bd7b847e06e54184c2facd5c77b667bb3eeab562ee"
+    },
+    {
+      "path": "app/core/config.py",
+      "sha256": "54fdcbb471661a502a8dc7cface4607820088d5e6ba72d551403e18bd0e5cffb"
+    },
+    {
+      "path": "app/core/factory.py",
+      "sha256": "edec2c7cf0eeeff54867f4378df61543d3b030d0f2a8cfdf341a6d0af0ad1043"
+    },
+    {
+      "path": "app/db/init_db.py",
+      "sha256": "df388dfab2deb0d62f3fb5ddba821d949e80f8cb47b978cc0736be909ba69459"
+    },
+    {
+      "path": "app/schemas/chat.py",
+      "sha256": "68fe9bed6afe0f5e1c038dcd33a826c76f85b79c60a398b7deeb9855c416e72f"
+    },
+    {
+      "path": "app/schemas/common.py",
+      "sha256": "f116418b0fed7637aeda736b5e98e0d4ca4670b34cf770d0d115a8bc276612e3"
+    },
+    {
+      "path": "app/schemas/trace.py",
+      "sha256": "28c24c0fa7f4d15a27aa4b5aa7cf8ad916d749058861acacaee1664a6718c625"
+    },
+    {
+      "path": "app/services/agent/checkpoints.py",
+      "sha256": "e31831513c3413c738293d2d85779e83a2f0cdb78bef79952388492e5cec8942"
+    },
+    {
+      "path": "app/services/agent/citation_verifier.py",
+      "sha256": "20b1bb165c1ea1d2947d82730ecda7d7d7f53a07460c9b463444f0daa364333b"
+    },
+    {
+      "path": "app/services/agent/domain_policy.py",
+      "sha256": "f4586d0d99751ae77b83d5e0cb8f0c0d943c1403783420caaab5333f612fe9be"
+    },
+    {
+      "path": "app/services/agent/evidence.py",
+      "sha256": "0c65a0b561c13bf4219dcaaaadb9636ab2e6eb3bb22d373c0de19f773db115b9"
+    },
+    {
+      "path": "app/services/agent/llm.py",
+      "sha256": "75693649ca1d0e4d28f844ef98c9f7004a29522b0968290a60cbeab95e02f1f1"
+    },
+    {
+      "path": "app/services/agent/model_gateway.py",
+      "sha256": "dd68fdd7a9bb84c63e6eb0d60945ea962d3e0cc24adc4dfdb7b4d77046312c49"
+    },
+    {
+      "path": "app/services/agent/observation_policy.py",
+      "sha256": "f6c25eab071681abb2c43236976f7bd23fc1c47a0a553996daf7ab6c9fb91765"
+    },
+    {
+      "path": "app/services/agent/providers.py",
+      "sha256": "6813defef178e4a8ceb9d18b8a1ab59dc721be50ee638be45321e95848ba439d"
+    },
+    {
+      "path": "app/services/agent/service.py",
+      "sha256": "59fd3741d727e90450b938a35d1144a6ec00ec0e54aef1ce985c0d37e730098b"
+    },
+    {
+      "path": "app/services/agent/tools.py",
+      "sha256": "aed56fd84eb76d3697e571df305e564b1a0e9405b7bbaf122dd7fa468eb72f8c"
+    },
+    {
+      "path": "app/services/agent/types.py",
+      "sha256": "d8eb3f5b9a16f65495e3ba831392bdac2f78f93fb77640998ed0f483c6784948"
+    },
+    {
+      "path": "app/services/agent/workflow.py",
+      "sha256": "9c4faeb380a1c2a2665e4b6534bf906da819c4ed338ff20e1ed79d35f209139b"
+    },
+    {
+      "path": "app/services/evaluation/rag_benchmark.py",
+      "sha256": "31aafe401c53235b5fe4b59298d6fdbc4401ba4b48eeeafd9f10a81b69e60b66"
+    },
+    {
+      "path": "app/services/evaluation/statistics.py",
+      "sha256": "53b2d2c22497e1c931210d3b1906adbc71b3da9b7ca60d18347da14e40a1f807"
+    },
+    {
+      "path": "app/services/ingestion/service.py",
+      "sha256": "98639a221122b46854a03a7499a99a7b2ed938f12822939e2fd79d97481149fe"
+    },
+    {
+      "path": "app/services/retrieval/domain_policy.py",
+      "sha256": "3c1e3dd43e415fb8b933b6a14ac6e6ccb6c6da734f766e8015d7c6e8cc99c31c"
+    },
+    {
+      "path": "app/services/retrieval/embeddings.py",
+      "sha256": "cdf0ade215453dbb89cb7c8f7a57bb15bec433192910d479c45e6acf780ef7ff"
+    },
+    {
+      "path": "app/services/retrieval/query_rewriter.py",
+      "sha256": "52fdf139da43f1abca906aa2d2ccad07172daf6fff3baa81ed425396cfd0031d"
+    },
+    {
+      "path": "app/services/retrieval/rerankers.py",
+      "sha256": "10160c317e1c75f14a4d0435c5a37f283572c3343771007713059c2b1f329ecf"
+    },
+    {
+      "path": "app/services/retrieval/routing.py",
+      "sha256": "1b4ee98b1692be7b7f103bbf3ecc693435b384eca501d61a307b3c4cbd76ba74"
+    },
+    {
+      "path": "app/services/retrieval/service.py",
+      "sha256": "1493748f850419397a4391eccf95e0668a060f07f977d1c152b862ed0ecb8976"
+    },
+    {
+      "path": "app/services/retrieval/types.py",
+      "sha256": "996061fefd7b2c0e23e8f8a4dac6230c8e2af0e51715612a5a921b6b359d72b8"
+    },
+    {
+      "path": "scripts/evaluate_agentic_rag.py",
+      "sha256": "eb11642a7f7bc7fc3cf8fe1ff3e30bcc1a71af6ee85f20bc53d6b1d2bdd67d63"
+    },
+    {
+      "path": "scripts/evaluate_rag.py",
+      "sha256": "7e438dcfd00df771658f18069eaf02b40e0a1463b7a39f82433b80b694038870"
+    },
+    {
+      "path": "scripts/validate_agentic_benchmark.py",
+      "sha256": "3d93ab54695055bb468248b582cdcc08736a207afc9eeab6a4c7a6c29749ba15"
+    },
+    {
+      "path": "uv.lock",
+      "sha256": "64eeb07750e59c32827be2867ba12dee0fe44a3bd4577f1f73f39e8da9c21fe7"
+    }
+  ],
+  "environment_lock": {
+    "git_head_before_run": "a04f127754b4047ca7671288c5c62045c5c238ac",
+    "git_worktree_dirty_before_run": true,
+    "evaluation_source_manifest_sha256": "3ba5206b40202917bb9548cd5a39c8ac86cf73dae2a6347c8ba0f7225cbf7564",
+    "uv_lock_sha256": "64eeb07750e59c32827be2867ba12dee0fe44a3bd4577f1f73f39e8da9c21fe7"
+  }
+}

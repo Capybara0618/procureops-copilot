@@ -1,5 +1,6 @@
 services:
   app:
+    image: procureops-copilot:local
     build:
       context: .
       args:
@@ -21,6 +22,10 @@ services:
       OPENAI_MAX_OUTPUT_TOKENS: ${OPENAI_MAX_OUTPUT_TOKENS:-1200}
       EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-sentence_transformer}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-zh-v1.5}
+      EMBEDDING_MODEL_REVISION: ${EMBEDDING_MODEL_REVISION:-}
+      EMBEDDING_DEVICE: ${EMBEDDING_DEVICE:-cpu}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-512}
+      RERANKER_ENABLED: ${RERANKER_ENABLED:-false}
       RERANKER_PREWARM: ${RERANKER_PREWARM:-false}
       DEMO_MODE: ${DEMO_MODE:-false}
     ports:
@@ -33,10 +38,7 @@ services:
       redis:
         condition: service_healthy
   worker:
-    build:
-      context: .
-      args:
-        INSTALL_EXTRAS: ${INSTALL_EXTRAS:-ml}
+    image: procureops-copilot:local
     container_name: procureops-worker
     restart: unless-stopped
     command: ["rq", "worker", "--url", "redis://redis:6379/0", "--with-scheduler", "procureops-indexing"]
@@ -47,6 +49,7 @@ services:
       TASK_QUEUE_NAME: procureops-indexing
       EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-sentence_transformer}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-zh-v1.5}
+      EMBEDDING_MODEL_REVISION: ${EMBEDDING_MODEL_REVISION:-}
       EMBEDDING_DEVICE: ${EMBEDDING_DEVICE:-cpu}
       EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-512}
       RERANKER_ENABLED: "false"

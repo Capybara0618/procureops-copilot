@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "https://esm.sh/react@18.3.1";
+import React, { useEffect, useState } from "react";
 
 import { DEMO_FILES, DEMO_QUESTIONS, displayLabel, toneOf } from "./config.js";
 import { apiGet, apiPost, openEventStream } from "./api.js";
@@ -37,23 +37,23 @@ export function OverviewPage({
   const procurementPendingProjects = safeProjects.filter((item) => item.status === "active" && item.current_stage === "procurement_sourcing");
   const businessDraftProjects = safeProjects.filter((item) => item.status === "active" && item.current_stage === "business_draft");
   const businessSubmittedToManagerProjects = safeProjects.filter((item) =>
-    ["manager_review", "procurement_sourcing", "legal_review", "final_approval", "signing", "completed"].includes(item.current_stage) &&
+    ["manager_review", "procurement_sourcing", "legal_review", "signing", "completed"].includes(item.current_stage) &&
     item.status !== "cancelled",
   );
   const managerPendingProjects = safeProjects.filter((item) => item.status === "active" && item.current_stage === "manager_review");
   const managerApprovedProjects = safeProjects.filter((item) =>
-    ["procurement_sourcing", "legal_review", "final_approval", "signing", "completed"].includes(item.current_stage) &&
+    ["procurement_sourcing", "legal_review", "signing", "completed"].includes(item.current_stage) &&
     item.status !== "cancelled",
   );
   const procurementLegalSubmittedProjects = safeProjects.filter((item) =>
-    item.selected_vendor_id &&
-    ["legal_review", "final_approval", "signing", "completed"].includes(item.current_stage) &&
+    item.vendor_name &&
+    ["legal_review", "signing", "completed"].includes(item.current_stage) &&
     item.status !== "cancelled",
   );
   const legalPendingProjects = safeProjects.filter((item) => item.status === "active" && item.current_stage === "legal_review");
   const legalApprovedProjects = safeProjects.filter((item) =>
-    item.selected_vendor_id &&
-    ["final_approval", "signing", "completed"].includes(item.current_stage) &&
+    item.vendor_name &&
+    ["signing", "completed"].includes(item.current_stage) &&
     item.status !== "cancelled",
   );
 

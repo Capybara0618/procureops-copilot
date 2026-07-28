@@ -21,6 +21,8 @@ class LLMProvider(Protocol):
         task_mode: str,
         top_k: int,
         retrieval_context: dict[str, object] | None = None,
+        *,
+        use_model: bool = True,
     ) -> dict[str, object]: ...
 
     def compose_answer(
@@ -32,6 +34,7 @@ class LLMProvider(Protocol):
         retrieved_chunks: list[RetrievedChunk],
         comparison_view: dict[str, object] | None,
         history: list[dict[str, str]],
+        evidence_ledger: list[dict[str, object]] | None = None,
     ) -> tuple[str, float, str, dict[str, object]]: ...
 
     def verify_citations(self, answer: str, citations: list[Citation]) -> tuple[float, str, dict[str, object]]: ...

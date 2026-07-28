@@ -44,6 +44,9 @@ def test_evaluation_case_crud_and_filtered_run(client, auth_headers):
     assert "answer_keypoint_coverage" in payload["metrics"]
     assert "grounded_token_coverage" in payload["metrics"]
     assert "pass_rate" in payload["metrics"]
+    assert "evidence_ledger_coverage" in payload["metrics"]
+    assert "replan_rate" in payload["metrics"]
+    assert payload["metrics"]["budget_compliance"] == 1.0
     assert "insufficient_evidence_refusal_rate" in payload["metrics"]
     assert "filters" in payload
     assert payload["results"]

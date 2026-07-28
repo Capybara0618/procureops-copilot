@@ -1,4 +1,4 @@
-import { PROJECT_STAGE_ORDER, displayLabel } from "./config.js";
+import { displayLabel } from "./config.js";
 
 export function formatCurrency(amount, currency) {
   return new Intl.NumberFormat("zh-CN", {
@@ -31,7 +31,6 @@ export function legalProjectPriority(item) {
   if (!item) return 99;
   if (item.current_stage === "legal_review" && item.status === "active") return 0;
   if (item.current_stage === "legal_review") return 1;
-  if (item.current_stage === "final_approval") return 2;
   if (item.current_stage === "signing") return 3;
   if (item.current_stage === "completed") return 4;
   return 9;
@@ -41,7 +40,6 @@ export function adminProjectPriority(item) {
   if (!item) return 99;
   if (item.current_stage === "signing" && item.status === "active") return 0;
   if (item.current_stage === "signing") return 1;
-  if (item.current_stage === "final_approval") return 2;
   if (item.current_stage === "completed") return 3;
   return 9;
 }
@@ -98,17 +96,5 @@ export function taskFromUploadPayload(payload, fallback = {}) {
     progress: payload?.progress || fallback.progress || {},
     duplicate: Boolean(payload?.indexing_duplicate || fallback.duplicate),
   };
-}
-
-export function projectStageProgressIndex(stage) {
-  const normalizedStage = stage === "final_approval" ? "signing" : stage;
-  return Math.max(PROJECT_STAGE_ORDER.indexOf(normalizedStage), 0);
-}
-
-export function groupByStage(projects) {
-  return PROJECT_STAGE_ORDER.map((stage) => ({
-    stage,
-    items: projects.filter((item) => item.current_stage === stage && item.status !== "cancelled"),
-  }));
 }
 

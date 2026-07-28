@@ -1,8 +1,6 @@
-import React, { useEffect, useMemo, useState } from "https://esm.sh/react@18.3.1";
-import { createRoot } from "https://esm.sh/react-dom@18.3.1/client";
-import htm from "https://esm.sh/htm@3.1.1";
-
-const MODULE_VERSION = "20260426b";
+import React, { useEffect, useMemo, useState } from "react";
+import { createRoot } from "react-dom/client";
+import htm from "htm";
 
 import {
   apiGet,
@@ -13,10 +11,10 @@ import {
   loadStoredTaskIds,
   rememberTaskId,
   storeAuthToken,
-} from "./api.js?v=20260419a";
-import { DEMO_ACCOUNTS, DEMO_QUESTIONS, navItemsFor } from "./config.js?v=20260419a";
-import { Layout } from "./components.js?v=20260419a";
-import { KnowledgePage, OverviewPage } from "./pages-overview-knowledge.js?v=20260419a";
+} from "./api.js";
+import { DEMO_ACCOUNTS, navItemsFor } from "./config.js";
+import { Layout } from "./components.js";
+import { KnowledgePage, OverviewPage } from "./pages-overview-knowledge.js";
 
 const html = htm.bind(React.createElement);
 
@@ -143,14 +141,10 @@ function App() {
   const [cases, setCases] = useState([]);
   const [projects, setProjects] = useState([]);
   const [latestTraceId, setLatestTraceId] = useState("");
-  const [draftQuestion, setDraftQuestion] = useState(DEMO_QUESTIONS[1]);
-  const [assistantTask, setAssistantTask] = useState(null);
-  const [assistantResult, setAssistantResult] = useState(null);
   const [projectsPageComponent, setProjectsPageComponent] = useState(null);
   const [projectsPageError, setProjectsPageError] = useState("");
-  const [assistantPageComponent, setAssistantPageComponent] = useState(null);
   const [auditPageComponent, setAuditPageComponent] = useState(null);
-  const [assistantModuleError, setAssistantModuleError] = useState("");
+  const [auditModuleError, setAuditModuleError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -255,9 +249,6 @@ function App() {
     setTraces([]);
     setCases([]);
     setLatestTraceId("");
-    setDraftQuestion(DEMO_QUESTIONS[1]);
-    setAssistantTask(null);
-    setAssistantResult(null);
     setProjectNavigationRequest(null);
     setError("");
     clearStoredTaskIds();
@@ -287,7 +278,7 @@ function App() {
     if (page !== "projects") return;
     if (projectsPageComponent || projectsPageError) return;
     let cancelled = false;
-    import(`./pages-projects.js?v=${MODULE_VERSION}`)
+    import("./pages-projects.js")
       .then((module) => {
         if (cancelled) return;
         setProjectsPageComponent(() => module.ProjectsPage);
@@ -302,23 +293,21 @@ function App() {
   }, [page, projectsPageComponent, projectsPageError]);
 
   useEffect(() => {
-    if (!["assistant", "audit"].includes(page)) return;
-    if ((page === "assistant" && assistantPageComponent) || (page === "audit" && auditPageComponent) || assistantModuleError) return;
+    if (page !== "audit" || auditPageComponent || auditModuleError) return;
     let cancelled = false;
-    import(`./pages-assistant-audit.js?v=${MODULE_VERSION}`)
+    import("./pages-audit.js")
       .then((module) => {
         if (cancelled) return;
-        setAssistantPageComponent(() => module.AssistantPage);
         setAuditPageComponent(() => module.AuditPage);
       })
       .catch((err) => {
         if (cancelled) return;
-        setAssistantModuleError(err?.message || String(err));
+        setAuditModuleError(err?.message || String(err));
       });
     return () => {
       cancelled = true;
     };
-  }, [page, assistantPageComponent, auditPageComponent, assistantModuleError]);
+  }, [page, auditPageComponent, auditModuleError]);
 
   function openProjectWorkspace(projectId) {
     if (!projectId) return;
@@ -389,61 +378,18 @@ function App() {
           projects=${projects}
           currentUser=${currentUser}
           refreshAll=${refreshAll}
-          onNavigate=${setPage}
-          setDraftQuestion=${setDraftQuestion}
-          assistantTask=${assistantTask}
-          assistantResult=${assistantResult}
-          setAssistantTask=${setAssistantTask}
-          setAssistantResult=${setAssistantResult}
           projectNavigationRequest=${projectNavigationRequest}
           onTraceCreated=${(traceId) => setLatestTraceId(traceId)}
         />
       `;
     }
 
-    if (page === "assistant" && currentUser.role !== "business") {
-      if (assistantModuleError) {
-        return html`
-          <div className="center-panel">
-            <h3>审查助手加载失败</h3>
-            <p className="muted">${assistantModuleError}</p>
-          </div>
-        `;
-      }
-      if (!assistantPageComponent) {
-        return html`
-          <div className="center-panel">
-            <div className="loading-ring"></div>
-            <h3>正在加载审查助手</h3>
-          </div>
-        `;
-      }
-      const AssistantPage = assistantPageComponent;
-      return html`
-        <${AssistantPage}
-          html=${html}
-          currentUser=${currentUser}
-          draftQuestion=${draftQuestion}
-          setDraftQuestion=${setDraftQuestion}
-          assistantTask=${assistantTask}
-          setAssistantTask=${setAssistantTask}
-          assistantResult=${assistantResult}
-          setAssistantResult=${setAssistantResult}
-          onNavigate=${setPage}
-          onTraceCreated=${(traceId) => {
-            setLatestTraceId(traceId);
-            if (currentUser.role === "admin") refreshAll({ silent: true });
-          }}
-        />
-      `;
-    }
-
     if (page === "audit" && currentUser.role === "admin") {
-      if (assistantModuleError) {
+      if (auditModuleError) {
         return html`
           <div className="center-panel">
             <h3>审计页面加载失败</h3>
-            <p className="muted">${assistantModuleError}</p>
+            <p className="muted">${auditModuleError}</p>
           </div>
         `;
       }
@@ -477,7 +423,6 @@ function App() {
         projects=${projects}
         setPage=${setPage}
         openProjectWorkspace=${openProjectWorkspace}
-        setDraftQuestion=${setDraftQuestion}
       />
     `;
   }

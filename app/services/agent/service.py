@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 import uuid
@@ -12,6 +12,7 @@ from app.repositories.chat_repository import ChatRepository
 from app.schemas.auth import UserProfileRead
 from app.schemas.chat import ChatMessageRead, FeedbackCreate, FeedbackRead, QueryRequest, QueryResponse, SessionRead
 from app.schemas.trace import TraceRead, TraceSearchResult
+from app.services.agent.checkpoints import AgentCheckpointStore
 from app.services.agent.llm import LLMClient
 from app.services.agent.workflow import KnowledgeGraphBuilder
 from app.services.retrieval.service import RetrievalService
@@ -24,10 +25,18 @@ class ProcureOpsAgentService:
         chat_repository: ChatRepository,
         retrieval_service: RetrievalService,
         llm_client: LLMClient,
+        checkpoint_store: AgentCheckpointStore,
     ) -> None:
         self.chat_repository = chat_repository
         self.retrieval_service = retrieval_service
         self.llm_client = llm_client
+        self.checkpoint_store = checkpoint_store
+
+    def setup_checkpoints(self) -> None:
+        self.checkpoint_store.setup()
+
+    def close(self) -> None:
+        self.checkpoint_store.close()
 
     def query(self, db: Session, request: QueryRequest, *, current_user: UserProfileRead) -> QueryResponse:
         started = perf_counter()
@@ -42,13 +51,16 @@ class ProcureOpsAgentService:
             user_role=current_user.role,
             query=request.query,
         )
-        self.chat_repository.add_message(db, session_id=session.id, role="user", content=request.query, trace_id=trace_id)
+        self.chat_repository.add_message(
+            db, session_id=session.id, role="user", content=request.query, trace_id=trace_id
+        )
 
-        workflow = KnowledgeGraphBuilder(llm_client=self.llm_client, retrieval_service=self.retrieval_service).build(db)
+        workflow = KnowledgeGraphBuilder(llm_client=self.llm_client, retrieval_service=self.retrieval_service).build(
+            db,
+            checkpointer=self.checkpoint_store.checkpointer,
+        )
         retrieval_context = (
-            request.retrieval_context.model_dump(exclude_none=True)
-            if request.retrieval_context is not None
-            else None
+            request.retrieval_context.model_dump(exclude_none=True) if request.retrieval_context is not None else None
         )
         state = workflow.invoke(
             {
@@ -57,17 +69,22 @@ class ProcureOpsAgentService:
                 "user_role": current_user.role,
                 "top_k": request.top_k,
                 "task_mode": request.task_mode,
-                "requested_tools": list(request.tool_sequence or []),
                 "retrieval_context": retrieval_context or {},
+                "model_runtime": self.llm_client.runtime_info(),
                 "history": [{"role": msg.role, "content": msg.content} for msg in history_messages[-6:]],
                 "trace_id": trace_id,
                 "trace_steps": [],
-            }
+            },
+            config=self.checkpoint_store.config(trace_id),
         )
 
-        citations = [citation.model_dump() for citation in state.get("citations", [])]
+        citations = list(state.get("citations", []))
         final_answer = str(state.get("final_answer", state.get("draft_answer", "")))
         debug_summary = dict(state.get("debug_summary", {}))
+        debug_summary["checkpoint"] = {
+            **self.checkpoint_store.runtime_info(),
+            "thread_id": trace_id,
+        }
         performance = dict(debug_summary.get("performance", {}))
         performance["agent_total_ms"] = round((perf_counter() - started) * 1000, 2)
         performance["retrieval_cache"] = self.retrieval_service.cache_stats()
@@ -105,6 +122,143 @@ class ProcureOpsAgentService:
             tool_calls=list(state.get("tool_calls", [])),
             debug_summary=debug_summary,
         )
+
+    def synchronize_enriched_response(
+        self,
+        db: Session,
+        response: QueryResponse,
+        *,
+        source: str,
+    ) -> QueryResponse:
+        """Keep the persisted audit record aligned with project-level response enrichment."""
+        debug_summary = dict(response.debug_summary or {})
+        debug_summary["response_enrichment"] = {
+            "source": source,
+            "synchronized": True,
+            "citation_count": len(response.citations or []),
+            "tool_names": [str(call.canonical_tool_name or call.tool_name) for call in list(response.tool_calls or [])],
+        }
+        response.debug_summary = debug_summary
+        self.chat_repository.finalize_trace(
+            db,
+            trace_id=response.trace_id,
+            intent=response.task_mode,
+            next_action=response.next_action,
+            confidence=response.confidence,
+            final_answer=response.answer,
+            debug_summary=debug_summary,
+        )
+        self.chat_repository.synchronize_assistant_message(
+            db,
+            trace_id=response.trace_id,
+            content=response.answer,
+            citations_json=json.dumps(
+                [citation.model_dump(mode="json") for citation in response.citations or []],
+                ensure_ascii=False,
+            ),
+        )
+        self.chat_repository.add_trace_steps(
+            db,
+            response.trace_id,
+            [
+                {
+                    "node_name": "项目响应同步",
+                    "input_summary": source,
+                    "output_summary": {
+                        "answer_synchronized": True,
+                        "next_action": response.next_action,
+                        "citation_count": len(response.citations or []),
+                        "tool_call_count": len(response.tool_calls or []),
+                    },
+                    "latency_ms": 0.0,
+                    "success": True,
+                }
+            ],
+        )
+        return response
+
+    def persist_deterministic_response(
+        self,
+        db: Session,
+        response: QueryResponse,
+        *,
+        query: str,
+        current_user: UserProfileRead,
+        source: str,
+    ) -> QueryResponse:
+        """Persist a non-Agent business gate as an explicitly deterministic audit run."""
+        trace_id = str(uuid.uuid4())
+        session = self.chat_repository.get_or_create_session(
+            db,
+            None,
+            query,
+            current_user.id,
+        )
+        self.chat_repository.create_trace(
+            db,
+            trace_id=trace_id,
+            session_id=session.id,
+            user_id=current_user.id,
+            user_role=current_user.role,
+            query=query,
+        )
+        self.chat_repository.add_message(
+            db,
+            session_id=session.id,
+            role="user",
+            content=query,
+            trace_id=trace_id,
+        )
+        debug_summary = dict(response.debug_summary or {})
+        debug_summary["execution_mode"] = {
+            "kind": "deterministic_business_gate",
+            "source": source,
+            "agent_workflow_executed": False,
+        }
+        response.session_id = session.id
+        response.trace_id = trace_id
+        response.debug_summary = debug_summary
+        self.chat_repository.add_trace_steps(
+            db,
+            trace_id,
+            [
+                {
+                    "node_name": "确定性业务门禁",
+                    "input_summary": source,
+                    "output_summary": {
+                        "next_action": response.next_action,
+                        "citation_count": len(response.citations or []),
+                        "tool_call_count": len(response.tool_calls or []),
+                    },
+                    "latency_ms": 0.0,
+                    "success": True,
+                }
+            ],
+        )
+        self.chat_repository.finalize_trace(
+            db,
+            trace_id=trace_id,
+            intent=response.task_mode,
+            next_action=response.next_action,
+            confidence=response.confidence,
+            final_answer=response.answer,
+            debug_summary=debug_summary,
+        )
+        self.chat_repository.add_message(
+            db,
+            session_id=session.id,
+            role="assistant",
+            content=response.answer,
+            trace_id=trace_id,
+            citations_json=json.dumps(
+                [citation.model_dump(mode="json") for citation in response.citations or []],
+                ensure_ascii=False,
+            ),
+        )
+        return response
+
+    def list_checkpoints(self, trace_id: str, *, limit: int = 100) -> list[dict[str, object]]:
+        return self.checkpoint_store.list_history(trace_id, limit=limit)
 
     def get_session(self, db: Session, session_id: str, *, current_user: UserProfileRead) -> SessionRead:
         session = self.chat_repository.get_session(db, session_id)

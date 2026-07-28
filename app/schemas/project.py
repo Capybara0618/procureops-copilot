@@ -5,34 +5,8 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.chat import QueryResponse
-
-
-class ProjectCreate(BaseModel):
-    title: str
-    requester_name: str = ""
-    department: str = ""
-    vendor_name: str = ""
-    category: str = "software"
-    budget_amount: float = 0.0
-    currency: str = "CNY"
-    summary: str = ""
-    business_value: str = ""
-    target_go_live_date: str = ""
-    data_scope: str = "none"
-
-
-class ProjectUpdate(BaseModel):
-    title: str | None = None
-    requester_name: str | None = None
-    department: str | None = None
-    vendor_name: str | None = None
-    category: str | None = None
-    budget_amount: float | None = None
-    currency: str | None = None
-    summary: str | None = None
-    business_value: str | None = None
-    target_go_live_date: str | None = None
-    data_scope: str | None = None
+from app.schemas.project_core import ProjectCreate as ProjectCreate
+from app.schemas.project_core import ProjectUpdate as ProjectUpdate
 
 
 class ProjectSubmitRequest(BaseModel):
@@ -57,17 +31,6 @@ class ProjectLegalDecisionRequest(BaseModel):
     reason: str = ""
 
 
-class ProjectFinalApproveRequest(BaseModel):
-    actor_role: str = "manager"
-    reason: str = ""
-
-
-class ProjectFinalReturnRequest(BaseModel):
-    actor_role: str = "manager"
-    target_stage: str = Field(pattern="^(legal_review|procurement_sourcing)$")
-    reason: str = Field(min_length=1)
-
-
 class ProjectCancelRequest(BaseModel):
     actor_role: str = "business"
     reason: str = Field(min_length=1)
@@ -78,30 +41,8 @@ class ProjectSignRequest(BaseModel):
     reason: str = ""
 
 
-class ProjectTaskCreate(BaseModel):
-    stage: str
-    task_type: str = "checklist"
-    title: str
-    details: str = ""
-    assignee_role: str = ""
-    required: bool = True
-
-
 class ProjectTaskUpdate(BaseModel):
     status: str
-
-
-class ProjectArtifactCreate(BaseModel):
-    stage: str
-    artifact_type: str = "document"
-    title: str
-    required: bool = True
-    document_id: str = ""
-    linked_vendor_id: str = ""
-    direction: str = "internal"
-    version_no: int = 1
-    status: str = "provided"
-    notes: str = ""
 
 
 class ProjectArtifactUpdate(BaseModel):
@@ -131,29 +72,7 @@ class VendorCandidateCreate(BaseModel):
 
 
 class VendorReviewRequest(BaseModel):
-    query: str
-    user_role: str = "procurement"
-    top_k: int = Field(default=6, ge=1, le=10)
-
-
-class ProcurementAgentReviewRequest(BaseModel):
-    vendor_name: str
-    source_platform: str = ""
-    source_url: str = ""
-    contact_name: str = ""
-    contact_email: str = ""
-    contact_phone: str = ""
-    profile_summary: str = ""
-    procurement_notes: str = ""
-    handles_company_data: bool = False
-    requires_system_integration: bool = False
-    data_processing_description: str = ""
-    integration_description: str = ""
-    security_compliance_description: str = ""
-    quoted_amount: float = 0.0
-    supplier_profile: SupplierProfileRead | None = None
     focus_points: str = ""
-    user_role: str = "procurement"
     top_k: int = Field(default=6, ge=1, le=10)
 
 
@@ -209,7 +128,7 @@ class SupplierDossierRead(BaseModel):
     security_signal_summary: list[str] = Field(default_factory=list)
 
 
-class ProcurementAgentExtractResult(BaseModel):
+class SupplierMaterialExtractionResult(BaseModel):
     vendor_draft: VendorCandidateCreate
     extraction_summary: str
     extracted_materials: list[ProcurementMaterialRead] = Field(default_factory=list)
@@ -232,19 +151,13 @@ class ProcurementMaterialSessionRead(BaseModel):
     focus_points: str = ""
 
 
-class ProcurementAgentRunRequest(BaseModel):
-    focus_points: str = ""
-    top_k: int = Field(default=6, ge=1, le=10)
-
-
 class VendorSelectRequest(BaseModel):
-    actor_role: str = "procurement"
     reason: str = ""
+    override_review: bool = False
 
 
 class ProjectLegalReviewRequest(BaseModel):
-    query: str = ""
-    user_role: str = "legal"
+    focus_points: str = ""
     top_k: int = Field(default=6, ge=1, le=10)
 
 
@@ -452,43 +365,32 @@ class ProjectArchiveSnapshotRead(BaseModel):
 class ProjectSummaryRead(BaseModel):
     id: str
     title: str
-    requester_name: str
     department: str
     vendor_name: str
-    selected_vendor_id: str
-    category: str
     budget_amount: float
     currency: str
     current_stage: str
     risk_level: str
     status: str
-    current_owner_role: str
-    open_task_count: int
-    open_risk_count: int
-    vendor_count: int
-    created_at: datetime
     updated_at: datetime
 
 
-class ProjectDetailRead(BaseModel):
+class ProjectWorkspaceRead(BaseModel):
     id: str
+    revision: int
     title: str
     requester_name: str
     department: str
-    vendor_name: str
     selected_vendor_id: str
     category: str
     budget_amount: float
     currency: str
     summary: str
-    business_value: str
-    target_go_live_date: str
     data_scope: str
     current_stage: str
     risk_level: str
     status: str
     current_owner_role: str
-    chat_session_id: str
     draft_editable: bool = False
     allowed_actions: list[str] = Field(default_factory=list)
     application_form_ready: bool = False
@@ -509,6 +411,10 @@ class ProjectDetailRead(BaseModel):
     updated_at: datetime
 
 
+# Backward-compatible Python import; public OpenAPI names the object by its real role.
+ProjectDetailRead = ProjectWorkspaceRead
+
+
 class ProjectTimelineEvent(BaseModel):
     kind: str
     stage: str
@@ -524,29 +430,6 @@ class VendorReviewResult(BaseModel):
     review: QueryResponse
     assessment: StructuredReviewRead
     risks: list[ProjectRiskRead] = Field(default_factory=list)
-
-
-class ProcurementAgentReviewResult(BaseModel):
-    review: QueryResponse
-    assessment: StructuredReviewRead
-    generated_query: str
-    material_gate: ProcurementMaterialGateRead | None = None
-    requirement_checks: list[ProcurementRequirementCheckRead] = Field(default_factory=list)
-    supplier_dossier: SupplierDossierRead | None = None
-
-
-class ProcurementAgentRunResult(BaseModel):
-    vendor_draft: VendorCandidateCreate
-    extraction_summary: str
-    extracted_materials: list[ProcurementMaterialRead] = Field(default_factory=list)
-    warnings: list[str] = Field(default_factory=list)
-    supplier_profile: SupplierProfileRead | None = None
-    review: QueryResponse
-    assessment: StructuredReviewRead
-    generated_query: str
-    material_gate: ProcurementMaterialGateRead | None = None
-    requirement_checks: list[ProcurementRequirementCheckRead] = Field(default_factory=list)
-    supplier_dossier: SupplierDossierRead | None = None
 
 
 class ProjectLegalReviewResult(BaseModel):

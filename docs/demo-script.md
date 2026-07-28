@@ -1,81 +1,140 @@
 # 5 分钟演示脚本
 
-这份脚本面向 Agent 开发实习面试。目标不是把所有页面点一遍，而是在 5 分钟内证明：业务闭环真实、Agent 的自主性受约束、回答有证据、失败可追踪、指标可复现。
+## 演示目标
+
+五分钟只证明四件事：
+
+1. 这是采购与法务的完整业务系统，不是聊天壳。
+2. Agent 的调查项来自本次输入，而不是固定问题清单。
+3. 证据不足会绑定具体调查项修订，所有过程可在 Trace 中回放。
+4. 项目结论有可复核实验和明确边界。
 
 ## 演示前准备
 
-```powershell
-Copy-Item .env.example .env
-# 在 .env 中设置强 POSTGRES_PASSWORD；本地演示时设置 DEMO_MODE=true。
-docker compose up --build -d
-docker compose ps
+```bash
+cp .env.example .env
+# 设置强 POSTGRES_PASSWORD；本地演示设置 DEMO_MODE=true。
+docker compose up --build
 ```
 
-准备两个浏览器窗口：一个登录 `business`，一个登录 `admin`。不要在录屏或面试共享屏幕时展示 `.env`、终端历史或 API Key。
+准备两个浏览器窗口：
 
-## 0:00–0:40：一句话问题与架构
+- 普通业务/采购/法务角色：`http://localhost:8000/app/`
+- 管理员 Trace：同一地址，以 `admin` 登录。
 
-可直接说：
+如果不调用外部模型，保持 Key 为空并主动说明 Trace 会显示 `deterministic_fallback`。如果调用兼容模型，先确认模型名、Base URL 和 Key 只存在本地环境变量。
 
-> 采购协作的问题不是“查不到文档”，而是制度、供应商材料、合同版本和人工审批分散，普通聊天机器人也无法解释自己为何得出结论。因此我做了一个可审计的采购与法务 RAG + Agent 平台：确定性状态机管流程，7 节点 Agent 管不确定分析，最终决定始终留给人。
+## 0:00–0:35：一句话与边界
 
-打开首页并快速指出五种角色和项目阶段，不逐项介绍菜单。
+推荐话术：
 
-## 0:40–1:40：业务闭环与资料 Gate
+> 这是一个面向供应商准入和合同审查的可审计 Agentic RAG。确定性状态机负责角色、材料 Gate 和最终业务动作；Agent 根据当前供应商事实或合同差异动态规划只读调查、寻找制度证据，并在具体证据缺口后定向修订。
 
-1. 用业务账号创建软件采购项目并提交。
-2. 切到采购视角，添加一个资料不完整或来源不可追溯的供应商。
-3. 运行采购预审，展示结构化风险标签、缺失材料、制度引用和阻塞原因。
+打开项目列表，指出六阶段：
 
-可直接说：
+```text
+业务草稿 → 经理审批 → 采购寻源 → 法务审查 → 签署 → 完成
+```
 
-> 这里不是让模型自由编一个结论。主体信息、预算和数据处理等客观门槛由规则保证；需要理解自然语言和制度语义的部分才交给模型，输出仍必须通过 Schema 和引用校验。
+强调 Agent 不能审批、选商或代替法务签字。
 
-## 1:40–2:40：Agent Trace
+## 0:35–1:30：采购组合场景
 
-用管理员打开刚才运行对应的 Trace，重点只看四处：
+可使用这段输入：
 
-1. 路由来源是 `model`、约束还是 fallback。
-2. 检索规划中的查询变体和工具白名单。
-3. BM25、语义召回、RRF 得分与最终引用。
-4. 引用不足时是否触发扩大 Top-K 的一次重试。
+> 一个付费 AI 客服 POC 准备读取脱敏员工问答并调用测试 API，供应商却未说明基础模型、日志删除和数据保存位置；采购应补哪些审查并停在哪个边界？
 
-可直接说：
+展示：
 
-> 我没有把“规则命中”包装成模型能力。Trace 会记录每个节点的来源、耗时、工具输入输出和模型运行模式，所以能从总体指标追到单个失败样本。
+- 创建项目只需要 5 个字段。
+- 经理通过后进入采购阶段。
+- 添加供应商和缺失材料。
+- 资料 Gate 阻止在关键材料缺失时直接推进。
+- Agent 不是执行“固定供应商能否通过”一个问题，而是从当前事实形成 AI 服务、数据处理和系统接入等独立 Investigation。
+- 回答中的每个风险都能点回制度标题、版本和片段。
 
-## 2:40–3:35：法务对比与 Human-in-the-loop
+推荐追问：
 
-打开已准备的合同项目，展示我方模板与供应商 Redline 的条款差异、风险条款和证据引用。强调 Agent 只提出风险和建议，法务确认后流程才继续。
+> 如果把“AI 客服”改成两万元考勤 SaaS，并新增 SSO 与员工打卡记录，调查计划会变成小额路径、系统接入和数据处理，而不是继续跑 AI 专项。
 
-可直接说：
+## 1:30–2:35：Agent Trace
 
-> 状态流转必须确定，模型不能批准供应商或签署合同。Agent 的自主性只存在于意图路由、检索规划、受控工具选择和证据不足后的重检索。
+管理员打开刚才运行的 Trace，按顺序解释：
 
-## 3:35–4:30：评测证据
+1. `goal_analyzer`：识别目标和输入边界。
+2. `investigation_planner`：展示本次实际生成的调查项。
+3. `action_selector`：每轮只选一个白名单工具。
+4. `tool_executor`：展示 `investigation_id`、query、top-k 和路由策略。
+5. `observation_evaluator`：工具成功后仍按 Evidence Contract 判 `supported/missing/blocked`。
+6. `plan_reviser`：只在目标证据不足时出现，并记录 revision reason 和 query change。
+7. `answer_composer` 与 `citation_verifier`：展示逐主张引用校验。
 
-打开 `artifacts/evaluation` 中的 Markdown 结果，先区分两个测试目标：
+重点展示检索 debug：
 
-- 业务回归集：验证风险标签、缺失材料、引用和真实模型调用是否稳定。
-- 难检索消融：用关键词、口语改写、噪声和多风险信号比较 BM25 与 Hybrid 的 Hit@1、Hit@5、MRR 和延迟。
+- `bm25_candidate_count`
+- `semantic_candidate_count`
+- `selected_strategy`
+- `strategy_decision.reason`
+- `score_breakdown`
+- `knowledge_fingerprint`
 
-可直接说：
+不要把每个 Case 都有多轮说成优点。单主题明确查询应一轮结束；只有组合主题或证据缺口才值得增加轮次。
 
-> 业务回归集高分不等于开放世界准确率，所以我又做了独立检索消融，并保留每条 query、返回文档和失败 Case。Hybrid 提升召回，但会增加向量计算延迟，这是一个明确的工程取舍。
+## 2:35–3:30：法务组合审查
 
-## 4:30–5:00：工程化与边界
+可使用这段输入：
 
-最后展示 CI、Docker Compose 和 README 的工程边界。
+> 生成式 AI 合同允许供应商拿客户提示词训练通用模型，把输出侵权全部甩给客户，并让知识产权侵权也受三个月服务费责任上限约束；应如何成套修改？
 
-> 工程上用了 PostgreSQL/pgvector、Redis/RQ、Alembic、健康检查、限流、CI 和覆盖率门槛。它是经过测试的作品集项目，不冒充已经过真实企业流量验证；下一步生产化重点会是 OIDC、多租户隔离、对象存储、分布式 Trace 和正式 SLO。
+展示：
 
-## 演示失败时的备份顺序
+- 合同差异检查工具读取当前 Redline。
+- Planner 拆出 AI 数据使用、知识产权和责任上限三个政策主题。
+- 三个检索批次分别绑定自己的 Investigation。
+- `compare_evidence` 优先选择各调查项明确指向且真实检索到的制度文档。
+- 最终法务 Review 保存输入 fingerprint 和知识 fingerprint；合同或知识版本改变后旧结论自动失效。
 
-1. API 或模型网关波动：展示已保存的真实模型评测 JSON 与 Trace，明确这是故障降级，不现场伪造调用。
-2. 模型返回非法 JSON：展示结构化重试、failure 指标和 deterministic fallback 标记。
-3. Docker 启动慢：直接打开评测报告、架构图和测试日志；不要在面试中等待下载模型。
-4. 网络完全不可用：用无 Key fallback 演示状态图与引用校验，同时说明哪些节点当前不是模型执行。
+## 3:30–4:25：为什么 Agentic 有用
 
-## 录屏建议
+打开 `artifacts/evaluation/agentic_rag_v4_sealed_formal/*.md`，只讲三组数字：
 
-录制一个 3–5 分钟、1080p 的无剪辑主流程视频。开头 10 秒显示项目名和一句话价值，结尾显示评测摘要与 GitHub 地址。视频中不要展示 API Key、`.env` 内容、数据库密码或浏览器开发者工具的 Authorization Header。
+- 自然场景证据完整 Case：Agentic `100%`，single-pass Adaptive `87.5%`。
+- 自然场景 win/tie/loss：`2/14/0`，说明不是为了多跑而牺牲证据。
+- 8/8 受控缺口完成“同一调查项定向修订 → 查询变化 → Hybrid + semantic candidates → Missing 变 Supported”。
+
+接着主动展示唯一失败：
+
+> 正式 V4 是 23/24。失败 Case 的证据已检索完整，但比较工具 6 文档截断漏掉一份保密附件。我保留正式报告，在邻近逻辑快照后修复选择策略并加了回归测试，没有重跑成 24/24。
+
+这比回避失败更能证明评测真的参与了工程决策。
+
+## 4:25–5:00：RAG 成本取舍与工程化
+
+打开 V7 比较报告：
+
+- BM25：Recall@5 `0.8431`，平均 `24.21ms`。
+- Hybrid：`0.8375`，平均 `155.82ms`。
+- Adaptive：`0.8431`，平均 `92.49ms`，只在 35% 查询调用语义检索。
+- Adaptive 相对全量 Hybrid 平均延迟降低 `40.64%`。
+
+主动说明非劣检验 CI 下界 `-2.22pp` 略低于 `-2pp`，所以只写点估计持平，不声称统计证明。
+
+最后扫过：
+
+- PostgreSQL/pgvector + Redis/RQ
+- Alembic 往返迁移
+- 83.48% coverage
+- 221 单元/服务测试 + 3 集成测试
+- CI、CodeQL、Dependabot
+
+## 演示失败时
+
+按以下顺序降级：
+
+1. UI 不可用：直接用 OpenAPI 调 `/auth/login`、`/projects`、`/chat/query` 和 `/trace/{id}`。
+2. 外部模型不可用：清空 Key，使用 deterministic fallback，并展示真实运行模式字段。
+3. BGE 下载不可用：只做产品演示，不重跑正式评测；正式 V7/V4 已固定模型 revision 和原始报告。
+4. Docker 镜像源不可用：用本地 `uvicorn + npm build`，说明 CI 会执行容器构建。
+5. 时间不足：只演示一个采购组合 Case、一个 Trace 和两张正式结果表。
+
+不要为了现场效果临时修改数据集、关掉证据检查或隐藏失败报告。

@@ -1,1 +1,1 @@
-﻿"""Retrieval services."""
+"""Retrieval services."""

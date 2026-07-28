@@ -25,6 +25,7 @@ class IndexingTaskRead(BaseModel):
 
     id: str
     document_id: str
+    document_version_id: str | None = None
     source_name: str
     source_type: str
     status: str

@@ -1,13 +1,13 @@
-from app.services.project_service import ProjectService
+from app.services.project_legal_service import LegalReviewService
 from app.services.retrieval.embeddings import EmbeddingService
 from app.services.retrieval.service import RetrievalService
 
 
 def test_build_default_legal_review_query_is_semantic_and_structured():
-    service = ProjectService.__new__(ProjectService)
+    service = LegalReviewService.__new__(LegalReviewService)
     service.LEGAL_OUR_CONTRACT_ARTIFACT_TYPES = ("our_procurement_contract",)
     service.LEGAL_COUNTERPARTY_CONTRACT_ARTIFACT_TYPES = ("counterparty_redline_contract",)
-    service.LEGAL_CONCERN_DESCRIPTIONS = ProjectService.LEGAL_CONCERN_DESCRIPTIONS
+    service.LEGAL_CONCERN_DESCRIPTIONS = LegalReviewService.LEGAL_CONCERN_DESCRIPTIONS
     service.repository = type("Repo", (), {"list_artifacts": lambda self, db, project_id: []})()
     service._artifact_for_vendor = lambda *args, **kwargs: None
     service._legal_artifact_document_title = lambda *args, fallback_title, **kwargs: fallback_title
@@ -28,11 +28,10 @@ def test_build_default_legal_review_query_is_semantic_and_structured():
         {
             "id": "p1",
             "title": "客服系统采购",
-            "summary": "采购客服 SaaS，进入法务合同审查。",
+            "summary": "采购客服 SaaS，进入法务合同审查，统一客服流程并降低响应时长。",
             "data_scope": "customer_data",
             "budget_amount": 580000,
             "category": "customer-support-saas",
-            "business_value": "统一客服流程并降低响应时长。",
         },
     )()
     vendor = type("Vendor", (), {"id": "v1", "vendor_name": "云服科技"})()
@@ -80,11 +79,7 @@ def test_legal_query_rewrite_prefers_semantic_difference_description():
 
 def test_structured_retrieval_context_builds_variants_without_parsing_display_query():
     retrieval = RetrievalService.__new__(RetrievalService)
-    display_query = (
-        "法务合同红线审查\n"
-        "项目=客服系统采购\n"
-        "输出要求=这段文本只用于展示和答案生成，不应该作为检索主 query"
-    )
+    display_query = "法务合同红线审查\n项目=客服系统采购\n输出要求=这段文本只用于展示和答案生成，不应该作为检索主 query"
     plan = {
         "retrieval_context": {
             "review_node": "legal_contract_redline_review",
@@ -102,3 +97,24 @@ def test_structured_retrieval_context_builds_variants_without_parsing_display_qu
     assert variants[0].startswith("客服 SaaS")
     assert display_query not in variants
     assert "责任上限 审计权 合同红线" in variants
+
+
+def test_investigation_scoped_retrieval_prioritizes_action_query_over_global_context():
+    retrieval = RetrievalService.__new__(RetrievalService)
+    plan = {
+        "investigation_id": "inv-trial",
+        "retrieval_context": {
+            "project": {"category": "AI服务"},
+            "risk_signals": ["模型训练用途不明"],
+            "missing_materials": ["日志删除说明"],
+        },
+        "query_variants": [
+            "试用转正式采购 付费 真实数据 生产接入",
+            "AI服务 模型来源 训练用途",
+        ],
+    }
+
+    variants = retrieval.build_query_variants("付费 POC 是否触发正式采购", plan)
+
+    assert variants[0] == "付费 POC 是否触发正式采购"
+    assert "试用转正式采购 付费 真实数据 生产接入" in variants[:3]

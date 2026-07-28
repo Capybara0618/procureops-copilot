@@ -1,17 +1,18 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Literal
 
 from sqlalchemy.orm import Session
 
 from app.schemas.common import ToolCallRead
 from app.services.agent.types import AgentState
-from app.services.retrieval.service import RetrievalService
+from app.services.retrieval.service import RetrievedChunk, RetrievalService
 
 
 ToolDomain = Literal["procurement", "legal"]
-ToolType = Literal["retrieval", "evidence_compare"]
+ToolType = Literal["context_inspection", "retrieval", "evidence_compare"]
+ToolSideEffect = Literal["none", "external_write"]
 
 
 DOMAIN_FOCUS: dict[ToolDomain, tuple[str, ...]] = {
@@ -31,8 +32,12 @@ class ToolSpec:
     display_name: str
     tool_type: ToolType
     purpose: str
+    domains: tuple[ToolDomain, ...]
     input_schema: dict[str, object]
     output_schema: dict[str, object]
+    side_effects: ToolSideEffect
+    requires_human_approval: bool
+    idempotent: bool
 
 
 @dataclass(frozen=True)
@@ -84,34 +89,116 @@ class KnowledgeSearchTool(AgentTool):
         db: Session,
         retrieval_service: RetrievalService,
     ) -> AgentToolExecution:
+        selected_action = dict(state.get("selected_action", {}))
+        action_query = str(selected_action.get("query") or state["query"]).strip()
         plan = {
             **dict(state["retrieval_plan"]),
             "tool_name": invocation.canonical_name,
             "tool_domain": invocation.domain,
             "focus": list(invocation.focus),
+            "ranking_query": action_query,
+            "investigation_id": str(selected_action.get("investigation_id", "")),
         }
         retrieved, retrieval_debug = retrieval_service.retrieve(
             db,
-            query=state["query"],
+            query=action_query,
             user_role=state["user_role"],
             top_k=int(plan["top_k"]),
             plan=plan,
         )
-        citations = retrieval_service.to_citations(retrieved)
-        compressed_context = retrieval_service.compress_context(retrieved)
+        existing = {
+            str(item["chunk_id"]): item
+            for item in list(state.get("retrieved_chunks", []))
+            if isinstance(item, dict) and item.get("chunk_id")
+        }
+        for chunk in retrieved:
+            existing[chunk.chunk_id] = asdict(chunk)
+        accumulated = list(existing.values())
+        accumulated_chunks = [RetrievedChunk(**item) for item in accumulated]
+        citations = retrieval_service.to_citations(accumulated_chunks)
         selected_titles = list(dict.fromkeys(chunk.document_title for chunk in retrieved))
+        retrieval_history = list(state.get("retrieval_history", []))
+        retrieval_history.append(
+            {
+                "batch_id": f"retrieval-{len(retrieval_history) + 1}",
+                "query": action_query,
+                "investigation_id": selected_action.get("investigation_id", ""),
+                "chunk_snapshot": [asdict(chunk) for chunk in retrieved],
+                "debug": retrieval_debug,
+            }
+        )
         return AgentToolExecution(
             state_updates={
-                "retrieved_chunks": retrieved,
-                "retrieval_debug": retrieval_debug,
-                "citations": citations,
-                "compressed_context": compressed_context,
+                "retrieved_chunks": accumulated,
+                "retrieval_history": retrieval_history,
+                "citations": [citation.model_dump(mode="json") for citation in citations],
             },
             output_summary=f"召回 {len(retrieved)} 个片段，生成 {len(citations)} 条引用",
             output={
                 "retrieved_count": len(retrieved),
+                "accumulated_count": len(accumulated),
                 "citation_count": len(citations),
                 "selected_titles": selected_titles,
+                "query": action_query,
+            },
+        )
+
+
+class SupplierProfileInspectionTool(AgentTool):
+    def execute(
+        self,
+        *,
+        invocation: ToolInvocation,
+        state: AgentState,
+        db: Session,
+        retrieval_service: RetrievalService,
+    ) -> AgentToolExecution:
+        del invocation, db, retrieval_service
+        context = dict(state.get("retrieval_context", {}))
+        supplier = dict(context.get("supplier", {})) if isinstance(context.get("supplier"), dict) else {}
+        missing = [
+            str(item)
+            for item in [*context.get("missing_fields", []), *context.get("missing_materials", [])]
+            if str(item).strip()
+        ]
+        risk_signals = [str(item) for item in context.get("risk_signals", []) if str(item).strip()]
+        facts = {key: value for key, value in supplier.items() if value not in ("", None, [], {})}
+        return AgentToolExecution(
+            state_updates={},
+            output_summary=f"检查 {len(facts)} 个供应商事实，发现 {len(missing)} 个材料缺口",
+            output={
+                "supplier_facts": facts,
+                "risk_signals": risk_signals,
+                "missing_materials": list(dict.fromkeys(missing)),
+                "fact_count": len(facts),
+                "complete": not missing,
+            },
+        )
+
+
+class ContractChangeInspectionTool(AgentTool):
+    def execute(
+        self,
+        *,
+        invocation: ToolInvocation,
+        state: AgentState,
+        db: Session,
+        retrieval_service: RetrievalService,
+    ) -> AgentToolExecution:
+        del invocation, db, retrieval_service
+        context = dict(state.get("retrieval_context", {}))
+        differences = [str(item) for item in context.get("clause_differences", []) if str(item).strip()]
+        descriptions = [str(item) for item in context.get("clause_descriptions", []) if str(item).strip()]
+        snippets = [str(item) for item in context.get("contract_snippets", []) if str(item).strip()]
+        return AgentToolExecution(
+            state_updates={},
+            output_summary=f"检查合同差异，发现 {len(differences)} 个条款变化和 {len(snippets)} 个证据片段",
+            output={
+                "clause_differences": differences,
+                "clause_descriptions": descriptions,
+                "contract_snippets": snippets,
+                "difference_count": len(differences),
+                "complete": bool(differences or descriptions or snippets),
             },
         )
 
@@ -126,7 +213,71 @@ class EvidenceCompareTool(AgentTool):
         retrieval_service: RetrievalService,
     ) -> AgentToolExecution:
         retrieved = list(state.get("retrieved_chunks", []))
-        document_ids = list(dict.fromkeys(chunk.document_id for chunk in retrieved[:3]))
+        retrieved_by_id = {
+            str(chunk.get("document_id", "")): chunk
+            for chunk in retrieved
+            if isinstance(chunk, dict) and chunk.get("document_id")
+        }
+        investigations_by_id = {
+            str(item.get("id", "")): item
+            for item in list(state.get("investigation_plan", []))
+            if isinstance(item, dict) and item.get("id")
+        }
+        priority_groups: list[list[str]] = []
+        for ledger_item in list(state.get("evidence_ledger", [])):
+            if not isinstance(ledger_item, dict) or str(ledger_item.get("status", "")) != "supported":
+                continue
+            investigation_id = str(ledger_item.get("investigation_id") or ledger_item.get("id") or "")
+            investigation = investigations_by_id.get(investigation_id, {})
+            normalized_hints = {
+                str(hint).strip().lower().removesuffix(".md")
+                for hint in list(investigation.get("evidence_hints", []))
+                if str(hint).strip()
+            }
+            hinted_document_ids = [
+                document_id
+                for document_id, chunk in retrieved_by_id.items()
+                if (normalized_title := str(chunk.get("document_title", "")).strip().lower().removesuffix(".md"))
+                and normalized_title in normalized_hints
+            ]
+            source_document_ids = [
+                str(source.get("document_id", ""))
+                for source in list(ledger_item.get("sources", []))
+                if isinstance(source, dict) and source.get("document_id")
+            ]
+            group = list(
+                dict.fromkeys(
+                    [
+                        *hinted_document_ids[:1],
+                        *source_document_ids[:1],
+                        *hinted_document_ids[1:],
+                        *source_document_ids[1:],
+                    ]
+                )
+            )
+            if group:
+                priority_groups.append(group)
+
+        prioritized_document_ids: list[str] = []
+        for index in range(max((len(group) for group in priority_groups), default=0)):
+            prioritized_document_ids.extend(group[index] for group in priority_groups if index < len(group))
+        document_ids = list(
+            dict.fromkeys(
+                [
+                    *prioritized_document_ids,
+                    *(
+                        str(chunk.get("document_id", ""))
+                        for chunk in retrieved
+                        if isinstance(chunk, dict) and chunk.get("document_id")
+                    ),
+                ]
+            )
+        )[:10]
+        document_titles = [
+            str(retrieved_by_id[document_id].get("document_title", ""))
+            for document_id in document_ids
+            if document_id in retrieved_by_id and retrieved_by_id[document_id].get("document_title")
+        ]
         if len(document_ids) < 2:
             return AgentToolExecution(
                 state_updates={"comparison_view": {"risk_flags": [], "missing_clauses": {}, "clause_matrix": {}}},
@@ -136,6 +287,7 @@ class EvidenceCompareTool(AgentTool):
                     "risk_flag_count": 0,
                     "skipped": True,
                     "reason": "insufficient_documents",
+                    "document_titles": document_titles,
                 },
             )
         sections = retrieval_service.fetch_document_sections(db, document_ids=document_ids)
@@ -150,6 +302,7 @@ class EvidenceCompareTool(AgentTool):
                 "risk_flag_count": len(risk_flags),
                 "clause_count": len(clause_matrix) if isinstance(clause_matrix, dict) else 0,
                 "skipped": False,
+                "document_titles": document_titles,
             },
         )
 
@@ -160,6 +313,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         display_name="知识检索",
         tool_type="retrieval",
         purpose="按领域检索内部制度、模板、流程和审查依据",
+        domains=("procurement", "legal"),
         input_schema={
             "query": "string",
             "domain": ["procurement", "legal"],
@@ -171,12 +325,16 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "citation_count": "integer",
             "selected_titles": "string[]",
         },
+        side_effects="none",
+        requires_human_approval=False,
+        idempotent=True,
     ),
     "compare_evidence": ToolSpec(
         name="compare_evidence",
         display_name="证据对比",
         tool_type="evidence_compare",
         purpose="按领域对多文档证据做条款差异、缺失项和风险信号对比",
+        domains=("legal",),
         input_schema={
             "domain": ["procurement", "legal"],
             "document_ids": "string[]",
@@ -187,15 +345,46 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "risk_flag_count": "integer",
             "clause_count": "integer",
             "skipped": "boolean",
+            "document_titles": "string[]",
         },
+        side_effects="none",
+        requires_human_approval=False,
+        idempotent=True,
     ),
-}
-
-TOOL_ALIASES: dict[str, tuple[str, ToolDomain]] = {
-    "retrieve_procurement_knowledge": ("search_knowledge", "procurement"),
-    "compare_procurement_evidence": ("compare_evidence", "procurement"),
-    "retrieve_legal_redlines": ("search_knowledge", "legal"),
-    "compare_legal_clauses": ("compare_evidence", "legal"),
+    "inspect_supplier_profile": ToolSpec(
+        name="inspect_supplier_profile",
+        display_name="供应商事实检查",
+        tool_type="context_inspection",
+        purpose="读取项目提交的供应商画像、风险信号和材料缺口",
+        domains=("procurement",),
+        input_schema={"supplier": "project_context"},
+        output_schema={
+            "supplier_facts": "object",
+            "risk_signals": "string[]",
+            "missing_materials": "string[]",
+            "complete": "boolean",
+        },
+        side_effects="none",
+        requires_human_approval=False,
+        idempotent=True,
+    ),
+    "inspect_contract_changes": ToolSpec(
+        name="inspect_contract_changes",
+        display_name="合同差异检查",
+        tool_type="context_inspection",
+        purpose="读取已解析的合同差异、语义描述和原文片段",
+        domains=("legal",),
+        input_schema={"contract_comparison": "project_context"},
+        output_schema={
+            "clause_differences": "string[]",
+            "clause_descriptions": "string[]",
+            "contract_snippets": "string[]",
+            "complete": "boolean",
+        },
+        side_effects="none",
+        requires_human_approval=False,
+        idempotent=True,
+    ),
 }
 
 
@@ -205,6 +394,8 @@ def infer_domain(task_mode: str) -> ToolDomain:
 
 def build_tool_registry() -> dict[str, AgentTool]:
     return {
+        "inspect_supplier_profile": SupplierProfileInspectionTool(spec=TOOL_SPECS["inspect_supplier_profile"]),
+        "inspect_contract_changes": ContractChangeInspectionTool(spec=TOOL_SPECS["inspect_contract_changes"]),
         "search_knowledge": KnowledgeSearchTool(spec=TOOL_SPECS["search_knowledge"]),
         "compare_evidence": EvidenceCompareTool(spec=TOOL_SPECS["compare_evidence"]),
     }
@@ -216,9 +407,9 @@ def resolve_tool_invocation(
     task_mode: str,
     retrieval_plan: dict[str, object] | None = None,
 ) -> ToolInvocation | None:
-    canonical_name, domain = TOOL_ALIASES.get(tool_name, (tool_name, infer_domain(task_mode)))
-    spec = TOOL_SPECS.get(canonical_name)
-    if spec is None:
+    domain = infer_domain(task_mode)
+    spec = TOOL_SPECS.get(tool_name)
+    if spec is None or domain not in spec.domains:
         return None
 
     focus = DOMAIN_FOCUS[domain]
@@ -232,12 +423,12 @@ def resolve_tool_invocation(
         input_args["source_type_hints"] = list(retrieval_plan.get("source_type_hints", []))
     if spec.tool_type == "retrieval":
         input_args["query"] = "<user_query>"
-    else:
+    elif spec.tool_type == "evidence_compare":
         input_args["document_ids"] = "<from_retrieved_chunks>"
 
     return ToolInvocation(
         requested_name=tool_name,
-        canonical_name=canonical_name,
+        canonical_name=tool_name,
         spec=spec,
         domain=domain,
         focus=focus,
@@ -245,18 +436,26 @@ def resolve_tool_invocation(
     )
 
 
-def get_tool_catalog() -> list[dict[str, object]]:
+def get_tool_catalog(task_mode: str | None = None) -> list[dict[str, object]]:
+    domain = infer_domain(task_mode) if task_mode else None
     return [
         {
             "name": spec.name,
             "display_name": spec.display_name,
             "tool_type": spec.tool_type,
             "purpose": spec.purpose,
+            "domains": list(spec.domains),
             "input_schema": spec.input_schema,
             "output_schema": spec.output_schema,
-            "aliases": sorted(alias for alias, (canonical, _) in TOOL_ALIASES.items() if canonical == spec.name),
+            "execution_policy": {
+                "side_effects": spec.side_effects,
+                "requires_human_approval": spec.requires_human_approval,
+                "idempotent": spec.idempotent,
+                "automatic_execution": spec.side_effects == "none" and not spec.requires_human_approval,
+            },
         }
         for spec in TOOL_SPECS.values()
+        if domain is None or domain in spec.domains
     ]
 
 

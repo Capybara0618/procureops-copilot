@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 
 def test_business_cannot_access_admin_knowledge_endpoints(client, auth_headers):
@@ -27,12 +27,8 @@ def test_role_based_project_visibility(client, auth_headers):
         headers=business_headers,
         json={
             "title": "权限可见性测试",
-            "requester_name": "Alice",
-            "department": "Ignored by business role",
-            "vendor_name": "AlphaDesk",
             "category": "software",
             "budget_amount": 1000,
-            "currency": "CNY",
             "summary": "test project",
             "data_scope": "none",
         },
@@ -67,7 +63,9 @@ def test_admin_can_delete_knowledge_document(client, auth_headers):
     upload = client.post(
         "/knowledge/upload",
         headers=admin_headers,
-        files={"file": ("admin_delete_me.md", "# 删除测试\n\n这是一份待删除的知识文档。".encode("utf-8"), "text/markdown")},
+        files={
+            "file": ("admin_delete_me.md", "# 删除测试\n\n这是一份待删除的知识文档。".encode("utf-8"), "text/markdown")
+        },
         data={"allowed_roles": "employee,admin", "tags": "sample,manual"},
     )
     assert upload.status_code == 200, upload.text
@@ -114,7 +112,7 @@ def test_expired_session_is_rejected_and_removed(client):
             container.auth_service.session_token_digest(token),
         )
         assert session is not None
-        session.created_at = datetime.utcnow() - timedelta(days=2)
+        session.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=2)
         db.commit()
     finally:
         db.close()

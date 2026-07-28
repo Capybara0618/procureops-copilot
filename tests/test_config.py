@@ -37,3 +37,13 @@ def test_explicit_empty_optional_connections_disable_environment_fallback(monkey
     assert settings.openai_api_key == ""
     assert settings.openai_api_base == ""
     assert settings.redis_url == ""
+
+
+def test_remote_ingestion_is_default_deny_with_resource_limits(monkeypatch):
+    monkeypatch.delenv("ALLOW_REMOTE_INGESTION", raising=False)
+    settings = build_settings(database_url="sqlite:///:memory:", embedding_model="")
+
+    assert settings.allow_remote_ingestion is False
+    assert settings.remote_ingestion_allowed_hosts == ()
+    assert settings.max_pdf_pages == 100
+    assert settings.max_docx_uncompressed_bytes == 50 * 1024 * 1024
