@@ -97,6 +97,7 @@ class KnowledgeSearchTool(AgentTool):
             "tool_domain": invocation.domain,
             "focus": list(invocation.focus),
             "ranking_query": action_query,
+            "investigation_id": str(selected_action.get("investigation_id", "")),
         }
         retrieved, retrieval_debug = retrieval_service.retrieve(
             db,
@@ -115,23 +116,22 @@ class KnowledgeSearchTool(AgentTool):
         accumulated = list(existing.values())
         accumulated_chunks = [RetrievedChunk(**item) for item in accumulated]
         citations = retrieval_service.to_citations(accumulated_chunks)
-        compressed_context = retrieval_service.compress_context(accumulated_chunks)
         selected_titles = list(dict.fromkeys(chunk.document_title for chunk in retrieved))
         retrieval_history = list(state.get("retrieval_history", []))
         retrieval_history.append(
             {
+                "batch_id": f"retrieval-{len(retrieval_history) + 1}",
                 "query": action_query,
                 "investigation_id": selected_action.get("investigation_id", ""),
+                "chunk_snapshot": [asdict(chunk) for chunk in retrieved],
                 "debug": retrieval_debug,
             }
         )
         return AgentToolExecution(
             state_updates={
                 "retrieved_chunks": accumulated,
-                "retrieval_debug": retrieval_debug,
                 "retrieval_history": retrieval_history,
                 "citations": [citation.model_dump(mode="json") for citation in citations],
-                "compressed_context": compressed_context,
             },
             output_summary=f"召回 {len(retrieved)} 个片段，生成 {len(citations)} 条引用",
             output={
@@ -213,7 +213,40 @@ class EvidenceCompareTool(AgentTool):
         retrieval_service: RetrievalService,
     ) -> AgentToolExecution:
         retrieved = list(state.get("retrieved_chunks", []))
-        document_ids = list(dict.fromkeys(str(chunk["document_id"]) for chunk in retrieved[:3]))
+        retrieved_by_id = {
+            str(chunk.get("document_id", "")): chunk
+            for chunk in retrieved
+            if isinstance(chunk, dict) and chunk.get("document_id")
+        }
+        supported_source_groups = [
+            [
+                str(source.get("document_id", ""))
+                for source in list(item.get("sources", []))
+                if isinstance(source, dict) and source.get("document_id")
+            ]
+            for item in list(state.get("evidence_ledger", []))
+            if isinstance(item, dict) and str(item.get("status", "")) == "supported"
+        ]
+        primary_document_ids = [group[0] for group in supported_source_groups if group]
+        supplemental_document_ids = [document_id for group in supported_source_groups for document_id in group[1:]]
+        document_ids = list(
+            dict.fromkeys(
+                [
+                    *primary_document_ids,
+                    *supplemental_document_ids,
+                    *(
+                        str(chunk.get("document_id", ""))
+                        for chunk in retrieved
+                        if isinstance(chunk, dict) and chunk.get("document_id")
+                    ),
+                ]
+            )
+        )[:6]
+        document_titles = [
+            str(retrieved_by_id[document_id].get("document_title", ""))
+            for document_id in document_ids
+            if document_id in retrieved_by_id and retrieved_by_id[document_id].get("document_title")
+        ]
         if len(document_ids) < 2:
             return AgentToolExecution(
                 state_updates={"comparison_view": {"risk_flags": [], "missing_clauses": {}, "clause_matrix": {}}},
@@ -223,6 +256,7 @@ class EvidenceCompareTool(AgentTool):
                     "risk_flag_count": 0,
                     "skipped": True,
                     "reason": "insufficient_documents",
+                    "document_titles": document_titles,
                 },
             )
         sections = retrieval_service.fetch_document_sections(db, document_ids=document_ids)
@@ -237,6 +271,7 @@ class EvidenceCompareTool(AgentTool):
                 "risk_flag_count": len(risk_flags),
                 "clause_count": len(clause_matrix) if isinstance(clause_matrix, dict) else 0,
                 "skipped": False,
+                "document_titles": document_titles,
             },
         )
 
@@ -279,6 +314,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "risk_flag_count": "integer",
             "clause_count": "integer",
             "skipped": "boolean",
+            "document_titles": "string[]",
         },
         side_effects="none",
         requires_human_approval=False,

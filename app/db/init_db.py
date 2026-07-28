@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+from functools import lru_cache
+from pathlib import Path
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, text
 from sqlalchemy.orm import sessionmaker
 
@@ -10,8 +15,6 @@ RUNTIME_COLUMN_PATCHES: dict[str, dict[str, str]] = {
     "procurement_projects": {
         "created_by_user_id": "VARCHAR(36) DEFAULT ''",
         "selected_vendor_id": "VARCHAR(36) DEFAULT ''",
-        "business_value": "TEXT DEFAULT ''",
-        "target_go_live_date": "VARCHAR(20) DEFAULT ''",
         "procurement_materials_json": "TEXT DEFAULT '{}'",
     },
     "project_stage_records": {
@@ -83,7 +86,18 @@ RUNTIME_COLUMN_PATCHES: dict[str, dict[str, str]] = {
 }
 
 
-EXPECTED_SCHEMA_REVISION = "20260727_0002"
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+@lru_cache(maxsize=1)
+def expected_schema_revision() -> str:
+    """Resolve the single Alembic head instead of duplicating it in runtime code."""
+    config = Config(str(PROJECT_ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(PROJECT_ROOT / "migrations"))
+    heads = ScriptDirectory.from_config(config).get_heads()
+    if len(heads) != 1:
+        raise RuntimeError(f"Expected exactly one Alembic head, found: {heads!r}")
+    return heads[0]
 
 
 def init_db(session_factory: sessionmaker, *, embedding_dimensions: int = 512) -> None:
@@ -113,9 +127,10 @@ def _assert_migrated_schema(engine, *, embedding_dimensions: int) -> None:
         )
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one_or_none()
-        if revision != EXPECTED_SCHEMA_REVISION:
+        expected_revision = expected_schema_revision()
+        if revision != expected_revision:
             raise RuntimeError(
-                f"Database revision {revision or 'missing'} is not current; expected {EXPECTED_SCHEMA_REVISION}. "
+                f"Database revision {revision or 'missing'} is not current; expected {expected_revision}. "
                 "Run 'alembic upgrade head'."
             )
         if engine.dialect.name == "postgresql":

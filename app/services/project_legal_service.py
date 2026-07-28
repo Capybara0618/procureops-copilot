@@ -23,14 +23,15 @@ from app.schemas.project import (
 from app.services.agent.service import ProcureOpsAgentService
 from app.services.project_legal import LegalAnalysisMixin
 from app.services.project_query import ProjectQueryService
+from app.services.review_fingerprints import legal_review_fingerprint
 
 
 from app.services.project_review_support import ProjectReviewSupport
 
 
 class LegalReviewService(LegalAnalysisMixin, ProjectReviewSupport):
-    LEGAL_OUR_CONTRACT_ARTIFACT_TYPES = ("our_procurement_contract", "standard_contract_dispatch")
-    LEGAL_COUNTERPARTY_CONTRACT_ARTIFACT_TYPES = ("counterparty_redline_contract", "vendor_redline_contract")
+    LEGAL_OUR_CONTRACT_ARTIFACT_TYPES = ("our_procurement_contract",)
+    LEGAL_COUNTERPARTY_CONTRACT_ARTIFACT_TYPES = ("counterparty_redline_contract",)
     LEGAL_DEFAULT_REVIEW_QUERY = (
         "请对比我方采购合同与对方修改后的采购合同，聚焦责任限制、赔偿或违约责任、解约条件、保密义务、"
         "争议解决与适用法律等核心红线，输出结构化结论、问题条款、建议动作，并给出引用依据。"
@@ -92,7 +93,12 @@ class LegalReviewService(LegalAnalysisMixin, ProjectReviewSupport):
         return self._serialize_decision(decision)
 
     def legal_review(
-        self, db: Session, project_id: str, payload: ProjectLegalReviewRequest
+        self,
+        db: Session,
+        project_id: str,
+        payload: ProjectLegalReviewRequest,
+        *,
+        current_user: UserProfileRead,
     ) -> ProjectLegalReviewResult:
         project = self._require_project(db, project_id)
         self.workflow.require_stage(project, ProcurementStage.legal_review.value)
@@ -101,37 +107,28 @@ class LegalReviewService(LegalAnalysisMixin, ProjectReviewSupport):
         contract_comparison = self._build_uploaded_legal_contract_comparison(
             db, project=project, vendor=selected_vendor
         )
-        retrieval_context: dict[str, object] | None = None
-        query = payload.query.strip()
-        if not query:
-            retrieval_context = self._build_default_legal_review_context(
-                db,
-                project,
-                selected_vendor,
-                contract_comparison=contract_comparison,
-            )
-            query = self._render_legal_review_query(retrieval_context)
+        retrieval_context = self._build_default_legal_review_context(
+            db,
+            project,
+            selected_vendor,
+            contract_comparison=contract_comparison,
+        )
+        query = self._render_legal_review_query(retrieval_context)
+        if payload.focus_points.strip():
+            query = f"{query}\n人工关注点：{payload.focus_points.strip()[:500]}"
         review = self.agent_service.query(
             db,
             QueryRequest(
                 query=query,
-                session_id=project.chat_session_id or None,
-                user_role=payload.user_role,
+                session_id=None,
+                user_role=current_user.role,
                 top_k=payload.top_k,
                 task_mode="legal_contract_review",
                 retrieval_context=retrieval_context,
             ),
-            current_user=UserProfileRead(
-                id=f"project-{payload.user_role}",
-                username=f"project-{payload.user_role}",
-                display_name=f"Project {payload.user_role}",
-                role=payload.user_role,
-                department=project.department,
-                status="active",
-            ),
+            current_user=current_user,
         )
-        self._ensure_review_trace_id(review)
-        project.chat_session_id = review.session_id
+        self._require_review_trace(db, review)
         review = self._attach_legal_contract_comparison(
             db,
             project=project,
@@ -147,7 +144,31 @@ class LegalReviewService(LegalAnalysisMixin, ProjectReviewSupport):
             vendor=selected_vendor,
             structured_review=structured_review,
         )
+        review = self.agent_service.synchronize_enriched_response(
+            db,
+            review,
+            source="legal_project_review",
+        )
         self._mark_legal_review_completed(db, project, structured_review)
+        input_fingerprint = legal_review_fingerprint(
+            db,
+            project=project,
+            vendor=selected_vendor,
+            artifacts=self.repository.list_artifacts(db, project.id),
+            our_contract_types=self.LEGAL_OUR_CONTRACT_ARTIFACT_TYPES,
+            counterparty_contract_types=self.LEGAL_COUNTERPARTY_CONTRACT_ARTIFACT_TYPES,
+        )
+        self.repository.create_agent_review(
+            db,
+            project_id=project.id,
+            subject_id=selected_vendor.id,
+            domain="legal",
+            input_fingerprint=input_fingerprint,
+            recommendation=structured_review.decision_suggestion or "manual_review",
+            status="completed",
+            trace_id=review.trace_id,
+            result_json=json.dumps(structured_review.model_dump(), ensure_ascii=False),
+        )
         self.repository.create_decision(
             db,
             project_id=project.id,

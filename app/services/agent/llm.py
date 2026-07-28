@@ -2,31 +2,22 @@ from __future__ import annotations
 
 import json
 import re
-from collections import deque
-from threading import BoundedSemaphore, Lock
-from time import monotonic, perf_counter, sleep
-
-import httpx
 
 from app.schemas.common import Citation
+from app.services.agent.citation_verifier import CitationVerifier, SENTENCE_PATTERN
+from app.services.agent.domain_policy import (
+    build_fallback_investigations,
+    legal_document_hints,
+    procurement_document_hints,
+    task_defaults,
+)
+from app.services.agent.model_gateway import OpenAICompatibleGateway
+from app.services.agent.observation_policy import ObservationPolicy
 from app.services.agent.providers import LLMProvider
-from app.services.retrieval.embeddings import tokenize_text
 from app.services.retrieval.service import RetrievedChunk
 
 
-# Chinese sentence punctuation can be adjacent; ASCII punctuation only ends a
-# sentence when followed by whitespace so filenames such as `policy.md` stay intact.
-SENTENCE_PATTERN = re.compile(r"(?:(?<=[。！？])\s*|(?<=[.!?])\s+)")
-CITATION_PATTERN = re.compile(r"\[(\d+)\]")
-NUMBER_PATTERN = re.compile(r"(?<!\[)\b\d+(?:\.\d+)?%?\b")
-NEGATIVE_MARKERS = ("不得", "不能", "禁止", "不允许", "无需", "must not", "shall not", "not permitted")
-POSITIVE_MARKERS = ("可以", "允许", "必须", "应当", "需要", "may", "can", "required", "must", "shall")
-NON_EVIDENCE_PREFIXES = ("供应商匹配度审查：", "合同条款对比：", "合同审查结论：", "边界提示：")
-
-
 class LLMClient(LLMProvider):
-    RETRYABLE_STATUS_CODES = {408, 409, 429, 500, 502, 503, 504}
-
     def __init__(
         self,
         *,
@@ -42,60 +33,29 @@ class LLMClient(LLMProvider):
         input_cost_per_million: float = 0.0,
         output_cost_per_million: float = 0.0,
     ) -> None:
+        self.gateway = OpenAICompatibleGateway(
+            api_base=api_base,
+            api_key=api_key,
+            model=model,
+            timeout_seconds=timeout_seconds,
+            max_retries=max_retries,
+            max_concurrency=max_concurrency,
+            max_output_tokens=max_output_tokens,
+            circuit_failure_threshold=circuit_failure_threshold,
+            circuit_cooldown_seconds=circuit_cooldown_seconds,
+            input_cost_per_million=input_cost_per_million,
+            output_cost_per_million=output_cost_per_million,
+        )
+        self.citation_policy = CitationVerifier()
+        self.observation_policy = ObservationPolicy()
+        # These aliases keep the orchestration code focused on model capability
+        # while transport reliability and metrics remain owned by the gateway.
         self.api_base = api_base
         self.api_key = api_key
         self.model = model
-        self.timeout_seconds = max(float(timeout_seconds), 1.0)
-        self.max_retries = max(int(max_retries), 0)
-        self.max_output_tokens = max(int(max_output_tokens), 128)
-        self.circuit_failure_threshold = max(int(circuit_failure_threshold), 1)
-        self.circuit_cooldown_seconds = max(float(circuit_cooldown_seconds), 1.0)
-        self.input_cost_per_million = max(float(input_cost_per_million), 0.0)
-        self.output_cost_per_million = max(float(output_cost_per_million), 0.0)
-        self._semaphore = BoundedSemaphore(max(int(max_concurrency), 1))
-        self._metrics_lock = Lock()
-        self._metrics: dict[str, int | float] = {
-            "requests": 0,
-            "successes": 0,
-            "failures": 0,
-            "retries": 0,
-            "prompt_tokens": 0,
-            "completion_tokens": 0,
-            "total_tokens": 0,
-            "total_latency_ms": 0.0,
-            "last_latency_ms": 0.0,
-            "estimated_cost_usd": 0.0,
-        }
-        self._consecutive_failures = 0
-        self._circuit_open_until = 0.0
-        self._latency_samples_ms: deque[float] = deque(maxlen=512)
 
     def runtime_info(self) -> dict[str, object]:
-        with self._metrics_lock:
-            metrics = dict(self._metrics)
-            successes = int(metrics["successes"])
-            metrics["average_latency_ms"] = round(
-                float(metrics["total_latency_ms"]) / max(successes, 1),
-                2,
-            )
-            metrics["circuit_open"] = monotonic() < self._circuit_open_until
-            metrics["consecutive_failures"] = self._consecutive_failures
-            samples = sorted(self._latency_samples_ms)
-            metrics["latency_sample_count"] = len(samples)
-            metrics["latency_p50_ms"] = round(self._sample_percentile(samples, 0.5), 2)
-            metrics["latency_p95_ms"] = round(self._sample_percentile(samples, 0.95), 2)
-        return {
-            "provider": "openai_compatible" if self.api_key else "deterministic_fallback",
-            "model": self.model if self.api_key else "local-rules-v1",
-            "structured_output": bool(self.api_key),
-            "reliability": {
-                "timeout_seconds": self.timeout_seconds,
-                "max_retries": self.max_retries,
-                "max_output_tokens": self.max_output_tokens,
-                "circuit_failure_threshold": self.circuit_failure_threshold,
-            },
-            "metrics": metrics,
-        }
+        return self.gateway.runtime_info()
 
     def route_task(
         self,
@@ -169,10 +129,13 @@ class LLMClient(LLMProvider):
         document_hints.extend(str(item) for item in context.get("document_hints", []) if str(item).strip())
         source_type_hints = list(defaults["source_type_hints"])
         source_type_hints.extend(str(item) for item in context.get("source_type_hints", []) if str(item).strip())
+        specific_document_hints: list[str] = []
         if task_mode == "procurement_fit_review":
-            document_hints.extend(self._derive_procurement_document_hints(query))
+            specific_document_hints = self._derive_procurement_document_hints(query)
+            document_hints.extend(specific_document_hints)
         elif task_mode == "legal_contract_review":
-            document_hints.extend(self._derive_legal_document_hints(query))
+            specific_document_hints = self._derive_legal_document_hints(query)
+            document_hints.extend(specific_document_hints)
         ranking_query = query_variants[0] if query_variants else query
         plan: dict[str, object] = {
             "task_mode": task_mode,
@@ -183,6 +146,7 @@ class LLMClient(LLMProvider):
             "query_variants": query_variants,
             "source_type_hints": list(dict.fromkeys(source_type_hints)),
             "document_hints": list(dict.fromkeys(document_hints)),
+            "specific_document_hints": list(dict.fromkeys(specific_document_hints)),
             "domain_labels": defaults["domain_labels"],
             "retrieval_context": context,
             "ranking_query": ranking_query,
@@ -428,6 +392,16 @@ class LLMClient(LLMProvider):
         tool_catalog: list[dict[str, object]],
         revision_reason: str,
     ) -> tuple[list[dict[str, object]], dict[str, object]]:
+        missing_search_contracts = {
+            str(item.get("id", "")): {
+                "query": str(item.get("query") or item.get("question") or ""),
+                "required_evidence": str(item.get("required_evidence") or "制度依据"),
+            }
+            for item in investigation_plan
+            if revision_reason == "observation_evidence_gap"
+            and str(item.get("status", "")) == "missing"
+            and str(item.get("recommended_tool", "")) == "search_knowledge"
+        }
         fallback = self._fallback_revise_investigation_plan(
             investigation_plan=investigation_plan,
             revision_reason=revision_reason,
@@ -437,6 +411,7 @@ class LLMClient(LLMProvider):
                 "revision_source": "deterministic_fallback",
                 "reason": revision_reason,
                 "added_count": max(len(fallback) - len(investigation_plan), 0),
+                "investigation_ids": sorted(missing_search_contracts),
             }
 
         allowed_tools = {str(item.get("name", "")) for item in tool_catalog if item.get("name")}
@@ -484,11 +459,28 @@ class LLMClient(LLMProvider):
                 item["recommended_tool"] = tool_name
                 item["status"] = "pending"
 
+            # Observation-driven retrieval retries are a deterministic safety
+            # boundary: the model may improve the query, but it cannot replace
+            # the failed read-only search with an unrelated inspection tool or
+            # repeat the exact same query.
+            for investigation_id, contract in missing_search_contracts.items():
+                item = by_id.get(investigation_id)
+                if item is None:
+                    continue
+                item["recommended_tool"] = "search_knowledge"
+                item["status"] = "pending"
+                previous_query = str(contract["query"]).strip()
+                revised_query = str(item.get("query", "")).strip()
+                if not revised_query or revised_query.casefold() == previous_query.casefold():
+                    required = str(contract["required_evidence"]).strip()
+                    item["query"] = f"{previous_query} {required} 引用依据 审查要求".strip()[:500]
+
             return revised, {
                 "revision_source": "model",
                 "model": self.model,
                 "reason": revision_reason,
                 "added_count": 0,
+                "investigation_ids": sorted(missing_search_contracts),
             }
         except Exception as exc:
             self._record_fallback()
@@ -496,6 +488,7 @@ class LLMClient(LLMProvider):
                 "revision_source": "deterministic_fallback",
                 "reason": revision_reason,
                 "added_count": max(len(fallback) - len(investigation_plan), 0),
+                "investigation_ids": sorted(missing_search_contracts),
                 "model_error": type(exc).__name__,
             }
 
@@ -508,7 +501,7 @@ class LLMClient(LLMProvider):
         evidence_assessment: dict[str, object],
     ) -> tuple[dict[str, object], dict[str, object]]:
         del action
-        fallback = self._fallback_observation_evaluation(
+        evaluation = self.observation_policy.evaluate(
             investigation=investigation,
             execution=execution,
             evidence_assessment=evidence_assessment,
@@ -516,7 +509,7 @@ class LLMClient(LLMProvider):
         # Tool outputs and retrieval support scores are typed, bounded facts.
         # Letting an LLM downgrade them created non-reproducible retry loops,
         # while it was intentionally forbidden from upgrading missing evidence.
-        return fallback, {"evaluation_source": "deterministic_evidence_contract"}
+        return evaluation, {"evaluation_source": "deterministic_evidence_contract"}
 
     @staticmethod
     def _derive_context_query_variants(context: dict[str, object], task_mode: str) -> list[str]:
@@ -682,62 +675,11 @@ class LLMClient(LLMProvider):
 
     @staticmethod
     def _derive_procurement_document_hints(query: str) -> list[str]:
-        normalized = " ".join(str(query).split())
-        hints: list[str] = []
-        if any(term in normalized for term in ("报价", "预算", "超过", "超预算", "批的钱", "金额", "谁确认")):
-            hints.extend(["预算例外处理说明", "采购审批矩阵"])
-        if any(
-            term in normalized
-            for term in ("客户", "员工", "业务记录", "用户工单", "联系方式", "资料", "数据", "存储", "删除", "分包")
-        ):
-            hints.extend(["安全评审操作流程", "第三方数据处理补充说明"])
-        if any(
-            term in normalized
-            for term in ("接口", "API", "SSO", "插件", "日志", "账号", "内部系统", "内部流程", "接入", "权限")
-        ):
-            hints.extend(["系统接入类采购补充要求", "安全评审操作流程"])
-        if any(term in normalized for term in ("截图", "转发", "二手", "来源", "主体", "官网", "线索")):
-            hints.extend(["供应商背景核验清单", "供应商准入办法"])
-        if any(term in normalized for term in ("通用", "泛", "表单", "任务流", "协作", "专业场景", "匹配")):
-            hints.extend(["外包与服务类供应商筛选要点", "供应商准入办法"])
-        if any(term in normalized for term in ("外包", "驻场", "工作室", "培训", "线下服务", "换人", "人员")):
-            hints.extend(["外包与服务类供应商筛选要点", "供应商准入办法"])
-        if any(term in normalized for term in ("试用", "POC", "免费", "生产环境", "持续使用", "转正式")):
-            hints.extend(["试用转正式采购规则", "采购升级判断案例集"])
-        if any(term in normalized for term in ("常见问题", "补交", "报价单", "发起准入")):
-            hints.extend(["常见问答", "供应商准入办法"])
-        if any(term in normalized for term in ("审批", "签约", "下单", "口头同意", "加签")):
-            hints.extend(["采购审批矩阵"])
-        if any(term in normalized for term in ("小额", "几千", "一万", "快速通道", "快速引入")):
-            hints.extend(["小额SaaS快速引入指引"])
-        if any(term in normalized.lower() for term in ("ai", "模型", "训练", "提示词", "自动决策")):
-            hints.extend(["AI服务采购专项要求"])
-        if any(term in normalized for term in ("单一来源", "三家", "比选", "市场扫描", "不可替代", "拆单")):
-            hints.extend(["竞争性比选与单一来源规则"])
-        if any(term in normalized for term in ("续费", "席位", "使用率", "涨价", "多年预付", "锁定")):
-            hints.extend(["软件续费与价格治理"])
-        if any(term in normalized for term in ("验收", "里程碑", "开票", "变更单", "缺陷", "验收款")):
-            hints.extend(["验收变更与付款控制"])
-        if any(term in normalized for term in ("完整", "低风险", "常规", "不接", "不看")):
-            hints.extend(["供应商准入办法", "小额SaaS快速引入指引"])
-        return list(dict.fromkeys(hints))
+        return procurement_document_hints(query)
 
     @staticmethod
     def _derive_legal_document_hints(query: str) -> list[str]:
-        normalized = " ".join(str(query).split()).lower()
-        topic_hints = (
-            (("处理目的", "保存期限", "dpa", "删除证明"), "数据处理协议条款基线"),
-            (("知识产权", "侵权", "定制成果", "训练素材"), "知识产权与侵权赔偿指引"),
-            (("sla", "可用性", "rto", "恢复", "服务抵扣"), "服务水平与业务连续性条款"),
-            (("自动续约", "退出", "迁移", "便利终止"), "续约终止与退出迁移指引"),
-            (("保密", "多因素", "根因分析"), "保密与信息安全附件基线"),
-            (("发票", "付款", "税", "涨价", "停服"), "付款税务与发票条款指引"),
-            (("子处理", "分包", "存储国家", "跨境", "全球基础设施"), "跨境传输与子处理方规则"),
-            (("适用法律", "法院", "仲裁", "禁令", "争议"), "适用法律与争议解决红线"),
-            (("ai", "模型", "提示词", "自动执行", "人工复核"), "AI数据与模型条款指引"),
-            (("变更", "验收", "默示", "缺陷"), "变更控制与验收条款指引"),
-        )
-        return [hint for markers, hint in topic_hints if any(marker in normalized for marker in markers)]
+        return legal_document_hints(query)
 
     def compose_answer(
         self,
@@ -884,276 +826,28 @@ class LLMClient(LLMProvider):
         )
 
     def verify_citations(self, answer: str, citations: list[Citation]) -> tuple[float, str, dict[str, object]]:
-        if not citations:
-            return (
-                0.1,
-                "refuse",
-                {
-                    "coverage_ratio": 0.0,
-                    "claim_support_rate": 0.0,
-                    "verification_mode": "no_evidence",
-                    "has_conflict": False,
-                },
-            )
-
-        answer_tokens = set(tokenize_text(answer))
-        evidence_tokens = set()
-        document_titles = {citation.document_title for citation in citations}
-        for citation in citations:
-            evidence_tokens.update(tokenize_text(citation.snippet))
-
-        overlap = len(answer_tokens & evidence_tokens) / max(len(answer_tokens), 1)
-        has_conflict = self._has_conflict(citations)
-        claim_checks = self._verify_answer_claims(answer, citations)
-        debug = {
-            "coverage_ratio": round(overlap, 4),
-            "citation_count": len(citations),
-            "document_count": len(document_titles),
-            "has_conflict": has_conflict,
-            **claim_checks,
-        }
-        if has_conflict:
-            return 0.41, "clarify", debug
-        if claim_checks["verification_mode"] == "claim_level" and (
-            claim_checks["invalid_citation_ids"] or float(claim_checks["claim_support_rate"]) < 0.8
-        ):
-            return 0.32, "clarify", debug
-        if overlap < 0.18:
-            return 0.36, "clarify", debug
-        confidence_basis = (
-            float(claim_checks["claim_support_rate"]) if claim_checks["verification_mode"] == "claim_level" else overlap
-        )
-        return min(0.92, 0.58 + confidence_basis * 0.34), "answer", debug
+        return self.citation_policy.verify(answer, citations)
 
     @classmethod
     def _verify_answer_claims(cls, answer: str, citations: list[Citation]) -> dict[str, object]:
-        claims = cls._extract_claims(answer)
-        explicit_mode = any(claim["citation_ids"] for claim in claims)
-        invalid_ids: set[int] = set()
-        unsupported: list[dict[str, object]] = []
-        supported_count = 0
-        explicitly_cited_count = 0
-        number_mismatches = 0
-        polarity_mismatches = 0
-
-        for claim in claims:
-            claim_text = str(claim["text"])
-            citation_ids = [int(item) for item in claim["citation_ids"]]
-            valid_ids = [item for item in citation_ids if 1 <= item <= len(citations)]
-            invalid_ids.update(item for item in citation_ids if item not in valid_ids)
-            if citation_ids:
-                explicitly_cited_count += 1
-
-            selected = [citations[index - 1] for index in valid_ids] if valid_ids else list(citations)
-            evidence_text = " ".join(citation.snippet for citation in selected)
-            normalized_claim = CITATION_PATTERN.sub("", claim_text).strip()
-            claim_tokens = set(tokenize_text(normalized_claim))
-            selected_tokens = set(tokenize_text(evidence_text))
-            token_overlap = len(claim_tokens & selected_tokens) / max(len(claim_tokens), 1)
-
-            claim_numbers = set(NUMBER_PATTERN.findall(normalized_claim))
-            evidence_numbers = set(NUMBER_PATTERN.findall(evidence_text))
-            number_mismatch = bool(claim_numbers - evidence_numbers)
-            claim_polarity = cls._deontic_polarity(normalized_claim)
-            evidence_polarity = cls._deontic_polarity(evidence_text)
-            polarity_mismatch = bool(claim_polarity and evidence_polarity and claim_polarity != evidence_polarity)
-            missing_explicit_citation = explicit_mode and not citation_ids
-            supported = (
-                token_overlap >= 0.12
-                and not number_mismatch
-                and not polarity_mismatch
-                and not missing_explicit_citation
-                and not any(item not in valid_ids for item in citation_ids)
-            )
-            if supported:
-                supported_count += 1
-            else:
-                unsupported.append(
-                    {
-                        "claim": claim_text[:240],
-                        "citation_ids": citation_ids,
-                        "token_overlap": round(token_overlap, 4),
-                        "missing_explicit_citation": missing_explicit_citation,
-                        "number_mismatch": number_mismatch,
-                        "polarity_mismatch": polarity_mismatch,
-                    }
-                )
-            number_mismatches += int(number_mismatch)
-            polarity_mismatches += int(polarity_mismatch)
-
-        denominator = max(len(claims), 1)
-        return {
-            "verification_mode": "claim_level" if explicit_mode else "response_level",
-            "claim_count": len(claims),
-            "supported_claim_count": supported_count,
-            "claim_support_rate": round(supported_count / denominator, 4) if claims else 0.0,
-            "explicit_citation_rate": round(explicitly_cited_count / denominator, 4) if claims else 0.0,
-            "invalid_citation_ids": sorted(invalid_ids),
-            "unsupported_claims": unsupported[:5],
-            "number_mismatch_count": number_mismatches,
-            "polarity_mismatch_count": polarity_mismatches,
-        }
+        return CitationVerifier.verify_answer_claims(answer, citations)
 
     @staticmethod
     def _extract_claims(answer: str) -> list[dict[str, object]]:
-        claims: list[dict[str, object]] = []
-        for raw_line in answer.splitlines():
-            line = raw_line.strip().lstrip("-*• ")
-            if not line or line.startswith(NON_EVIDENCE_PREFIXES):
-                continue
-            # Models frequently emit `claim。[1]`; move trailing markers before
-            # punctuation so the citation stays attached to the claim when split.
-            normalized_line = re.sub(r"([.!?。！？])((?:\[\d+\])+)", r"\2\1", line)
-            for sentence in SENTENCE_PATTERN.split(normalized_line):
-                text = sentence.strip()
-                if not text:
-                    continue
-                claims.append(
-                    {
-                        "text": text,
-                        "citation_ids": [int(item) for item in CITATION_PATTERN.findall(text)],
-                    }
-                )
-        return claims
+        return CitationVerifier.extract_claims(answer)
 
     @staticmethod
     def _deontic_polarity(text: str) -> int:
-        lowered = text.lower()
-        if any(marker in lowered for marker in NEGATIVE_MARKERS):
-            return -1
-        if any(marker in lowered for marker in POSITIVE_MARKERS):
-            return 1
-        return 0
+        return CitationVerifier.deontic_polarity(text)
 
     def _chat_json(self, *, system_prompt: str, user_prompt: str) -> str:
-        base_url = self.api_base.rstrip("/") if self.api_base else "https://api.openai.com/v1"
-        url = f"{base_url}/chat/completions"
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-        }
-        payload = {
-            "model": self.model or "gpt-4o-mini",
-            "temperature": 0.1,
-            "max_tokens": self.max_output_tokens,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-        }
-        self._assert_circuit_closed()
-        acquired = self._semaphore.acquire(timeout=self.timeout_seconds)
-        if not acquired:
-            raise RuntimeError("LLM concurrency limit wait timed out.")
-        started = perf_counter()
-        with self._metrics_lock:
-            self._metrics["requests"] = int(self._metrics["requests"]) + 1
-        try:
-            last_error: Exception | None = None
-            with httpx.Client(timeout=self.timeout_seconds) as client:
-                for attempt in range(self.max_retries + 1):
-                    try:
-                        response = client.post(url, headers=headers, json=payload)
-                        if response.status_code in self.RETRYABLE_STATUS_CODES:
-                            raise httpx.HTTPStatusError(
-                                f"Retryable model gateway status: {response.status_code}",
-                                request=response.request,
-                                response=response,
-                            )
-                        response.raise_for_status()
-                        data = response.json()
-                        self._record_model_success(data, started=started)
-                        break
-                    except (httpx.TimeoutException, httpx.NetworkError, httpx.HTTPStatusError) as exc:
-                        last_error = exc
-                        retryable = not isinstance(exc, httpx.HTTPStatusError) or (
-                            exc.response.status_code in self.RETRYABLE_STATUS_CODES
-                        )
-                        if not retryable or attempt >= self.max_retries:
-                            self._record_model_failure(started=started)
-                            raise
-                        with self._metrics_lock:
-                            self._metrics["retries"] = int(self._metrics["retries"]) + 1
-                        sleep(self._retry_delay(attempt, exc))
-                else:  # pragma: no cover - loop always exits by success or exception
-                    self._record_model_failure(started=started)
-                    raise RuntimeError("Model gateway retry loop exhausted.") from last_error
-        finally:
-            self._semaphore.release()
-        choices = data.get("choices") or []
-        if not choices:
-            return ""
-        message = choices[0].get("message") or {}
-        return str(message.get("content") or "").strip()
-
-    def _assert_circuit_closed(self) -> None:
-        with self._metrics_lock:
-            if monotonic() < self._circuit_open_until:
-                raise RuntimeError("Model gateway circuit breaker is open.")
-
-    def _record_model_success(self, data: dict[str, object], *, started: float) -> None:
-        elapsed_ms = round((perf_counter() - started) * 1000, 2)
-        usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
-        with self._metrics_lock:
-            self._metrics["successes"] = int(self._metrics["successes"]) + 1
-            self._metrics["last_latency_ms"] = elapsed_ms
-            self._metrics["total_latency_ms"] = float(self._metrics["total_latency_ms"]) + elapsed_ms
-            for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
-                self._metrics[key] = int(self._metrics[key]) + int(usage.get(key, 0) or 0)
-            prompt_tokens = int(usage.get("prompt_tokens", 0) or 0)
-            completion_tokens = int(usage.get("completion_tokens", 0) or 0)
-            request_cost = (
-                prompt_tokens * self.input_cost_per_million + completion_tokens * self.output_cost_per_million
-            ) / 1_000_000
-            self._metrics["estimated_cost_usd"] = round(
-                float(self._metrics["estimated_cost_usd"]) + request_cost,
-                8,
-            )
-            self._latency_samples_ms.append(elapsed_ms)
-            self._consecutive_failures = 0
-            self._circuit_open_until = 0.0
-
-    def _record_model_failure(self, *, started: float) -> None:
-        elapsed_ms = round((perf_counter() - started) * 1000, 2)
-        with self._metrics_lock:
-            self._metrics["failures"] = int(self._metrics["failures"]) + 1
-            self._metrics["last_latency_ms"] = elapsed_ms
-            self._metrics["total_latency_ms"] = float(self._metrics["total_latency_ms"]) + elapsed_ms
-            self._latency_samples_ms.append(elapsed_ms)
-            self._consecutive_failures += 1
-            if self._consecutive_failures >= self.circuit_failure_threshold:
-                self._circuit_open_until = monotonic() + self.circuit_cooldown_seconds
+        return self.gateway.chat_json(system_prompt=system_prompt, user_prompt=user_prompt)
 
     def _record_fallback(self) -> None:
-        with self._metrics_lock:
-            self._metrics["fallbacks"] = int(self._metrics.get("fallbacks", 0)) + 1
-
-    @staticmethod
-    def _sample_percentile(ordered: list[float], quantile: float) -> float:
-        if not ordered:
-            return 0.0
-        position = (len(ordered) - 1) * quantile
-        lower = int(position)
-        upper = min(lower + 1, len(ordered) - 1)
-        return ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
-
-    @staticmethod
-    def _retry_delay(attempt: int, exc: Exception) -> float:
-        if isinstance(exc, httpx.HTTPStatusError):
-            retry_after = exc.response.headers.get("Retry-After", "")
-            try:
-                return min(max(float(retry_after), 0.0), 5.0)
-            except ValueError:
-                pass
-        return min(0.25 * (2**attempt), 2.0)
+        self.gateway.record_fallback()
 
     def _chat_json_object(self, *, system_prompt: str, user_prompt: str) -> dict[str, object]:
-        raw = self._chat_json(system_prompt=system_prompt, user_prompt=user_prompt)
-        parsed = json.loads(raw)
-        if not isinstance(parsed, dict):
-            raise ValueError("Model response must be a JSON object.")
-        return parsed
+        return self.gateway.chat_json_object(system_prompt=system_prompt, user_prompt=user_prompt)
 
     @staticmethod
     def _validate_grounded_generation(
@@ -1239,20 +933,27 @@ class LLMClient(LLMProvider):
                 priority = min(max(int(raw_item.get("priority", index)), 1), 100)
             except (TypeError, ValueError):
                 priority = index
-            items.append(
-                {
-                    "id": f"inv-{index}",
-                    "question": question,
-                    "required_evidence": str(raw_item.get("required_evidence") or "适用制度、条款或项目事实").strip()[
-                        :200
-                    ],
-                    "recommended_tool": tool_name,
-                    "query": str(raw_item.get("query") or question).strip()[:500],
-                    "priority": priority,
-                    "status": "pending",
-                    "attempt_count": 0,
-                }
-            )
+            item = {
+                "id": f"inv-{index}",
+                "question": question,
+                "required_evidence": str(raw_item.get("required_evidence") or "适用制度、条款或项目事实").strip()[:200],
+                "recommended_tool": tool_name,
+                "query": str(raw_item.get("query") or question).strip()[:500],
+                "priority": priority,
+                "status": "pending",
+                "attempt_count": 0,
+            }
+            policy_theme = str(raw_item.get("policy_theme") or "").strip()[:80]
+            if policy_theme:
+                item["policy_theme"] = policy_theme
+            evidence_hints = raw_item.get("evidence_hints", [])
+            if isinstance(evidence_hints, list):
+                normalized_hints = list(
+                    dict.fromkeys(str(hint).strip()[:160] for hint in evidence_hints if str(hint).strip())
+                )[:6]
+                if normalized_hints:
+                    item["evidence_hints"] = normalized_hints
+            items.append(item)
         items.sort(key=lambda item: int(item["priority"]))
         items = items[:limit]
         for index, item in enumerate(items, start=1):
@@ -1269,23 +970,37 @@ class LLMClient(LLMProvider):
         if task_mode == "legal_contract_review":
             topic_markers = [
                 ("liability_cap", ("责任上限", "责任限制", "赔偿上限")),
-                ("audit_right", ("审计权", "审计")),
-                ("security_incident", ("安全事件", "事件通知", "数据泄露")),
-                ("data_processing", ("数据处理", "个人信息", "隐私", "跨境")),
+                ("audit_security", ("审计权", "审计", "安全事件", "事件通知", "数据泄露")),
+                ("confidentiality", ("保密", "商业秘密", "机密信息")),
+                ("crossborder_subprocessor", ("跨境", "存储国家", "子处理", "分包")),
+                ("data_processing", ("数据处理", "个人信息", "隐私", "删除证明", "保存期限")),
+                ("intellectual_property", ("知识产权", "侵权", "定制成果", "背景技术")),
+                ("ai_terms", ("ai数据", "模型训练", "提示词", "人工复核", "生成内容")),
+                ("service_continuity", ("服务水平", "sla", "灾备", "业务连续性", "rto", "rpo")),
+                ("exit_migration", ("退出迁移", "标准格式导出", "迁移协助", "自动续约")),
+                ("payment_tax", ("付款", "发票", "账期", "里程碑")),
+                ("change_acceptance", ("变更控制", "书面变更", "验收", "严重缺陷")),
                 ("indemnity", ("赔偿责任", "赔偿范围", "indemn")),
-                ("subprocessor", ("分包", "子处理")),
                 ("termination", ("终止", "续约", "自动续费")),
                 ("dispute", ("适用法律", "争议解决", "管辖")),
                 ("contract_change", ("合同差异", "条款变化", "原始条款", "实际发生")),
             ]
         else:
             topic_markers = [
+                ("competitive_sourcing", ("竞争性比选", "单一来源", "排他参数", "利益冲突", "拆单")),
                 ("system_access", ("api", "接口", "系统接入", "权限")),
                 ("data_processing", ("数据处理", "客户数据", "跨境", "存储")),
                 ("security", ("安全", "soc 2", "soc2", "iso27001", "加密", "日志")),
                 ("materials", ("缺失材料", "补件", "材料缺口")),
-                ("budget", ("预算", "超预算", "报价", "金额")),
+                ("budget", ("预算", "超预算", "金额", "审批层级")),
+                ("ai_services", ("ai服务", "模型来源", "训练用途", "高影响决策")),
+                ("trial_conversion", ("试用转正式采购", "概念验证", "正式协议", "持续使用")),
+                ("renewal_pricing", ("软件续费", "续费", "涨价", "多年预付", "用量核验")),
+                ("acceptance_change", ("验收", "变更单", "里程碑", "严重缺陷")),
+                ("outsourcing", ("外包", "驻场", "人员稳定", "交付边界")),
                 ("subprocessor", ("分包", "子处理")),
+                ("fast_path", ("小额saas", "快速引入", "快速通道")),
+                ("source_verification", ("主体不明", "来源不明", "非官方来源", "截图", "转发")),
                 ("supplier_profile", ("供应商画像", "主体信息", "风险信号")),
             ]
 
@@ -1302,10 +1017,12 @@ class LLMClient(LLMProvider):
             ).lower()
             if not LLMClient._investigation_is_in_scope(text=text, task_mode=task_mode):
                 continue
-            topic = next(
-                (name for name, markers in topic_markers if any(marker in text for marker in markers)),
-                str(item.get("question", "")).strip().lower(),
-            )
+            topic = str(item.get("policy_theme") or "").strip().lower()
+            if not topic:
+                topic = next(
+                    (name for name, markers in topic_markers if any(marker in text for marker in markers)),
+                    str(item.get("question", "")).strip().lower(),
+                )
             tool_name = str(item.get("recommended_tool", ""))
             if tool_name.startswith("inspect_"):
                 if inspection_seen:
@@ -1456,164 +1173,19 @@ class LLMClient(LLMProvider):
         task_mode: str,
         retrieval_context: dict[str, object],
     ) -> tuple[str, list[dict[str, object]]]:
-        context = retrieval_context or {}
-        project = context.get("project") if isinstance(context.get("project"), dict) else {}
-        supplier = context.get("supplier") if isinstance(context.get("supplier"), dict) else {}
-        risk_signals = [str(item) for item in context.get("risk_signals", []) if str(item).strip()]
-        missing = [
-            str(item)
-            for item in [*context.get("missing_fields", []), *context.get("missing_materials", [])]
-            if str(item).strip()
-        ]
-        focus_terms = [str(item) for item in context.get("focus_terms", []) if str(item).strip()]
-
-        raw_items: list[dict[str, object]] = []
-        if task_mode == "legal_contract_review":
-            differences = [str(item) for item in context.get("clause_differences", []) if str(item).strip()]
-            descriptions = [str(item) for item in context.get("clause_descriptions", []) if str(item).strip()]
-            goal = f"判断合同修改是否突破公司红线：{project.get('name') or query[:120]}"
-            if (
-                differences
-                or descriptions
-                or any(key in context for key in ("clause_differences", "clause_descriptions", "contract_snippets"))
-            ):
-                raw_items.append(
-                    {
-                        "question": "确认本次合同实际发生了哪些关键变化",
-                        "required_evidence": "我方合同、对方合同及差异片段",
-                        "recommended_tool": "inspect_contract_changes",
-                        "query": "合同差异与原始条款",
-                        "priority": 1,
-                    }
-                )
-            for index, issue in enumerate([*differences, *descriptions][:3], start=2):
-                raw_items.append(
-                    {
-                        "question": f"{issue}是否突破公司合同红线",
-                        "required_evidence": f"{issue}对应的法务制度、标准模板或升级条件",
-                        "recommended_tool": "search_knowledge",
-                        "query": f"{issue} 合同红线 标准模板 风险处理",
-                        "priority": index,
-                    }
-                )
-            normalized_query = query.lower()
-            legal_themes: list[tuple[str, tuple[str, ...], str]] = [
-                ("责任上限", ("责任上限", "责任限制", "赔偿上限"), "责任限制红线和例外条件"),
-                ("审计权", ("审计权", "审计"), "审计范围、频率和通知要求"),
-                ("安全事件通知", ("安全事件", "事件通知", "数据泄露"), "安全事件通知时限和处置义务"),
-                ("数据处理", ("数据处理", "个人信息", "隐私", "跨境"), "数据处理协议与跨境传输要求"),
-                ("赔偿责任", ("赔偿", "indemn"), "赔偿范围、排除项和责任边界"),
-                ("分包与子处理方", ("分包", "子处理"), "分包审批和子处理方披露要求"),
-                ("终止与续约", ("终止", "续约", "自动续费"), "终止权、续约和退出义务"),
-                ("适用法律与争议", ("适用法律", "争议解决", "管辖"), "适用法律与争议解决红线"),
-            ]
-            existing_questions = " ".join(str(item.get("question", "")) for item in raw_items)
-            next_priority = max((int(item.get("priority", 0)) for item in raw_items), default=0) + 1
-            for label, markers, required in legal_themes:
-                if any(marker in normalized_query for marker in markers) and label not in existing_questions:
-                    raw_items.append(
-                        {
-                            "question": f"合同中的{label}是否满足公司红线",
-                            "required_evidence": required,
-                            "recommended_tool": "search_knowledge",
-                            "query": f"{label} {required} 合同红线 标准模板 升级条件",
-                            "priority": next_priority,
-                        }
-                    )
-                    next_priority += 1
-            if not raw_items:
-                raw_items.append(
-                    {
-                        "question": "当前合同问题适用哪些公司红线和升级条件",
-                        "required_evidence": "与用户问题直接相关的制度、标准模板或审查规则",
-                        "recommended_tool": "search_knowledge",
-                        "query": f"{query} 合同红线 标准模板 升级条件",
-                        "priority": 1,
-                    }
-                )
-            raw_items.append(
-                {
-                    "question": "多份合同与制度证据之间是否存在冲突或缺失",
-                    "required_evidence": "至少两份可比较的合同或制度证据",
-                    "recommended_tool": "compare_evidence",
-                    "query": "合同条款差异 缺失 弱化 冲突",
-                    "priority": 6,
-                }
-            )
-        else:
-            vendor_name = str(supplier.get("vendor_name") or "当前供应商")
-            goal = f"判断 {vendor_name} 是否具备进入下一采购阶段的证据条件"
-            if supplier or risk_signals or missing:
-                raw_items.append(
-                    {
-                        "question": "核实已提交的供应商事实和材料缺口",
-                        "required_evidence": "供应商画像、公开来源和材料完整性",
-                        "recommended_tool": "inspect_supplier_profile",
-                        "query": vendor_name,
-                        "priority": 1,
-                    }
-                )
-            normalized = " ".join(
-                [
-                    query,
-                    *risk_signals,
-                    *focus_terms,
-                    str(supplier.get("data_processing_description", "")),
-                    str(supplier.get("integration_description", "")),
-                    str(supplier.get("security_compliance_description", "")),
-                ]
-            ).lower()
-            themes: list[tuple[str, tuple[str, ...], str]] = [
-                ("数据处理与跨境存储", ("数据", "客户", "跨境", "境外", "存储"), "第三方数据处理和数据出境制度"),
-                ("系统接入与权限控制", ("api", "接口", "系统", "账号", "权限", "sso"), "系统接入安全规范"),
-                ("子处理方与分包", ("子处理", "分包", "第三方处理"), "子处理方披露和分包管理制度"),
-                ("预算与审批层级", ("报价", "预算", "超预算", "金额"), "采购审批矩阵和预算例外制度"),
-                ("安全与合规能力", ("安全", "iso27001", "soc2", "加密", "日志"), "供应商安全评审制度"),
-                ("小额快速引入边界", ("小额", "快速引入", "快速通道"), "小额SaaS快速引入适用条件和排除条件"),
-                ("试用转正式采购", ("试用", "poc", "生产环境", "真实环境"), "试用转正式采购规则"),
-                ("主体与来源核验", ("主体", "官网", "来源", "销售微信"), "供应商基础准入和背景核验制度"),
-            ]
-            priority = 3 if missing else 2
-            for label, markers, required in themes:
-                if any(marker in normalized for marker in markers):
-                    raw_items.append(
-                        {
-                            "question": f"{vendor_name} 的{label}是否满足本项目要求",
-                            "required_evidence": required,
-                            "recommended_tool": "search_knowledge",
-                            "query": f"{vendor_name} {label} {required}",
-                            "priority": priority,
-                        }
-                    )
-                    priority += 1
-            if missing:
-                raw_items.append(
-                    {
-                        "question": f"缺少的材料（{'、'.join(missing[:4])}）是否属于准入阻断项",
-                        "required_evidence": "供应商准入必备材料与补件要求",
-                        "recommended_tool": "search_knowledge",
-                        "query": f"{' '.join(missing[:4])} 供应商准入 必备材料 补件要求",
-                        "priority": 2,
-                    }
-                )
-            if len(raw_items) <= 1:
-                raw_items.append(
-                    {
-                        "question": f"{vendor_name} 需要满足哪些基础准入和审批要求",
-                        "required_evidence": "供应商准入制度与采购审批要求",
-                        "recommended_tool": "search_knowledge",
-                        "query": f"{query} 供应商准入 采购审批 制度依据",
-                        "priority": priority,
-                    }
-                )
-
+        goal, raw_items = build_fallback_investigations(
+            query=query,
+            task_mode=task_mode,
+            retrieval_context=retrieval_context,
+        )
         allowed = {
             "inspect_supplier_profile",
             "inspect_contract_changes",
             "search_knowledge",
             "compare_evidence",
         }
-        return goal, LLMClient._validate_investigation_items(raw_items, allowed_tools=allowed, limit=6)
+        validated = LLMClient._validate_investigation_items(raw_items, allowed_tools=allowed, limit=6)
+        return goal, LLMClient._dedupe_investigation_plan(validated, task_mode=task_mode)
 
     @staticmethod
     def _fallback_investigation_action(
@@ -1667,97 +1239,11 @@ class LLMClient(LLMProvider):
         execution: dict[str, object],
         evidence_assessment: dict[str, object],
     ) -> dict[str, object]:
-        if str(execution.get("status", "error")) != "success":
-            return {
-                "status": "missing",
-                "rationale": "工具执行失败，尚未取得可验证证据。",
-                "evidence_gap": str(execution.get("output_summary") or "需要重新选择工具或调整查询"),
-            }
-
-        tool_name = str(execution.get("tool_name", ""))
-        output = dict(execution.get("output", {}))
-        if tool_name == "search_knowledge":
-            support_score = float(evidence_assessment.get("support_score", 0.0) or 0.0)
-            citation_ids = list(evidence_assessment.get("citation_ids", []))
-            available_citation_count = int(evidence_assessment.get("available_citation_count", 0) or 0)
-            evidence_titles = {str(item) for item in evidence_assessment.get("document_titles", [])}
-            available_titles = {str(item) for item in evidence_assessment.get("available_citation_titles", [])}
-            selected_titles = {str(item) for item in output.get("selected_titles", []) if str(item)}
-            lexical_support = (
-                bool(citation_ids)
-                and available_citation_count > 0
-                and bool(evidence_titles.intersection(available_titles))
-                and support_score >= 0.12
-            )
-            semantic_support = (
-                int(output.get("retrieved_count", 0) or 0) > 0
-                and available_citation_count > 0
-                and bool(selected_titles.intersection(available_titles))
-            )
-            supported = lexical_support or semantic_support
-            return {
-                "status": "supported" if supported else "missing",
-                "rationale": (
-                    (
-                        f"检索证据与调查问题的词面支持分为 {support_score:.2f}。"
-                        if lexical_support
-                        else "语义检索返回的首选文档已进入可引用证据集。"
-                    )
-                    if supported
-                    else "检索结果未直接覆盖调查问题所需证据。"
-                ),
-                "evidence_gap": "" if supported else str(investigation.get("required_evidence") or "直接制度依据"),
-            }
-        if tool_name == "inspect_supplier_profile":
-            missing_materials = [str(item).strip().lower() for item in output.get("missing_materials", [])]
-            investigation_text = " ".join(
-                [
-                    str(investigation.get("question", "")),
-                    str(investigation.get("required_evidence", "")),
-                ]
-            ).lower()
-            known_missing = any(item and item in investigation_text for item in missing_materials)
-            if known_missing:
-                return {
-                    "status": "blocked",
-                    "rationale": "项目上下文已明确该项材料缺失，重复读取供应商画像无法补齐原始材料。",
-                    "evidence_gap": "需要供应商或人工补充原始材料",
-                }
-            observed = bool(output.get("fact_count") or output.get("risk_signals") or output.get("missing_materials"))
-            return {
-                "status": "supported" if observed else "blocked",
-                "rationale": (
-                    "已读取与调查项相关的供应商事实与缺口。"
-                    if observed
-                    else "供应商事实为空，或该工具与调查证据类型不匹配。"
-                ),
-                "evidence_gap": "" if observed else "相关供应商画像、风险信号或材料清单",
-            }
-        if tool_name == "inspect_contract_changes":
-            observed = bool(
-                output.get("difference_count") or output.get("clause_descriptions") or output.get("contract_snippets")
-            )
-            return {
-                "status": "supported" if observed else "blocked",
-                "rationale": (
-                    "已读取与调查项相关的合同差异或条款片段。"
-                    if observed
-                    else "合同差异为空，或该工具与调查证据类型不匹配。"
-                ),
-                "evidence_gap": "" if observed else "相关合同原文、标准模板或差异摘要",
-            }
-        if tool_name == "compare_evidence":
-            skipped = bool(output.get("skipped"))
-            return {
-                "status": "missing" if skipped else "supported",
-                "rationale": "可比较文档不足。" if skipped else "已完成跨文档条款与风险对比。",
-                "evidence_gap": "至少两份可比较文档" if skipped else "",
-            }
-        return {
-            "status": "missing",
-            "rationale": "工具输出尚不能证明调查问题已解决。",
-            "evidence_gap": str(investigation.get("required_evidence") or "直接证据"),
-        }
+        return ObservationPolicy().evaluate(
+            investigation=investigation,
+            execution=execution,
+            evidence_assessment=evidence_assessment,
+        )
 
     @staticmethod
     def _clamp_float(value: object, *, default: float) -> float:
@@ -1855,63 +1341,11 @@ class LLMClient(LLMProvider):
 
     @staticmethod
     def _task_defaults(task_mode: str) -> dict[str, list[str]]:
-        if task_mode == "procurement_fit_review":
-            return {
-                "source_type_hints": ["faq_csv", "markdown", "text"],
-                "document_hints": ["采购核心", "供应商准入", "采购审批矩阵", "安全评审"],
-                "domain_labels": ["procurement", "vendor_fit"],
-            }
-        if task_mode == "legal_contract_review":
-            return {
-                "source_type_hints": ["markdown", "text"],
-                "document_hints": ["法务核心", "合同边界", "模板要求", "风险处理", "审查说明"],
-                "domain_labels": ["legal", "contract_review"],
-            }
-        return LLMClient._task_defaults("procurement_fit_review")
+        return task_defaults(task_mode)
 
     @staticmethod
     def _has_conflict(citations: list[Citation]) -> bool:
-        topics = (
-            ("责任上限", "责任限制", "赔偿上限"),
-            ("审计权", "审计"),
-            ("数据处理", "跨境", "处理目的"),
-            ("安全事件", "事件通知"),
-            ("分包", "子处理"),
-            ("终止", "解约"),
-            ("预算", "超预算"),
-        )
-        positive_markers = ("可以", "允许", "可在", "may", "can", "permitted")
-        negative_markers = ("不得", "不能", "禁止", "must not", "shall not", "not permitted")
-        for topic_markers in topics:
-            positive_citations: list[Citation] = []
-            negative_citations: list[Citation] = []
-            for citation in citations:
-                if any(
-                    marker in citation.document_title.lower() for marker in ("供应商回传", "对方版本", "counterparty")
-                ):
-                    continue
-                snippet = citation.snippet.lower()
-                if not any(marker in snippet for marker in topic_markers):
-                    continue
-                has_positive = any(marker in snippet for marker in positive_markers)
-                has_negative = any(marker in snippet for marker in negative_markers)
-                if has_positive and not has_negative:
-                    positive_citations.append(citation)
-                if has_negative and not has_positive:
-                    negative_citations.append(citation)
-            for positive in positive_citations:
-                for negative in negative_citations:
-                    if positive.document_title == negative.document_title:
-                        continue
-                    positive_tokens = set(tokenize_text(positive.snippet))
-                    negative_tokens = set(tokenize_text(negative.snippet))
-                    similarity = len(positive_tokens & negative_tokens) / max(
-                        min(len(positive_tokens), len(negative_tokens)),
-                        1,
-                    )
-                    if similarity >= 0.35:
-                        return True
-        return False
+        return CitationVerifier.has_conflict(citations)
 
     @staticmethod
     def _first_sentence(text: str) -> str:

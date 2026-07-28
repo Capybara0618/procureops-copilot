@@ -20,19 +20,18 @@ export const projectApi = {
   cancel: (projectId, reason) => postJson(`/projects/${projectId}/cancel`, { reason }),
   managerDecision: (projectId, decision, reason) =>
     postJson(`/projects/${projectId}/manager-decision`, { decision, reason }),
-  finalApprove: (projectId) => postJson(`/projects/${projectId}/final-approve`, { reason: "终审通过。" }),
   sign: (projectId) => postJson(`/projects/${projectId}/sign`, { reason: "签署完成。" }),
   addVendor: (projectId, payload) => postJson(`/projects/${projectId}/vendors`, payload),
   reviewVendor: (projectId, vendorId) =>
     postJson(`/projects/${projectId}/vendors/${vendorId}/review`, {
-      query: "请根据采购制度审查该供应商的材料完整性、数据风险和准入条件。",
+      focus_points: "",
       top_k: 6,
     }),
   selectVendor: (projectId, vendorId) =>
     postJson(`/projects/${projectId}/vendors/${vendorId}/select`, { reason: "采购人工确认该供应商。" }),
   legalReview: (projectId) =>
     postJson(`/projects/${projectId}/legal/review`, {
-      query: "请对比我方合同与供应商修改版，识别红线条款并给出引用依据。",
+      focus_points: "",
       top_k: 6,
     }),
   legalDecision: (projectId, decision, reason) =>

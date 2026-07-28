@@ -382,7 +382,6 @@ export function ProjectsPage({
         <div className="button-row">
           ${actions.has("manager_approve") ? html`<button className="btn primary" onClick=${() => run("approve", () => projectApi.managerDecision(detail.id, "approve", "同意进入采购寻源。"))}>通过</button>` : null}
           ${actions.has("manager_return") ? html`<button className="btn secondary" onClick=${() => run("return", () => projectApi.managerDecision(detail.id, "return", "请补充采购需求。"))}>退回</button>` : null}
-          ${actions.has("final_approve") ? html`<button className="btn primary" onClick=${() => run("final", () => projectApi.finalApprove(detail.id))}>终审通过</button>` : null}
         </div>
       </section>
     `;

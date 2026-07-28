@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from queue import Empty, Queue
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -19,19 +19,12 @@ from app.api.dependencies import (
 from app.schemas.auth import UserProfileRead
 from app.schemas.knowledge import IndexingTaskRead
 from app.schemas.project import (
-    ProcurementAgentExtractResult,
-    ProcurementAgentRunResult,
-    ProcurementAgentReviewRequest,
-    ProcurementAgentReviewResult,
-    ProjectArtifactCreate,
     ProjectArtifactPreviewRead,
     ProjectArtifactRead,
     ProjectArtifactUpdate,
     ProjectCancelRequest,
     ProjectCreate,
     ProjectDetailRead,
-    ProjectFinalApproveRequest,
-    ProjectFinalReturnRequest,
     ProjectLegalDecisionRequest,
     ProjectLegalReviewRequest,
     ProjectLegalReviewResult,
@@ -40,12 +33,12 @@ from app.schemas.project import (
     ProjectSignRequest,
     ProjectSubmitRequest,
     ProjectSummaryRead,
-    ProjectTaskCreate,
     ProjectTaskRead,
     ProjectTaskUpdate,
     ProjectTimelineEvent,
     ProjectUpdate,
     ProjectWithdrawRequest,
+    SupplierMaterialExtractionResult,
     VendorCandidateCreate,
     VendorCandidateRead,
     VendorReviewRequest,
@@ -278,23 +271,6 @@ def manager_decision(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/{project_id}/tasks", response_model=ProjectTaskRead)
-def create_task(
-    project_id: str,
-    payload: ProjectTaskCreate,
-    db: Session = Depends(get_db),
-    project_service: ProjectService = Depends(get_project_service),
-    current_user: UserProfileRead = Depends(get_current_user),
-) -> ProjectTaskRead:
-    try:
-        project_service.assert_can_work_on_current_stage(db, project_id, current_user)
-        return project_service.create_task(db, project_id, payload)
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-
 @router.patch("/{project_id}/tasks/{task_id}", response_model=ProjectTaskRead)
 def update_task(
     project_id: str,
@@ -521,37 +497,15 @@ def create_vendor(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/{project_id}/procurement-agent-review", response_model=ProcurementAgentReviewResult)
-def procurement_agent_review(
-    project_id: str,
-    payload: ProcurementAgentReviewRequest,
-    db: Session = Depends(get_db),
-    project_service: ProjectService = Depends(get_project_service),
-    current_user: UserProfileRead = Depends(get_current_user),
-) -> ProcurementAgentReviewResult:
-    try:
-        project_service.assert_can_manage_stage(db, project_id, current_user, "review_vendor")
-        return project_service.procurement_agent_review(
-            db,
-            project_id,
-            payload.model_copy(update={"user_role": current_user.role}),
-            current_user=current_user,
-        )
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@router.post("/{project_id}/procurement-agent-extract", response_model=ProcurementAgentExtractResult)
-async def procurement_agent_extract(
+@router.post("/{project_id}/supplier-materials/extract", response_model=SupplierMaterialExtractionResult)
+async def extract_supplier_materials(
     project_id: str,
     files: list[UploadFile] = File(...),
     db: Session = Depends(get_db),
     project_service: ProjectService = Depends(get_project_service),
     ingestion_service: IngestionService = Depends(get_ingestion_service),
     current_user: UserProfileRead = Depends(get_current_user),
-) -> ProcurementAgentExtractResult:
+) -> SupplierMaterialExtractionResult:
     try:
         project_service.assert_can_manage_stage(db, project_id, current_user, "add_vendor")
         uploaded_files = []
@@ -564,39 +518,6 @@ async def procurement_agent_extract(
             db,
             project_id,
             uploaded_files=uploaded_files,
-            current_user=current_user,
-        )
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@router.post("/{project_id}/procurement-agent-run", response_model=ProcurementAgentRunResult)
-async def procurement_agent_run(
-    project_id: str,
-    files: list[UploadFile] = File(...),
-    focus_points: str = Form(""),
-    top_k: int = Form(6),
-    db: Session = Depends(get_db),
-    project_service: ProjectService = Depends(get_project_service),
-    ingestion_service: IngestionService = Depends(get_ingestion_service),
-    current_user: UserProfileRead = Depends(get_current_user),
-) -> ProcurementAgentRunResult:
-    try:
-        project_service.assert_can_manage_stage(db, project_id, current_user, "review_vendor")
-        uploaded_files = []
-        for item in files:
-            if item.filename:
-                content = await item.read()
-                ingestion_service.validate_upload(item.filename, content)
-                uploaded_files.append((item.filename, content))
-        return project_service.procurement_agent_run_from_materials(
-            db,
-            project_id,
-            uploaded_files=uploaded_files,
-            focus_points=focus_points,
-            top_k=top_k,
             current_user=current_user,
         )
     except PermissionError as exc:
@@ -620,7 +541,8 @@ def review_vendor(
             db,
             project_id,
             vendor_id,
-            payload.model_copy(update={"user_role": current_user.role}),
+            payload,
+            current_user=current_user,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -643,30 +565,14 @@ def select_vendor(
             db,
             project_id,
             vendor_id,
-            payload.model_copy(update={"actor_role": current_user.role}),
+            payload,
+            current_user=current_user,
         )
         return project_service.get_project_detail_for_user(db, detail.id, current_user)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@router.post("/{project_id}/artifacts", response_model=ProjectArtifactRead)
-def create_artifact(
-    project_id: str,
-    payload: ProjectArtifactCreate,
-    db: Session = Depends(get_db),
-    project_service: ProjectService = Depends(get_project_service),
-    current_user: UserProfileRead = Depends(get_current_user),
-) -> ProjectArtifactRead:
-    try:
-        project_service.assert_can_work_on_current_stage(db, project_id, current_user)
-        return project_service.create_artifact(db, project_id, payload)
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.patch("/{project_id}/artifacts/{artifact_id}", response_model=ProjectArtifactRead)
@@ -700,7 +606,8 @@ def legal_review(
         return project_service.legal_review(
             db,
             project_id,
-            payload.model_copy(update={"user_role": current_user.role}),
+            payload,
+            current_user=current_user,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -724,77 +631,6 @@ def legal_decision(
             "legal_approve" if payload.decision == "approve" else "return_to_procurement",
         )
         detail = project_service.legal_decision(
-            db,
-            project_id,
-            payload.model_copy(update={"actor_role": current_user.role}),
-        )
-        return project_service.get_project_detail_for_user(db, detail.id, current_user)
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@router.post("/{project_id}/return-to-procurement", response_model=ProjectDetailRead)
-def return_to_procurement(
-    project_id: str,
-    payload: ProjectWithdrawRequest,
-    db: Session = Depends(get_db),
-    project_service: ProjectService = Depends(get_project_service),
-    current_user: UserProfileRead = Depends(get_current_user),
-) -> ProjectDetailRead:
-    try:
-        project_service.assert_can_manage_stage(db, project_id, current_user, "return_to_procurement")
-        detail = project_service.legal_decision(
-            db,
-            project_id,
-            ProjectLegalDecisionRequest(decision="return", actor_role=current_user.role, reason=payload.reason),
-        )
-        return project_service.get_project_detail_for_user(db, detail.id, current_user)
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@router.post("/{project_id}/final-approve", response_model=ProjectDetailRead)
-def final_approve(
-    project_id: str,
-    payload: ProjectFinalApproveRequest,
-    db: Session = Depends(get_db),
-    project_service: ProjectService = Depends(get_project_service),
-    current_user: UserProfileRead = Depends(get_current_user),
-) -> ProjectDetailRead:
-    try:
-        project_service.assert_can_manage_stage(db, project_id, current_user, "final_approve")
-        detail = project_service.final_approve(
-            db,
-            project_id,
-            payload.model_copy(update={"actor_role": current_user.role}),
-        )
-        return project_service.get_project_detail_for_user(db, detail.id, current_user)
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@router.post("/{project_id}/final-return", response_model=ProjectDetailRead)
-def final_return(
-    project_id: str,
-    payload: ProjectFinalReturnRequest,
-    db: Session = Depends(get_db),
-    project_service: ProjectService = Depends(get_project_service),
-    current_user: UserProfileRead = Depends(get_current_user),
-) -> ProjectDetailRead:
-    try:
-        project_service.assert_can_manage_stage(
-            db,
-            project_id,
-            current_user,
-            "final_return_legal" if payload.target_stage == "legal_review" else "final_return_procurement",
-        )
-        detail = project_service.final_return(
             db,
             project_id,
             payload.model_copy(update={"actor_role": current_user.role}),

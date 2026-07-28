@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm.exc import StaleDataError
 
-from app.models.entities import ProcurementProject
+from app.models.entities import AgentReview, ProcurementProject, TraceRecord
 
 
 def make_pdf_bytes(text: str) -> bytes:
@@ -180,6 +180,43 @@ def complete_current_stage(client, headers, project):
     return get_project(client, headers, project_id)
 
 
+def upload_legal_contract_bundle(client, headers, project):
+    project_id = project["id"]
+    contract_text = {
+        "our_procurement_contract": (
+            "Our Contract\nLiability cap is 12 months. Audit rights are retained. "
+            "Security incidents must be reported within 24 hours."
+        ),
+        "counterparty_redline_contract": (
+            "Counterparty Redline\nLiability cap is limited to 3 months. Audit rights are removed. "
+            "Security incident notice has no fixed deadline."
+        ),
+    }
+    for artifact in project["artifacts"]:
+        if artifact["artifact_type"] not in contract_text:
+            continue
+        response = client.post(
+            f"/projects/{project_id}/artifacts/{artifact['id']}/upload",
+            headers=headers,
+            files={
+                "file": (
+                    f"{artifact['artifact_type']}.pdf",
+                    make_pdf_bytes(contract_text[artifact["artifact_type"]]),
+                    "application/pdf",
+                )
+            },
+        )
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        task = client.get(
+            f"/projects/{project_id}/artifacts/{artifact['id']}/upload-tasks/{payload['indexing_task_id']}",
+            headers=headers,
+        )
+        assert task.status_code == 200, task.text
+        assert task.json()["status"] == "indexed"
+    return get_project(client, headers, project_id)
+
+
 def reach_procurement_stage(client, auth_headers):
     business_headers = auth_headers("business")
     manager_headers = auth_headers("manager")
@@ -209,14 +246,135 @@ def reach_procurement_stage(client, auth_headers):
             "vendor_name": "AlphaDesk",
             "source_platform": "官网",
             "source_url": "https://example.com/alpha-desk",
+            "contact_email": "security@alpha-desk.example.com",
             "profile_summary": "Customer support SaaS candidate.",
-            "procurement_notes": "Primary candidate.",
+            "procurement_notes": "Primary candidate for customer support and ticket collaboration.",
+            "handles_company_data": True,
+            "requires_system_integration": True,
+            "data_processing_description": "DPA covers processing purpose, scope, deletion and privacy obligations.",
+            "integration_description": "API data flow, least privilege and mainland China hosting region are documented.",
+            "security_compliance_description": "Security questionnaire, ISO27001, encryption and 24-hour incident notification are provided.",
             "quoted_amount": 1200000,
         },
     )
     assert vendor.status_code == 200, vendor.text
     project = get_project(client, procurement_headers, project_id)
     return project, business_headers, manager_headers, procurement_headers
+
+
+def test_vendor_selection_requires_current_review_or_explicit_override(client, auth_headers):
+    project, _business_headers, _manager_headers, procurement_headers = reach_procurement_stage(client, auth_headers)
+    project_id = project["id"]
+    vendor_id = project["vendors"][0]["id"]
+
+    blocked = client.post(
+        f"/projects/{project_id}/vendors/{vendor_id}/select",
+        headers=procurement_headers,
+        json={"reason": "尚未执行审查。"},
+    )
+    assert blocked.status_code == 400, blocked.text
+    assert "最新输入" in blocked.text
+
+    overridden = client.post(
+        f"/projects/{project_id}/vendors/{vendor_id}/select",
+        headers=procurement_headers,
+        json={"reason": "紧急采购，由采购负责人承担风险。", "override_review": True},
+    )
+    assert overridden.status_code == 200, overridden.text
+    assert overridden.json()["current_stage"] == "legal_review"
+    assert any(
+        item["decision_type"] == "procurement_review_override"
+        for item in overridden.json()["decisions"]
+    )
+
+
+def test_procurement_review_becomes_stale_when_policy_version_changes(client, auth_headers):
+    project, _business_headers, _manager_headers, procurement_headers = reach_procurement_stage(client, auth_headers)
+    project_id = project["id"]
+    vendor_id = project["vendors"][0]["id"]
+
+    review = client.post(
+        f"/projects/{project_id}/vendors/{vendor_id}/review",
+        headers=procurement_headers,
+        json={"top_k": 5},
+    )
+    assert review.status_code == 200, review.text
+
+    admin_headers = auth_headers("admin")
+    updated_policy = client.post(
+        "/knowledge/upload",
+        headers=admin_headers,
+        files={
+            "file": (
+                "采购核心-供应商准入办法.md",
+                "# 供应商准入办法\n\n新版本增加持续监控与年度复核要求。".encode(),
+                "text/markdown",
+            )
+        },
+        data={"allowed_roles": "employee,procurement,admin", "tags": "sample"},
+    )
+    assert updated_policy.status_code == 200, updated_policy.text
+    task = client.get(f"/knowledge/tasks/{updated_policy.json()['task_id']}", headers=admin_headers)
+    assert task.status_code == 200, task.text
+    assert task.json()["status"] == "indexed"
+
+    stale = client.post(
+        f"/projects/{project_id}/vendors/{vendor_id}/select",
+        headers=procurement_headers,
+        json={"reason": "尝试沿用旧制度版本的结论。"},
+    )
+    assert stale.status_code == 400, stale.text
+    assert "最新输入" in stale.text
+
+
+def test_procurement_precheck_persists_an_honest_deterministic_trace(client, auth_headers):
+    project, _business_headers, _manager_headers, procurement_headers = reach_procurement_stage(
+        client,
+        auth_headers,
+    )
+    project_id = project["id"]
+    incomplete_vendor = client.post(
+        f"/projects/{project_id}/vendors",
+        headers=procurement_headers,
+        json={"vendor_name": "Incomplete Vendor"},
+    )
+    assert incomplete_vendor.status_code == 200, incomplete_vendor.text
+    vendor_id = incomplete_vendor.json()["id"]
+
+    review = client.post(
+        f"/projects/{project_id}/vendors/{vendor_id}/review",
+        headers=procurement_headers,
+        json={"top_k": 5},
+    )
+    assert review.status_code == 200, review.text
+    payload = review.json()["review"]
+    assert payload["next_action"] == "collect_info"
+    assert payload["trace_id"]
+    assert payload["debug_summary"]["execution_mode"] == {
+        "kind": "deterministic_business_gate",
+        "source": "procurement_material_precheck",
+        "agent_workflow_executed": False,
+    }
+
+    trace = client.get(
+        f"/trace/{payload['trace_id']}",
+        headers=auth_headers("admin"),
+    )
+    assert trace.status_code == 200, trace.text
+    trace_payload = trace.json()
+    assert trace_payload["final_answer"] == payload["answer"]
+    with client.app.state.container.session_factory() as db:
+        persisted_trace = db.get(TraceRecord, payload["trace_id"])
+        agent_review = db.scalar(
+            select(AgentReview).where(
+                AgentReview.project_id == project_id,
+                AgentReview.subject_id == vendor_id,
+            )
+        )
+    assert persisted_trace is not None
+    assert agent_review is not None
+    assert agent_review.trace_id == persisted_trace.trace_id
+    assert [step["node_name"] for step in trace_payload["steps"]] == ["确定性业务门禁"]
 
 
 def test_withdraw_and_manager_return_keep_project_history(client, auth_headers):
@@ -295,6 +453,7 @@ def test_withdraw_and_manager_return_keep_project_history(client, auth_headers):
 def test_multi_vendor_review_and_legal_return_to_procurement(client, auth_headers):
     project, _business_headers, _manager_headers, procurement_headers = reach_procurement_stage(client, auth_headers)
     legal_headers = auth_headers("legal")
+    admin_headers = auth_headers("admin")
     project_id = project["id"]
 
     create_vendor_response = client.post(
@@ -304,8 +463,11 @@ def test_multi_vendor_review_and_legal_return_to_procurement(client, auth_header
             "vendor_name": "ServiceNova",
             "source_platform": "企查查",
             "source_url": "https://example.com/service-nova",
+            "contact_email": "security@service-nova.example.com",
             "profile_summary": "候选供应商二",
-            "procurement_notes": "作为备选方案",
+            "procurement_notes": "作为备选方案；提供企业 SaaS 服务，不处理公司数据，也不接入内部系统。",
+            "security_compliance_description": "已提供基础安全控制和事件响应说明。",
+            "quoted_amount": 500000,
         },
     )
     assert create_vendor_response.status_code == 200, create_vendor_response.text
@@ -318,7 +480,7 @@ def test_multi_vendor_review_and_legal_return_to_procurement(client, auth_header
         f"/projects/{project_id}/vendors/{vendor_id}/review",
         headers=procurement_headers,
         json={
-            "query": "请判断这家公司是否适合作为供应商，并给出风险点。",
+            "focus_points": "重点判断供应商准入材料是否完整。",
             "top_k": 5,
         },
     )
@@ -326,9 +488,39 @@ def test_multi_vendor_review_and_legal_return_to_procurement(client, auth_header
     review_payload = review_response.json()
     assert review_payload["vendor"]["ai_review_trace_id"]
     assert review_payload["project"]["current_stage"] == "procurement_sourcing"
-    assert review_payload["assessment"]["review_kind"] == "vendor_onboarding"
+    assert review_payload["assessment"]["review_kind"] == "procurement_agent_review"
     assert review_payload["assessment"]["check_items"]
-    assert review_payload["vendor"]["structured_review"]["review_kind"] == "vendor_onboarding"
+    assert review_payload["vendor"]["structured_review"]["review_kind"] == "procurement_agent_review"
+    assert review_payload["review"]["debug_summary"]["investigation_plan"]
+    assert any(
+        call.get("canonical_tool_name") == "search_knowledge"
+        for call in review_payload["review"]["tool_calls"]
+    ), review_payload["review"]["tool_calls"]
+    assert review_payload["review"]["debug_summary"]["supplier_dossier"]["vendor_name"] == "ServiceNova"
+    procurement_trace = client.get(
+        f"/trace/{review_payload['review']['trace_id']}",
+        headers=admin_headers,
+    )
+    assert procurement_trace.status_code == 200, procurement_trace.text
+    procurement_trace_payload = procurement_trace.json()
+    assert procurement_trace_payload["final_answer"] == review_payload["review"]["answer"]
+    assert procurement_trace_payload["next_action"] == review_payload["review"]["next_action"]
+    assert procurement_trace_payload["debug_summary"]["response_enrichment"]["source"] == (
+        "procurement_project_review"
+    )
+    assert procurement_trace_payload["steps"][-1]["node_name"] == "项目响应同步"
+    procurement_session = client.get(
+        f"/chat/sessions/{review_payload['review']['session_id']}",
+        headers=procurement_headers,
+    )
+    assert procurement_session.status_code == 200, procurement_session.text
+    procurement_message = next(
+        item
+        for item in reversed(procurement_session.json()["messages"])
+        if item["trace_id"] == review_payload["review"]["trace_id"] and item["role"] == "assistant"
+    )
+    assert procurement_message["content"] == review_payload["review"]["answer"]
+    assert procurement_message["citations"] == review_payload["review"]["citations"]
 
     project = complete_current_stage(client, procurement_headers, get_project(client, procurement_headers, project_id))
     select_response = client.post(
@@ -340,6 +532,7 @@ def test_multi_vendor_review_and_legal_return_to_procurement(client, auth_header
     project = select_response.json()
     assert project["current_stage"] == "legal_review"
     assert project["selected_vendor_id"] == vendor_id
+    assert project["stages"][-1]["action"] == "select_vendor"
     assert project["legal_handoff"]["our_contract_status"] == "missing"
     assert project["legal_handoff"]["counterparty_contract_status"] == "missing"
 
@@ -479,22 +672,47 @@ def test_multi_vendor_review_and_legal_return_to_procurement(client, auth_header
     assert "clause_gaps" in legal_payload["assessment"]
     assert "evidence" in legal_payload["assessment"]
     assert legal_payload["project"]["latest_legal_review"]["review_kind"] == "legal_contract_review"
+    legal_trace = client.get(
+        f"/trace/{legal_payload['review']['trace_id']}",
+        headers=admin_headers,
+    )
+    assert legal_trace.status_code == 200, legal_trace.text
+    legal_trace_payload = legal_trace.json()
+    assert legal_trace_payload["final_answer"] == legal_payload["review"]["answer"]
+    assert legal_trace_payload["next_action"] == legal_payload["review"]["next_action"]
+    assert legal_trace_payload["debug_summary"]["response_enrichment"]["source"] == (
+        "legal_project_review"
+    )
+    assert legal_trace_payload["steps"][-1]["node_name"] == "项目响应同步"
+    legal_session = client.get(
+        f"/chat/sessions/{legal_payload['review']['session_id']}",
+        headers=legal_headers,
+    )
+    assert legal_session.status_code == 200, legal_session.text
+    legal_message = next(
+        item
+        for item in reversed(legal_session.json()["messages"])
+        if item["trace_id"] == legal_payload["review"]["trace_id"] and item["role"] == "assistant"
+    )
+    assert legal_message["content"] == legal_payload["review"]["answer"]
+    assert legal_message["citations"] == legal_payload["review"]["citations"]
 
     returned = client.post(
-        f"/projects/{project_id}/return-to-procurement",
+        f"/projects/{project_id}/legal-decision",
         headers=legal_headers,
-        json={"reason": "合同核心条款被弱化"},
+        json={"decision": "return", "reason": "合同核心条款被弱化"},
     )
     assert returned.status_code == 200, returned.text
 
     project = get_project(client, procurement_headers, project_id)
     assert project["current_stage"] == "procurement_sourcing"
     assert project["selected_vendor_id"] == ""
+    assert project["stages"][-1]["action"] == "return_to_procurement"
     rejected_vendor = next(vendor for vendor in project["vendors"] if vendor["id"] == vendor_id)
     assert rejected_vendor["status"] == "legal_rejected"
 
 
-def test_legal_detail_self_heals_missing_contract_artifacts(client, auth_headers):
+def test_legal_workspace_read_does_not_repair_or_commit_missing_artifacts(client, auth_headers):
     project, _business_headers, _manager_headers, procurement_headers = reach_procurement_stage(client, auth_headers)
     legal_headers = auth_headers("legal")
     project_id = project["id"]
@@ -507,7 +725,7 @@ def test_legal_detail_self_heals_missing_contract_artifacts(client, auth_headers
             "source_platform": "官网",
             "source_url": "https://example.com/morning-sail",
             "profile_summary": "团队协作软件服务商。",
-            "procurement_notes": "用于模拟旧项目进入法务后缺失合同卡片的场景。",
+            "procurement_notes": "用于验证查询路径不会修复或提交缺失合同卡片。",
         },
     )
     assert create_vendor_response.status_code == 200, create_vendor_response.text
@@ -525,7 +743,7 @@ def test_legal_detail_self_heals_missing_contract_artifacts(client, auth_headers
     select_response = client.post(
         f"/projects/{project_id}/vendors/{vendor_id}/select",
         headers=procurement_headers,
-        json={"reason": "进入法务审核。"},
+        json={"reason": "仅测试严格只读查询，显式覆盖采购结论。", "override_review": True},
     )
     assert select_response.status_code == 200, select_response.text
 
@@ -541,153 +759,29 @@ def test_legal_detail_self_heals_missing_contract_artifacts(client, auth_headers
         )
         db.commit()
 
-    healed_project = get_project(client, legal_headers, project_id)
-    legal_artifacts = [artifact for artifact in healed_project["artifacts"] if artifact["stage"] == "legal_review"]
+    project_after_read = get_project(client, legal_headers, project_id)
+    legal_artifacts = [
+        artifact
+        for artifact in project_after_read["artifacts"]
+        if artifact["stage"] == "legal_review"
+    ]
     artifact_types = {artifact["artifact_type"] for artifact in legal_artifacts}
-    assert "our_procurement_contract" in artifact_types
-    assert "counterparty_redline_contract" in artifact_types
-    healed_our_contract = next(
-        artifact for artifact in legal_artifacts if artifact["artifact_type"] == "our_procurement_contract"
-    )
-
-    upload_response = client.post(
-        f"/projects/{project_id}/artifacts/{healed_our_contract['id']}/upload",
-        headers=legal_headers,
-        files={
-            "file": (
-                "healed-our-contract.pdf",
-                make_pdf_bytes("Healed Contract\nThis upload should succeed."),
-                "application/pdf",
-            )
-        },
-    )
-    assert upload_response.status_code == 200, upload_response.text
-
-
-def test_legal_handoff_prefers_uploaded_contract_over_legacy_missing_artifact(client, auth_headers):
-    project, _business_headers, _manager_headers, procurement_headers = reach_procurement_stage(client, auth_headers)
-    legal_headers = auth_headers("legal")
-    project_id = project["id"]
-
-    project = get_project(client, procurement_headers, project_id)
-    vendor_id = project["vendors"][0]["id"]
-
-    review_response = client.post(
-        f"/projects/{project_id}/vendors/{vendor_id}/review",
-        headers=procurement_headers,
-        json={"query": "请完成一轮供应商审查。", "top_k": 5},
-    )
-    assert review_response.status_code == 200, review_response.text
-
-    select_response = client.post(
-        f"/projects/{project_id}/vendors/{vendor_id}/select",
-        headers=procurement_headers,
-        json={"reason": "进入法务审核。"},
-    )
-    assert select_response.status_code == 200, select_response.text
+    assert "our_procurement_contract" not in artifact_types
+    assert "counterparty_redline_contract" not in artifact_types
 
     with client.app.state.container.session_factory() as db:
-        from app.models.entities import ProcurementStage, ProjectArtifact
-
-        db.add(
-            ProjectArtifact(
-                project_id=project_id,
-                stage=ProcurementStage.legal_review.value,
-                artifact_type="standard_contract_dispatch",
-                title="旧版我方合同",
-                required=True,
-                document_id="",
-                linked_vendor_id=vendor_id,
-                direction="internal",
-                version_no=1,
-                status="missing",
-                notes="legacy missing artifact",
+        remaining = list(
+            db.scalars(
+                select(ProjectArtifact).where(
+                    ProjectArtifact.project_id == project_id,
+                    ProjectArtifact.stage == ProcurementStage.legal_review.value,
+                    ProjectArtifact.artifact_type.in_(
+                        ["our_procurement_contract", "counterparty_redline_contract"]
+                    ),
+                )
             )
         )
-        db.commit()
-
-    project = get_project(client, legal_headers, project_id)
-    our_contract = next(
-        artifact
-        for artifact in project["artifacts"]
-        if artifact["stage"] == "legal_review" and artifact["artifact_type"] == "our_procurement_contract"
-    )
-    upload_response = client.post(
-        f"/projects/{project_id}/artifacts/{our_contract['id']}/upload",
-        headers=legal_headers,
-        files={
-            "file": (
-                "our-procurement-contract.pdf",
-                make_pdf_bytes("Our Contract\nUploaded latest contract."),
-                "application/pdf",
-            )
-        },
-    )
-    assert upload_response.status_code == 200, upload_response.text
-
-    refreshed = get_project(client, legal_headers, project_id)
-    assert refreshed["legal_handoff"]["our_contract_status"] == "provided"
-    assert "法务审查缺少我方采购合同" not in refreshed["blocker_summary"]
-
-
-def test_procurement_agent_review_can_assess_unsaved_vendor_draft(client, auth_headers):
-    project, _business_headers, _manager_headers, procurement_headers = reach_procurement_stage(client, auth_headers)
-    project_id = project["id"]
-
-    review_response = client.post(
-        f"/projects/{project_id}/procurement-agent-review",
-        headers=procurement_headers,
-        json={
-            "vendor_name": "DataBridge Cloud",
-            "source_platform": "官网",
-            "source_url": "https://example.com/databridge",
-            "contact_email": "bd@databridge.example.com",
-            "profile_summary": "提供客服数据分析与工单协同能力，支持 SaaS 方式接入。",
-            "procurement_notes": "处理客户聊天记录、工单内容和附件，通过 API 对接内部客服系统，供应商提供加密和安全事件响应说明。",
-            "handles_company_data": True,
-            "requires_system_integration": True,
-            "quoted_amount": 820000,
-            "focus_points": "重点关注是否涉及客户数据处理以及是否需要补充供应商信息。",
-            "top_k": 5,
-        },
-    )
-    assert review_response.status_code == 200, review_response.text
-    payload = review_response.json()
-    assert payload["review"]["trace_id"]
-    assert payload["review"]["tool_calls"]
-    assert payload["assessment"]["review_kind"] == "procurement_agent_review"
-    assert payload["assessment"]["check_items"]
-    assert "供应商名称" in payload["generated_query"]
-
-
-def test_procurement_agent_review_collects_missing_supplier_info_with_policy_evidence(client, auth_headers):
-    project, _business_headers, _manager_headers, procurement_headers = reach_procurement_stage(client, auth_headers)
-    project_id = project["id"]
-
-    review_response = client.post(
-        f"/projects/{project_id}/procurement-agent-review",
-        headers=procurement_headers,
-        json={
-            "vendor_name": "DataBridge Cloud",
-            "source_platform": "官网",
-            "source_url": "https://example.com/databridge",
-            "profile_summary": "提供客服数据分析与工单协同能力，支持 SaaS 方式接入。",
-            "procurement_notes": "处理客户聊天记录和工单附件，通过 API 对接内部客服系统。",
-            "handles_company_data": True,
-            "requires_system_integration": True,
-            "quoted_amount": 820000,
-            "top_k": 5,
-        },
-    )
-
-    assert review_response.status_code == 200, review_response.text
-    payload = review_response.json()
-    assert payload["review"]["next_action"] == "collect_info"
-    assert payload["review"]["citations"]
-    assert all(item["document_title"] and item["snippet"] for item in payload["review"]["citations"])
-    assert payload["assessment"]["recommendation"] == "needs_required_info"
-    assert "供应商联系邮箱" in payload["assessment"]["missing_materials"]
-    assert any(item["tool_name"] == "check_required_info" for item in payload["review"]["tool_calls"])
+    assert remaining == []
 
 
 def test_procurement_material_upload_can_extract_vendor_draft(client, auth_headers):
@@ -695,7 +789,7 @@ def test_procurement_material_upload_can_extract_vendor_draft(client, auth_heade
     project_id = project["id"]
 
     extract_response = client.post(
-        f"/projects/{project_id}/procurement-agent-extract",
+        f"/projects/{project_id}/supplier-materials/extract",
         headers=procurement_headers,
         files=[
             (
@@ -724,49 +818,29 @@ def test_procurement_material_upload_can_extract_vendor_draft(client, auth_heade
     assert len(payload["extracted_materials"]) == 2
 
 
-def test_legal_approval_moves_directly_to_signing_and_archive_snapshot(client, auth_headers):
+def test_legal_approval_requires_current_agent_review(client, auth_headers):
     project, _business_headers, _manager_headers, procurement_headers = reach_procurement_stage(client, auth_headers)
     legal_headers = auth_headers("legal")
-    admin_headers = auth_headers("admin")
     project_id = project["id"]
     vendor_id = project["vendors"][0]["id"]
 
-    project = complete_current_stage(client, procurement_headers, project)
     select_response = client.post(
         f"/projects/{project_id}/vendors/{vendor_id}/select",
         headers=procurement_headers,
-        json={"reason": "进入法务"},
+        json={"reason": "验证法务新鲜度门禁。", "override_review": True},
     )
     assert select_response.status_code == 200, select_response.text
 
+    # A status-only update cannot substitute for uploaded/indexed contracts or
+    # an Agent review tied to their current versions.
     project = complete_current_stage(client, legal_headers, select_response.json())
     legal_approve = client.post(
         f"/projects/{project_id}/legal-decision",
         headers=legal_headers,
         json={"decision": "approve", "reason": "条款可接受"},
     )
-    assert legal_approve.status_code == 200, legal_approve.text
-
-    project = legal_approve.json()
-    assert project["current_stage"] == "signing"
-    assert any("签署" in item or "归档" in item for item in project["blocker_summary"])
-
-    project = complete_current_stage(client, admin_headers, get_project(client, admin_headers, project_id))
-    sign_response = client.post(
-        f"/projects/{project_id}/sign",
-        headers=admin_headers,
-        json={"reason": "完成签署"},
-    )
-    assert sign_response.status_code == 200, sign_response.text
-    project = sign_response.json()
-    assert project["current_stage"] == "completed"
-    assert project["status"] == "completed"
-    assert project["archives"]
-
-    timeline = client.get(f"/projects/{project_id}/timeline", headers=admin_headers)
-    assert timeline.status_code == 200, timeline.text
-    items = timeline.json()
-    assert any(item["kind"] == "archive" for item in items)
+    assert legal_approve.status_code == 400, legal_approve.text
+    assert "法务 Agent 审查" in legal_approve.text
 
 
 def test_signing_cancel_flow_preserves_latest_legal_review(client, auth_headers):
@@ -776,7 +850,12 @@ def test_signing_cancel_flow_preserves_latest_legal_review(client, auth_headers)
     project_id = project["id"]
     vendor_id = project["vendors"][0]["id"]
 
-    project = complete_current_stage(client, procurement_headers, project)
+    procurement_review = client.post(
+        f"/projects/{project_id}/vendors/{vendor_id}/review",
+        headers=procurement_headers,
+        json={"top_k": 5},
+    )
+    assert procurement_review.status_code == 200, procurement_review.text
     select_response = client.post(
         f"/projects/{project_id}/vendors/{vendor_id}/select",
         headers=procurement_headers,
@@ -784,7 +863,7 @@ def test_signing_cancel_flow_preserves_latest_legal_review(client, auth_headers)
     )
     assert select_response.status_code == 200, select_response.text
 
-    project = complete_current_stage(client, legal_headers, select_response.json())
+    project = upload_legal_contract_bundle(client, legal_headers, select_response.json())
     legal_review = client.post(
         f"/projects/{project_id}/legal/review",
         headers=legal_headers,
@@ -816,3 +895,111 @@ def test_signing_cancel_flow_preserves_latest_legal_review(client, auth_headers)
     cancelled_project = cancel_response.json()
     assert cancelled_project["status"] == "cancelled"
     assert cancelled_project["allowed_actions"] == []
+
+
+def test_signing_completion_records_the_canonical_action(client, auth_headers):
+    project, _business_headers, _manager_headers, procurement_headers = reach_procurement_stage(client, auth_headers)
+    legal_headers = auth_headers("legal")
+    admin_headers = auth_headers("admin")
+    project_id = project["id"]
+    vendor_id = project["vendors"][0]["id"]
+
+    procurement_review = client.post(
+        f"/projects/{project_id}/vendors/{vendor_id}/review",
+        headers=procurement_headers,
+        json={"top_k": 5},
+    )
+    assert procurement_review.status_code == 200, procurement_review.text
+    selected = client.post(
+        f"/projects/{project_id}/vendors/{vendor_id}/select",
+        headers=procurement_headers,
+        json={"reason": "进入法务"},
+    )
+    assert selected.status_code == 200, selected.text
+
+    project = upload_legal_contract_bundle(client, legal_headers, selected.json())
+    legal_review = client.post(
+        f"/projects/{project_id}/legal/review",
+        headers=legal_headers,
+        json={"top_k": 5},
+    )
+    assert legal_review.status_code == 200, legal_review.text
+    legal_approve = client.post(
+        f"/projects/{project_id}/legal-decision",
+        headers=legal_headers,
+        json={"decision": "approve", "reason": "条款可接受"},
+    )
+    assert legal_approve.status_code == 200, legal_approve.text
+
+    project = complete_current_stage(client, admin_headers, legal_approve.json())
+    signed = client.post(
+        f"/projects/{project_id}/sign",
+        headers=admin_headers,
+        json={"reason": "签署归档完成"},
+    )
+    assert signed.status_code == 200, signed.text
+    completed = signed.json()
+    assert completed["current_stage"] == "completed"
+    assert completed["stages"][-1]["action"] == "sign"
+
+
+def test_legal_review_becomes_stale_after_contract_reupload(client, auth_headers):
+    project, _business_headers, _manager_headers, procurement_headers = reach_procurement_stage(client, auth_headers)
+    legal_headers = auth_headers("legal")
+    project_id = project["id"]
+    vendor_id = project["vendors"][0]["id"]
+
+    procurement_review = client.post(
+        f"/projects/{project_id}/vendors/{vendor_id}/review",
+        headers=procurement_headers,
+        json={"top_k": 5},
+    )
+    assert procurement_review.status_code == 200, procurement_review.text
+    selected = client.post(
+        f"/projects/{project_id}/vendors/{vendor_id}/select",
+        headers=procurement_headers,
+        json={"reason": "进入法务审查。"},
+    )
+    assert selected.status_code == 200, selected.text
+
+    project = upload_legal_contract_bundle(client, legal_headers, selected.json())
+    legal_review = client.post(
+        f"/projects/{project_id}/legal/review",
+        headers=legal_headers,
+        json={"top_k": 5},
+    )
+    assert legal_review.status_code == 200, legal_review.text
+
+    redline = next(
+        artifact
+        for artifact in project["artifacts"]
+        if artifact["artifact_type"] == "counterparty_redline_contract"
+    )
+    replacement = client.post(
+        f"/projects/{project_id}/artifacts/{redline['id']}/upload",
+        headers=legal_headers,
+        files={
+            "file": (
+                "counterparty_redline_contract.pdf",
+                make_pdf_bytes(
+                    "Counterparty Redline v2\nLiability is now capped at one month and all audit rights are removed."
+                ),
+                "application/pdf",
+            )
+        },
+    )
+    assert replacement.status_code == 200, replacement.text
+    task = client.get(
+        f"/projects/{project_id}/artifacts/{redline['id']}/upload-tasks/{replacement.json()['indexing_task_id']}",
+        headers=legal_headers,
+    )
+    assert task.status_code == 200, task.text
+    assert task.json()["status"] == "indexed"
+
+    stale_approval = client.post(
+        f"/projects/{project_id}/legal-decision",
+        headers=legal_headers,
+        json={"decision": "approve", "reason": "尝试沿用旧合同审查。"},
+    )
+    assert stale_approval.status_code == 400, stale_approval.text
+    assert "合同版本" in stale_approval.text

@@ -13,19 +13,12 @@ from app.repositories.project_repository import ProjectRepository
 from app.schemas.auth import UserProfileRead
 from app.schemas.chat import QueryResponse
 from app.schemas.project import (
-    ProcurementAgentExtractResult,
-    ProcurementAgentRunResult,
-    ProcurementAgentReviewRequest,
-    ProcurementAgentReviewResult,
-    ProjectArtifactCreate,
     ProjectArtifactPreviewRead,
     ProjectArtifactRead,
     ProjectArtifactUpdate,
     ProjectCancelRequest,
     ProjectCreate,
     ProjectDetailRead,
-    ProjectFinalApproveRequest,
-    ProjectFinalReturnRequest,
     ProjectLegalDecisionRequest,
     ProjectLegalReviewRequest,
     ProjectLegalReviewResult,
@@ -34,13 +27,13 @@ from app.schemas.project import (
     ProjectSignRequest,
     ProjectSubmitRequest,
     ProjectSummaryRead,
-    ProjectTaskCreate,
     ProjectTaskRead,
     ProjectTaskUpdate,
     ProjectTimelineEvent,
     ProjectUpdate,
     ProjectWithdrawRequest,
     StructuredReviewRead,
+    SupplierMaterialExtractionResult,
     VendorCandidateCreate,
     VendorCandidateRead,
     VendorReviewRequest,
@@ -97,7 +90,6 @@ class ProjectService:
             read_procurement_session=self.procurement.read_material_session,
             serialize_vendor=self.procurement.serialize_vendor,
             serialize_decision=self.legal.serialize_decision,
-            sync_legal_review_handoff_state=self.legal.sync_handoff_state,
         )
         self.commands = ProjectCommandService(
             repository=repository,
@@ -222,9 +214,6 @@ class ProjectService:
     ) -> ProjectDetailRead:
         return self.commands.manager_decision(db, project_id, payload)
 
-    def create_task(self, db: Session, project_id: str, payload: ProjectTaskCreate) -> ProjectTaskRead:
-        return self.workspace.create_task(db, project_id, payload)
-
     def update_task(self, db: Session, project_id: str, task_id: str, payload: ProjectTaskUpdate) -> ProjectTaskRead:
         return self.workspace.update_task(db, project_id, task_id, payload)
 
@@ -234,9 +223,21 @@ class ProjectService:
         return self.procurement.create_vendor_candidate(db, project_id, payload)
 
     def review_vendor(
-        self, db: Session, project_id: str, vendor_id: str, payload: VendorReviewRequest
+        self,
+        db: Session,
+        project_id: str,
+        vendor_id: str,
+        payload: VendorReviewRequest,
+        *,
+        current_user: UserProfileRead,
     ) -> VendorReviewResult:
-        return self.procurement.review_vendor(db, project_id, vendor_id, payload)
+        return self.procurement.review_vendor(
+            db,
+            project_id,
+            vendor_id,
+            payload,
+            current_user=current_user,
+        )
 
     def extract_procurement_vendor_materials(
         self,
@@ -245,39 +246,10 @@ class ProjectService:
         *,
         uploaded_files: list[tuple[str, bytes]],
         current_user: UserProfileRead,
-    ) -> ProcurementAgentExtractResult:
+    ) -> SupplierMaterialExtractionResult:
         return self.procurement.extract_procurement_vendor_materials(
             db, project_id, uploaded_files=uploaded_files, current_user=current_user
         )
-
-    def procurement_agent_run_from_materials(
-        self,
-        db: Session,
-        project_id: str,
-        *,
-        uploaded_files: list[tuple[str, bytes]],
-        focus_points: str,
-        top_k: int,
-        current_user: UserProfileRead,
-    ) -> ProcurementAgentRunResult:
-        return self.procurement.procurement_agent_run_from_materials(
-            db,
-            project_id,
-            uploaded_files=uploaded_files,
-            focus_points=focus_points,
-            top_k=top_k,
-            current_user=current_user,
-        )
-
-    def procurement_agent_review(
-        self,
-        db: Session,
-        project_id: str,
-        payload: ProcurementAgentReviewRequest,
-        *,
-        current_user: UserProfileRead,
-    ) -> ProcurementAgentReviewResult:
-        return self.procurement.procurement_agent_review(db, project_id, payload, current_user=current_user)
 
     def run_procurement_benchmark_review(
         self,
@@ -293,12 +265,21 @@ class ProjectService:
         )
 
     def select_vendor(
-        self, db: Session, project_id: str, vendor_id: str, payload: VendorSelectRequest
+        self,
+        db: Session,
+        project_id: str,
+        vendor_id: str,
+        payload: VendorSelectRequest,
+        *,
+        current_user: UserProfileRead,
     ) -> ProjectDetailRead:
-        return self.procurement.select_vendor(db, project_id, vendor_id, payload)
-
-    def create_artifact(self, db: Session, project_id: str, payload: ProjectArtifactCreate) -> ProjectArtifactRead:
-        return self.workspace.create_artifact(db, project_id, payload)
+        return self.procurement.select_vendor(
+            db,
+            project_id,
+            vendor_id,
+            payload,
+            current_user=current_user,
+        )
 
     def get_artifact(self, db: Session, project_id: str, artifact_id: str) -> ProjectArtifact | None:
         return self.workspace.get_artifact(db, project_id, artifact_id)
@@ -312,18 +293,17 @@ class ProjectService:
         return self.workspace.get_artifact_preview(db, project_id, artifact_id)
 
     def legal_review(
-        self, db: Session, project_id: str, payload: ProjectLegalReviewRequest
+        self,
+        db: Session,
+        project_id: str,
+        payload: ProjectLegalReviewRequest,
+        *,
+        current_user: UserProfileRead,
     ) -> ProjectLegalReviewResult:
-        return self.legal.legal_review(db, project_id, payload)
+        return self.legal.legal_review(db, project_id, payload, current_user=current_user)
 
     def legal_decision(self, db: Session, project_id: str, payload: ProjectLegalDecisionRequest) -> ProjectDetailRead:
         return self.commands.legal_decision(db, project_id, payload)
-
-    def final_approve(self, db: Session, project_id: str, payload: ProjectFinalApproveRequest) -> ProjectDetailRead:
-        return self.commands.final_approve(db, project_id, payload)
-
-    def final_return(self, db: Session, project_id: str, payload: ProjectFinalReturnRequest) -> ProjectDetailRead:
-        return self.commands.final_return(db, project_id, payload)
 
     def cancel_project(self, db: Session, project_id: str, payload: ProjectCancelRequest) -> ProjectDetailRead:
         return self.commands.cancel_project(db, project_id, payload)
@@ -362,8 +342,6 @@ class ProjectService:
         if not self._can_view_project(db, current_user, project):
             raise PermissionError("Project is not visible to the current account.")
         allowed_roles = {project.current_owner_role}
-        if project.current_stage == ProcurementStage.final_approval.value:
-            allowed_roles.add("admin")
         if project.current_stage == ProcurementStage.manager_review.value and current_user.role == "business":
             allowed_roles.add("business")
         if current_user.role not in allowed_roles:

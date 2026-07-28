@@ -47,5 +47,26 @@ def bootstrap_interval(
     return percentile(estimates, 0.025), percentile(estimates, 0.975)
 
 
+def cluster_bootstrap_interval(
+    clusters: Sequence[Sequence[float]],
+    *,
+    samples: int = 2000,
+    seed: int = 20260715,
+) -> tuple[float, float]:
+    """Bootstrap whole scenario families so query variants are not treated as independent."""
+    source = [[float(value) for value in cluster] for cluster in clusters if cluster]
+    if not source:
+        return 0.0, 0.0
+    if samples < 100:
+        raise ValueError("samples must be at least 100")
+    randomizer = random.Random(seed)
+    estimates: list[float] = []
+    for _ in range(samples):
+        sampled = [source[randomizer.randrange(len(source))] for _ in source]
+        flattened = [value for cluster in sampled for value in cluster]
+        estimates.append(sum(flattened) / len(flattened))
+    return percentile(estimates, 0.025), percentile(estimates, 0.975)
+
+
 def rounded_interval(interval: tuple[float, float], *, digits: int = 4) -> list[float]:
     return [round(interval[0], digits), round(interval[1], digits)]

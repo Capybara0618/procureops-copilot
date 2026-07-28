@@ -42,7 +42,7 @@ PROJECT_TRANSITIONS: tuple[ProjectTransition, ...] = (
     ),
     ProjectTransition(
         ProcurementStage.procurement_sourcing,
-        "vendor_select",
+        "select_vendor",
         ProcurementStage.legal_review,
         ("procurement",),
     ),
@@ -54,41 +54,33 @@ PROJECT_TRANSITIONS: tuple[ProjectTransition, ...] = (
     ),
     ProjectTransition(
         ProcurementStage.legal_review,
-        "legal_return",
+        "return_to_procurement",
         ProcurementStage.procurement_sourcing,
         ("legal",),
     ),
     ProjectTransition(
-        ProcurementStage.final_approval,
-        "final_approve",
         ProcurementStage.signing,
-        ("manager",),
-    ),
-    ProjectTransition(
-        ProcurementStage.final_approval,
-        "final_return",
-        ProcurementStage.legal_review,
-        ("manager",),
-    ),
-    ProjectTransition(
-        ProcurementStage.final_approval,
-        "final_return",
-        ProcurementStage.procurement_sourcing,
-        ("manager",),
-    ),
-    ProjectTransition(
-        ProcurementStage.final_approval,
-        "legacy_final_approval_to_signing",
-        ProcurementStage.signing,
-        ("admin",),
-    ),
-    ProjectTransition(
-        ProcurementStage.signing,
-        "sign_complete",
+        "sign",
         ProcurementStage.completed,
         ("admin",),
     ),
 )
+
+
+# These names were previously persisted by command services even though the
+# stage catalog and public API exposed the canonical names on the right.
+# Keep them only as transition-boundary inputs for compatibility.
+LEGACY_PROJECT_ACTION_ALIASES = {
+    "vendor_select": "select_vendor",
+    "legal_return": "return_to_procurement",
+    "sign_complete": "sign",
+}
+
+
+def canonicalize_project_action(action: str) -> str:
+    """Normalize a legacy action at an API/persistence boundary."""
+
+    return LEGACY_PROJECT_ACTION_ALIASES.get(action, action)
 
 
 def _index_transitions() -> dict[tuple[str, str], tuple[ProjectTransition, ...]]:
@@ -109,7 +101,8 @@ def require_project_transition(
     target_stage: str,
     actor_role: str,
 ) -> ProjectTransition:
-    candidates = TRANSITIONS_BY_SOURCE_ACTION.get((source_stage, action), ())
+    canonical_action = canonicalize_project_action(action)
+    candidates = TRANSITIONS_BY_SOURCE_ACTION.get((source_stage, canonical_action), ())
     if not candidates:
         raise ValueError(f"Action '{action}' is not valid from stage '{source_stage}'.")
 
@@ -119,10 +112,13 @@ def require_project_transition(
     )
     if target_match is None:
         allowed_targets = ", ".join(candidate.target.value for candidate in candidates)
-        raise ValueError(f"Action '{action}' from stage '{source_stage}' must target one of: {allowed_targets}.")
+        raise ValueError(
+            f"Action '{canonical_action}' from stage '{source_stage}' must target one of: {allowed_targets}."
+        )
     if actor_role not in target_match.actor_roles:
         allowed_roles = ", ".join(target_match.actor_roles)
         raise PermissionError(
-            f"Role '{actor_role}' cannot perform '{action}' from '{source_stage}'; allowed roles: {allowed_roles}."
+            f"Role '{actor_role}' cannot perform '{canonical_action}' from '{source_stage}'; "
+            f"allowed roles: {allowed_roles}."
         )
     return target_match

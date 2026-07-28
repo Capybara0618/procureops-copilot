@@ -37,7 +37,6 @@ class ProcurementStage(str, Enum):
     manager_review = "manager_review"
     procurement_sourcing = "procurement_sourcing"
     legal_review = "legal_review"
-    final_approval = "final_approval"
     signing = "signing"
     completed = "completed"
 
@@ -64,15 +63,12 @@ class ProcurementProject(Base):
     budget_amount: Mapped[float] = mapped_column(Float, default=0.0)
     currency: Mapped[str] = mapped_column(String(12), default="CNY")
     summary: Mapped[str] = mapped_column(Text, default="")
-    business_value: Mapped[str] = mapped_column(Text, default="")
-    target_go_live_date: Mapped[str] = mapped_column(String(20), default="")
     data_scope: Mapped[str] = mapped_column(String(50), default="none")
     procurement_materials_json: Mapped[str] = mapped_column(Text, default="{}")
     current_stage: Mapped[str] = mapped_column(String(50), default=ProcurementStage.business_draft.value, index=True)
     risk_level: Mapped[str] = mapped_column(String(20), default="low")
     status: Mapped[str] = mapped_column(String(30), default="active", index=True)
     current_owner_role: Mapped[str] = mapped_column(String(50), default="business")
-    chat_session_id: Mapped[str] = mapped_column(String(36), default="")
     revision: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
@@ -180,6 +176,29 @@ class ProjectDecision(Base):
     structured_summary_json: Mapped[str] = mapped_column(Text, default="{}")
     reason: Mapped[str] = mapped_column(Text, default="")
     trace_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class AgentReview(Base):
+    """Immutable record tying an Agent conclusion to the exact inputs it reviewed."""
+
+    __tablename__ = "agent_reviews"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("procurement_projects.id", ondelete="CASCADE"),
+        index=True,
+    )
+    subject_id: Mapped[str] = mapped_column(String(36), default="", index=True)
+    domain: Mapped[str] = mapped_column(String(30), index=True)
+    input_fingerprint: Mapped[str] = mapped_column(String(64), index=True)
+    recommendation: Mapped[str] = mapped_column(String(50), default="")
+    status: Mapped[str] = mapped_column(String(30), default="completed", index=True)
+    trace_id: Mapped[str] = mapped_column(
+        ForeignKey("trace_records.trace_id", ondelete="RESTRICT"),
+        index=True,
+    )
+    result_json: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 

@@ -77,6 +77,50 @@ def test_configured_model_drives_structured_route_plan_and_grounded_generation(m
     }
 
 
+def test_observation_gap_retry_keeps_search_tool_and_changes_repeated_model_query(monkeypatch):
+    client = LLMClient(api_key="secret", model="review-model")
+    monkeypatch.setattr(
+        client,
+        "_chat_json_object",
+        lambda **_kwargs: {
+            "updates": [
+                {
+                    "id": "inv-1",
+                    "recommended_tool": "inspect_contract_changes",
+                    "query": "原始检索词",
+                }
+            ]
+        },
+    )
+
+    revised, debug = client.revise_investigation_plan(
+        goal="补足证据",
+        task_mode="legal_contract_review",
+        investigation_plan=[
+            {
+                "id": "inv-1",
+                "question": "需要什么依据",
+                "required_evidence": "退出迁移与删除证明",
+                "recommended_tool": "search_knowledge",
+                "query": "原始检索词",
+                "status": "missing",
+                "attempt_count": 1,
+            }
+        ],
+        observations=[],
+        tool_catalog=[
+            {"name": "search_knowledge"},
+            {"name": "inspect_contract_changes"},
+        ],
+        revision_reason="observation_evidence_gap",
+    )
+
+    assert revised[0]["recommended_tool"] == "search_knowledge"
+    assert revised[0]["query"] != "原始检索词"
+    assert "退出迁移与删除证明" in revised[0]["query"]
+    assert debug["revision_source"] == "model"
+
+
 def test_model_answer_without_citation_marker_falls_back_to_safe_grounded_template(monkeypatch):
     client = LLMClient(api_key="secret", model="review-model")
     monkeypatch.setattr(
@@ -264,6 +308,96 @@ def test_fallback_investigation_plan_is_derived_from_actual_legal_risks():
     assert any("子处理方" in item for item in privacy_questions)
     assert liability_questions != privacy_questions
     assert liability_debug["planning_source"] == "deterministic_fallback"
+
+
+def test_legal_fallback_clusters_multiple_differences_from_the_same_policy_theme():
+    _goal, plan = LLMClient._fallback_investigation_plan(
+        query="付款条款同时缩短账期、提前开票并取消里程碑条件，怎样修改？",
+        task_mode="legal_contract_review",
+        retrieval_context={
+            "clause_differences": [
+                "发票开具后十日内付款",
+                "付款不等待里程碑完成",
+                "供应商可以提前开票",
+            ]
+        },
+    )
+
+    searches = [item for item in plan if item["recommended_tool"] == "search_knowledge"]
+    assert len(searches) == 1
+    assert "付款税务与发票" in searches[0]["question"]
+    assert not any(item["recommended_tool"] == "compare_evidence" for item in plan)
+
+
+def test_legal_fallback_compares_evidence_only_for_distinct_policy_themes():
+    _goal, plan = LLMClient._fallback_investigation_plan(
+        query="AI输出侵权责任全部由客户承担，且供应商可用提示词训练模型，怎样修改？",
+        task_mode="legal_contract_review",
+        retrieval_context={
+            "clause_differences": [
+                "生成内容侵权责任全部由客户承担",
+                "供应商可用客户提示词训练模型",
+            ]
+        },
+    )
+
+    searches = [item for item in plan if item["recommended_tool"] == "search_knowledge"]
+    assert len(searches) == 2
+    assert any("知识产权" in item["question"] for item in searches)
+    assert any("AI数据" in item["question"] for item in searches)
+    assert sum(item["recommended_tool"] == "compare_evidence" for item in plan) == 1
+
+
+def test_procurement_fallback_uses_policy_theme_instead_of_generic_missing_material_search():
+    _goal, plan = LLMClient._fallback_investigation_plan(
+        query="业务已指定单一来源供应商，但缺少最终报价单，能否直接采购？",
+        task_mode="procurement_fit_review",
+        retrieval_context={
+            "supplier": {"vendor_name": "OnlyOne"},
+            "risk_signals": ["业务指定单一来源"],
+            "missing_materials": ["最终报价单"],
+        },
+    )
+
+    searches = [item for item in plan if item["recommended_tool"] == "search_knowledge"]
+    assert len(searches) == 1
+    assert "竞争性比选与单一来源" in searches[0]["question"]
+    assert not any("材料缺口是否阻断" in str(item["question"]) for item in plan)
+
+
+def test_procurement_fallback_does_not_infer_system_access_from_explicit_negation():
+    _goal, plan = LLMClient._fallback_investigation_plan(
+        query="POC只使用公开样例且不接公司系统，但已经收费并要求签正式协议。",
+        task_mode="procurement_fit_review",
+        retrieval_context={
+            "supplier": {
+                "vendor_name": "ProofLab",
+                "usage_context": "仅使用公开样例且不接公司系统",
+                "commercial_status": "已收费并要求签署正式协议",
+            }
+        },
+    )
+
+    searches = [item for item in plan if item["recommended_tool"] == "search_knowledge"]
+    assert any("试用转正式采购" in item["question"] for item in searches)
+    assert not any("系统接入与权限控制" in item["question"] for item in searches)
+
+
+def test_fallback_plan_skips_positive_meta_difference_and_deduplicates_descriptions():
+    _goal, plan = LLMClient._fallback_investigation_plan(
+        query="DPA 限制处理目的并保留审计权，是否达到基线？",
+        task_mode="legal_contract_review",
+        retrieval_context={
+            "project": {"name": "标准 DPA"},
+            "clause_differences": ["关键数据处理条款符合基线"],
+            "clause_descriptions": ["关键数据处理条款符合基线"],
+            "contract_snippets": ["仅按指令处理；终止后删除；每年提供审计"],
+        },
+    )
+
+    assert not any("关键数据处理条款符合基线是否突破" in str(item["question"]) for item in plan)
+    assert sum(item["recommended_tool"] == "inspect_contract_changes" for item in plan) == 1
+    assert len({(item["question"], item["recommended_tool"]) for item in plan}) == len(plan)
 
 
 def test_model_planner_normalizes_catalog_display_name_to_canonical_tool(monkeypatch):
@@ -475,7 +609,7 @@ def test_observation_success_is_not_automatically_treated_as_evidence():
     assert debug["evaluation_source"] == "deterministic_evidence_contract"
 
 
-def test_semantic_search_support_does_not_require_cross_language_token_overlap():
+def test_semantic_search_support_requires_independent_semantic_score():
     client = LLMClient()
 
     evaluation, _debug = client.evaluate_investigation_observation(
@@ -493,15 +627,17 @@ def test_semantic_search_support_does_not_require_cross_language_token_overlap()
             },
         },
         evidence_assessment={
-            "support_score": 0.0,
-            "citation_ids": [],
+            "support_score": 0.82,
+            "citation_ids": [1],
             "available_citation_count": 4,
-            "available_citation_titles": ["法务核心-合同审查红线指引.md"],
+            "required_evidence_coverage": 0.0,
+            "semantic_support_score": 0.82,
+            "support_basis": "semantic",
         },
     )
 
     assert evaluation["status"] == "supported"
-    assert "语义检索" in evaluation["rationale"]
+    assert "basis=semantic" in evaluation["rationale"]
 
 
 def test_known_missing_supplier_material_is_blocked_instead_of_retried():
@@ -570,6 +706,17 @@ def test_fallback_plan_uses_fast_path_policy_when_query_mentions_small_saas():
     assert any("小额SaaS快速引入" in item["query"] for item in plan)
 
 
+def test_fallback_plan_adds_renewal_and_price_investigation():
+    _goal, plan = LLMClient._fallback_investigation_plan(
+        query="续费同时涨价并要求多年预付，采购风险如何拆解？",
+        task_mode="procurement_fit_review",
+        retrieval_context={"supplier": {"vendor_name": "CloudDesk"}},
+    )
+
+    assert any("续费与价格治理" in item["question"] for item in plan)
+    assert any("软件续费" in item["required_evidence"] for item in plan)
+
+
 def test_citation_conflict_detection_requires_same_topic_opposite_permissions():
     def citation(index: int, *, title: str, snippet: str) -> Citation:
         return Citation(
@@ -633,8 +780,8 @@ def test_model_gateway_retries_and_records_token_latency_metrics(monkeypatch):
             },
         ),
     ]
-    monkeypatch.setattr("app.services.agent.llm.httpx.Client", lambda **_: _FakeHttpClient(responses))
-    monkeypatch.setattr("app.services.agent.llm.sleep", lambda _: None)
+    monkeypatch.setattr("app.services.agent.model_gateway.httpx.Client", lambda **_: _FakeHttpClient(responses))
+    monkeypatch.setattr("app.services.agent.model_gateway.sleep", lambda _: None)
     client = LLMClient(
         api_key="secret",
         model="review-model",
@@ -655,7 +802,7 @@ def test_model_gateway_retries_and_records_token_latency_metrics(monkeypatch):
 
 def test_model_gateway_circuit_breaker_opens_after_threshold(monkeypatch):
     responses = [_FakeResponse(503, {})]
-    monkeypatch.setattr("app.services.agent.llm.httpx.Client", lambda **_: _FakeHttpClient(responses))
+    monkeypatch.setattr("app.services.agent.model_gateway.httpx.Client", lambda **_: _FakeHttpClient(responses))
     client = LLMClient(
         api_key="secret",
         model="review-model",

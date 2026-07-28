@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -16,6 +17,8 @@ from time import perf_counter
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.engine import make_url
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -42,10 +45,26 @@ from app.services.evaluation.statistics import (
 
 RETRIEVAL_PIPELINES = ("bm25_only", "hybrid_rrf", "adaptive")
 KNOWLEDGE_PREFIXES = ("采购核心-", "法务核心-")
+EVALUATION_SOURCE_PATHS = (
+    "app/db/init_db.py",
+    "app/services/ingestion/service.py",
+    "app/services/retrieval/domain_policy.py",
+    "app/services/retrieval/embeddings.py",
+    "app/services/retrieval/routing.py",
+    "app/services/retrieval/service.py",
+    "scripts/analyze_retrieval_runs.py",
+    "scripts/evaluate_rag.py",
+    "uv.lock",
+)
 
 
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _manifest_sha256(items: list[dict[str, object]]) -> str:
+    payload = json.dumps(items, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _login(client: TestClient, username: str) -> dict[str, str]:
@@ -60,6 +79,126 @@ def _knowledge_manifest() -> list[dict[str, object]]:
         for path in sorted(PROJECT_ROOT.joinpath("data").iterdir(), key=lambda item: item.name)
         if path.is_file() and path.name.startswith(KNOWLEDGE_PREFIXES)
     ]
+
+
+def _evaluation_source_manifest() -> list[dict[str, object]]:
+    return [
+        {"path": relative_path, "sha256": _sha256(PROJECT_ROOT / relative_path)}
+        for relative_path in EVALUATION_SOURCE_PATHS
+    ]
+
+
+def _load_protocol_manifest(path: Path) -> dict[str, object]:
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise ValueError("protocol manifest must be a JSON object")
+    return manifest
+
+
+def _assert_cli_matches_protocol(args: argparse.Namespace, manifest: dict[str, object]) -> None:
+    dataset_lock = dict(manifest.get("dataset", {}))
+    config_lock = dict(manifest.get("locked_configuration", {}))
+    errors: list[str] = []
+
+    if _sha256(args.dataset) != str(dataset_lock.get("sha256", "")):
+        errors.append("dataset SHA-256 does not match protocol manifest")
+    expected_pipelines = list(config_lock.get("pipelines", []))
+    if args.pipelines[0] not in expected_pipelines:
+        errors.append(f"pipeline {args.pipelines[0]!r} is not registered in protocol manifest")
+
+    actual_values = {
+        "top_k": args.top_k,
+        "embedding_backend": args.embedding_backend,
+        "embedding_model": args.embedding_model,
+        "embedding_model_revision": args.embedding_revision,
+        "embedding_dimensions": args.embedding_dimensions,
+        "reranker_enabled": args.reranker_enabled,
+        "rrf_weights": {
+            "bm25": args.bm25_rrf_weight,
+            "semantic": args.semantic_rrf_weight,
+        },
+    }
+    for key, actual in actual_values.items():
+        expected = config_lock.get(key)
+        if expected is not None and actual != expected:
+            errors.append(f"{key}={actual!r}, expected {expected!r}")
+
+    if errors:
+        raise ValueError("sealed protocol mismatch:\n- " + "\n- ".join(errors))
+
+
+def _assert_runtime_matches_protocol(
+    app,
+    manifest: dict[str, object],
+) -> dict[str, object]:
+    config_lock = dict(manifest.get("locked_configuration", {}))
+    errors: list[str] = []
+    runtime_values = {
+        "fusion_policy": app.state.container.retrieval_service.fusion_policy_version,
+        "routing_policy": app.state.container.retrieval_service.routing_policy_version,
+        "rrf_k": app.state.container.retrieval_service.rrf_k,
+    }
+    for key, actual in runtime_values.items():
+        expected = config_lock.get(key)
+        if expected is not None and actual != expected:
+            errors.append(f"{key}={actual!r}, expected {expected!r}")
+
+    knowledge_manifest = _knowledge_manifest()
+    expected_corpus_hash = str(dict(manifest.get("corpus", {})).get("items_sha256", ""))
+    actual_corpus_hash = _manifest_sha256(knowledge_manifest)
+    if expected_corpus_hash and actual_corpus_hash != expected_corpus_hash:
+        errors.append("knowledge corpus manifest does not match protocol manifest")
+
+    source_manifest = _evaluation_source_manifest()
+    expected_sources = list(manifest.get("evaluation_sources", []))
+    if expected_sources and source_manifest != expected_sources:
+        errors.append("evaluation source files do not match protocol manifest")
+
+    if errors:
+        raise ValueError("sealed runtime protocol mismatch:\n- " + "\n- ".join(errors))
+    return {
+        "status": "passed",
+        "corpus_manifest_sha256": actual_corpus_hash,
+        "evaluation_source_manifest_sha256": _manifest_sha256(source_manifest),
+    }
+
+
+def _assert_database_empty(database_url: str) -> None:
+    engine = create_engine(database_url, future=True)
+    try:
+        tables = inspect(engine).get_table_names()
+    finally:
+        engine.dispose()
+    if tables:
+        raise RuntimeError(
+            "sealed retrieval run requires an empty database; "
+            f"found tables: {', '.join(sorted(tables))}"
+        )
+
+
+def _database_runtime(database_url: str) -> dict[str, object]:
+    if not database_url:
+        return {"backend": "sqlite"}
+    engine = create_engine(database_url, future=True)
+    try:
+        with engine.connect() as connection:
+            server_version = str(connection.execute(text("SHOW server_version")).scalar_one())
+            pgvector_version = str(
+                connection.execute(
+                    text("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
+                ).scalar_one_or_none()
+                or ""
+            )
+    finally:
+        engine.dispose()
+    url = make_url(database_url)
+    return {
+        "backend": "postgresql_pgvector",
+        "server_version": server_version,
+        "pgvector_version": pgvector_version,
+        "database": url.database or "",
+        "url": url.render_as_string(hide_password=True),
+    }
 
 
 def _upload_knowledge(client: TestClient, headers: dict[str, str]) -> list[str]:
@@ -103,6 +242,8 @@ def _build_app(args: argparse.Namespace, *, use_real_model: bool):
     runtime_dir.mkdir(parents=True, exist_ok=True)
     if args.database_url:
         database_url = args.database_url
+        if args.sealed_run:
+            _assert_database_empty(database_url)
         _run_migrations(database_url)
     else:
         database_path = runtime_dir / f"{args.suite}.sqlite3"
@@ -114,6 +255,7 @@ def _build_app(args: argparse.Namespace, *, use_real_model: bool):
         storage_dir=str(runtime_dir / "uploads"),
         embedding_backend=args.embedding_backend,
         embedding_model=args.embedding_model if args.embedding_backend == "sentence_transformer" else "",
+        embedding_model_revision=args.embedding_revision,
         embedding_device=args.embedding_device,
         embedding_dimensions=dimensions,
         reranker_enabled=args.reranker_enabled,
@@ -231,12 +373,34 @@ def _run_retrieval_case(
         "split": case.split,
         "difficulty": case.difficulty,
         "source_basis": list(case.source_basis),
+        "scenario_family_id": case.scenario_family_id,
+        "intent_id": case.intent_id,
+        "topic_ids": list(case.topic_ids),
+        "topic_signature": case.topic_signature,
+        "annotation_version": case.annotation_version,
         "pipeline": pipeline,
         "returned_titles": returned_titles,
         "relevant_documents": case.relevant_documents,
         "selected_strategy": debug["strategy"],
         "strategy_reason": debug["strategy_decision"]["reason"],
         "latency_ms": debug["latency_ms"]["total_ms"],
+        "retrieval_debug": {
+            "bm25_candidate_count": debug["bm25_candidate_count"],
+            "semantic_candidate_count": debug["semantic_candidate_count"],
+            "rrf_merged_candidate_count": debug["rrf_merged_candidate_count"],
+            "lexical_confidence": debug["strategy_decision"]["lexical_confidence"],
+            "rerank_strategy": debug["rerank_strategy"],
+            "latency_ms": debug["latency_ms"],
+        },
+        "selected_evidence": [
+            {
+                "document_title": chunk.document_title,
+                "heading": chunk.heading,
+                "score": chunk.score,
+                "score_breakdown": chunk.score_breakdown,
+            }
+            for chunk in chunks
+        ],
         **scores,
     }
 
@@ -251,6 +415,19 @@ def run_retrieval_suite(args: argparse.Namespace) -> dict[str, object]:
         case_ids=args.case_ids,
     )
     app = _build_app(args, use_real_model=False)
+    app.state.container.retrieval_service.rrf_weights.update(
+        {"bm25": args.bm25_rrf_weight, "semantic": args.semantic_rrf_weight}
+    )
+    protocol_manifest = (
+        _load_protocol_manifest(args.protocol_manifest)
+        if args.protocol_manifest is not None
+        else None
+    )
+    protocol_validation = (
+        _assert_runtime_matches_protocol(app, protocol_manifest)
+        if protocol_manifest is not None
+        else {"status": "not_supplied"}
+    )
     rows: list[dict[str, object]] = []
     with TestClient(app) as client:
         titles = _upload_knowledge(client, _login(client, "admin"))
@@ -272,7 +449,7 @@ def run_retrieval_suite(args: argparse.Namespace) -> dict[str, object]:
             domain_rows = [row for row in rows if row["pipeline"] == pipeline and row["task_mode"] == task_mode]
             by_domain[pipeline][task_mode] = _aggregate_retrieval_rows(domain_rows, top_k=args.top_k)
     return {
-        "benchmark_version": "retrieval_benchmark_v5",
+        "benchmark_version": dataset_path.stem,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "suite": "retrieval",
         "dataset": {
@@ -287,11 +464,35 @@ def run_retrieval_suite(args: argparse.Namespace) -> dict[str, object]:
         "runtime": {
             "embedding_backend": args.embedding_backend,
             "embedding_model": args.embedding_model,
+            "embedding_model_revision": args.embedding_revision,
             "embedding_dimensions": args.embedding_dimensions,
+            "embedding_runtime": app.state.container.embedding_service.runtime_info(),
             "reranker_enabled": args.reranker_enabled,
             "database_backend": "postgresql_pgvector" if args.database_url else "sqlite",
-            "semantic_backend_active": bool(args.database_url),
+            "semantic_backend_configured": bool(args.database_url),
+            "semantic_backend_active": any(
+                int(dict(row["retrieval_debug"]).get("semantic_candidate_count", 0) or 0) > 0
+                for row in rows
+            ),
+            "fusion_policy_version": app.state.container.retrieval_service.fusion_policy_version,
+            "routing_policy_version": app.state.container.retrieval_service.routing_policy_version,
+            "rrf_k": app.state.container.retrieval_service.rrf_k,
+            "rrf_weights": dict(app.state.container.retrieval_service.rrf_weights),
             "top_k": args.top_k,
+            "sealed_run": args.sealed_run,
+            "protocol_manifest": (
+                {
+                    "path": str(args.protocol_manifest.relative_to(PROJECT_ROOT)),
+                    "sha256": _sha256(args.protocol_manifest),
+                }
+                if args.protocol_manifest is not None
+                else None
+            ),
+            "protocol_validation": protocol_validation,
+            "python_version": platform.python_version(),
+            "platform": platform.platform(),
+            "database_runtime": _database_runtime(args.database_url),
+            "evaluation_source_manifest": _evaluation_source_manifest(),
         },
         "knowledge_manifest": _knowledge_manifest(),
         "indexed_titles": titles,
@@ -360,6 +561,23 @@ def _run_agentic_case(
     plan_revision_count = int(debug.get("plan_revision", {}).get("count", 0) or 0)
     planning_source = str(debug.get("planning", {}).get("planning_source", ""))
     generation_source = str(debug.get("generation", {}).get("generation_source", ""))
+    retry_strategies = [
+        str(item.get("debug", {}).get("strategy", ""))
+        for item in debug.get("retrieval_history", [])
+        if int(item.get("debug", {}).get("retry_round", 0) or 0) > 0
+    ]
+    retry_semantic_candidate_counts = [
+        int(item.get("debug", {}).get("semantic_candidate_count", 0) or 0)
+        for item in debug.get("retrieval_history", [])
+        if int(item.get("debug", {}).get("retry_round", 0) or 0) > 0
+    ]
+    retrieval_strategies = [
+        str(item.get("debug", {}).get("strategy", "")) for item in debug.get("retrieval_history", [])
+    ]
+    semantic_candidate_counts = [
+        int(item.get("debug", {}).get("semantic_candidate_count", 0) or 0)
+        for item in debug.get("retrieval_history", [])
+    ]
     score = score_agentic_rag_case(
         case,
         next_action=body["next_action"],
@@ -369,6 +587,10 @@ def _run_agentic_case(
         planning_source=planning_source,
         selection_sources=selection_sources,
         require_model_path=require_model_path,
+        retry_strategies=retry_strategies,
+        retry_semantic_candidate_counts=retry_semantic_candidate_counts,
+        retrieval_strategies=retrieval_strategies,
+        semantic_candidate_counts=semantic_candidate_counts,
     )
     runtime_after = app.state.container.agent_service.llm_client.runtime_info()["metrics"]
     return {
@@ -393,9 +615,22 @@ def _run_agentic_case(
         "citation_count": len(citation_titles),
         "investigation_count": len(debug.get("investigation_plan", [])),
         "plan_revision_count": plan_revision_count,
+        "retry_strategies": retry_strategies,
+        "retry_semantic_candidate_counts": retry_semantic_candidate_counts,
         "planning_source": planning_source,
         "selection_sources": selection_sources,
         "evaluation_sources": evaluation_sources,
+        "evidence_ledger_summary": debug.get("evidence_ledger_summary", {}),
+        "observation_evaluations": [
+            {
+                "investigation_id": item.get("investigation_id", ""),
+                "tool_name": item.get("tool_name", ""),
+                "evaluation": item.get("evaluation", {}),
+                "evaluation_debug": item.get("evaluation_debug", {}),
+            }
+            for item in debug.get("observations", [])
+        ],
+        "retrieval_history": debug.get("retrieval_history", []),
         "generation_source": generation_source,
         "run_outcome": debug.get("run_outcome", {}),
         "model_metrics": _model_metric_delta(runtime_before, runtime_after),
@@ -409,14 +644,25 @@ def _aggregate_agentic_rows(rows: list[dict[str, object]]) -> dict[str, object]:
     total_tokens = sum(float(row["model_metrics"]["total_tokens"]) for row in rows)
     check_names = sorted({name for row in rows for name in row["checks"]})
     passed_count = sum(bool(row["passed"]) for row in rows)
+    check_metrics: dict[str, dict[str, object]] = {}
+    for name in check_names:
+        applicable = [row["checks"][name] for row in rows if row["checks"].get(name) is not None]
+        check_passed = sum(value is True for value in applicable)
+        check_metrics[name] = {
+            "passed_count": check_passed,
+            "applicable_count": len(applicable),
+            "pass_rate": round(check_passed / len(applicable), 4) if applicable else None,
+        }
     return {
         "case_count": len(rows),
         "passed_count": passed_count,
         "pass_rate": round(passed_count / max(len(rows), 1), 4),
         "pass_rate_95ci": rounded_interval(wilson_interval(passed_count, len(rows))),
-        "check_pass_rates": {
-            name: round(sum(bool(row["checks"][name]) for row in rows) / max(len(rows), 1), 4) for name in check_names
+        "check_pass_rates": {name: metrics["pass_rate"] for name, metrics in check_metrics.items()},
+        "check_applicable_counts": {
+            name: metrics["applicable_count"] for name, metrics in check_metrics.items()
         },
+        "check_metrics": check_metrics,
         "model_requests": int(total_model_requests),
         "total_tokens": int(total_tokens),
         "average_model_requests_per_case": round(total_model_requests / max(len(rows), 1), 2),
@@ -462,7 +708,7 @@ def run_agentic_suite(args: argparse.Namespace) -> dict[str, object]:
         for scenario in sorted({case.scenario_type for case in cases})
     }
     return {
-        "benchmark_version": "agentic_rag_benchmark_v4",
+        "benchmark_version": dataset_path.stem,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "suite": "agentic",
         "dataset": {
@@ -529,12 +775,14 @@ def _write_summary(path: Path, report: dict[str, object]) -> None:
                 f"- Planning sources: `{json.dumps(summary['planning_source_counts'], ensure_ascii=False)}`",
                 f"- Generation sources: `{json.dumps(summary['generation_source_counts'], ensure_ascii=False)}`",
                 "",
-                "| Check | Pass rate |",
-                "|---|---:|",
+                "| Check | Pass rate | Applicable |",
+                "|---|---:|---:|",
             ]
         )
         for name, value in summary["check_pass_rates"].items():
-            lines.append(f"| {name} | {value:.2%} |")
+            rendered = f"{value:.2%}" if value is not None else "N/A"
+            applicable = summary["check_applicable_counts"][name]
+            lines.append(f"| {name} | {rendered} | {applicable} |")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -563,9 +811,36 @@ def parse_args() -> argparse.Namespace:
         default=os.getenv("EMBEDDING_BACKEND", "stable_hash"),
     )
     parser.add_argument("--embedding-model", default=os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-zh-v1.5"))
+    parser.add_argument(
+        "--embedding-revision",
+        default=os.getenv("EMBEDDING_MODEL_REVISION", ""),
+        help="Optional immutable Hugging Face model revision.",
+    )
     parser.add_argument("--embedding-device", default=os.getenv("EMBEDDING_DEVICE", "cpu"))
     parser.add_argument("--embedding-dimensions", type=int, default=64)
+    parser.add_argument(
+        "--bm25-rrf-weight",
+        type=float,
+        default=1.0,
+        help="Lexical-list weight used by reciprocal-rank fusion.",
+    )
+    parser.add_argument(
+        "--semantic-rrf-weight",
+        type=float,
+        default=1.0,
+        help="Semantic-list weight used by reciprocal-rank fusion.",
+    )
     parser.add_argument("--reranker-enabled", action="store_true")
+    parser.add_argument(
+        "--sealed-run",
+        action="store_true",
+        help="Enforce one frozen-test pipeline, a pinned embedding revision, and an empty database.",
+    )
+    parser.add_argument(
+        "--protocol-manifest",
+        type=Path,
+        help="Pre-registered JSON manifest required by --sealed-run.",
+    )
     parser.add_argument("--timeout-seconds", type=float, default=45.0)
     parser.add_argument("--max-output-tokens", type=int, default=1200)
     parser.add_argument(
@@ -576,18 +851,44 @@ def parse_args() -> argparse.Namespace:
     args = parser.parse_args()
     if args.dataset and not args.dataset.is_absolute():
         args.dataset = PROJECT_ROOT / args.dataset
+    if args.protocol_manifest and not args.protocol_manifest.is_absolute():
+        args.protocol_manifest = PROJECT_ROOT / args.protocol_manifest
+    if args.embedding_backend == "sentence_transformer" and args.embedding_dimensions == 64:
+        args.embedding_dimensions = 512
     if args.real_model and args.suite != "agentic":
         parser.error("--real-model is only valid for --suite agentic")
     if args.real_model and (not args.api_key or not args.api_base):
         parser.error("--real-model requires OPENAI_API_KEY and OPENAI_BASE_URL/OPENAI_API_BASE")
+    if args.sealed_run:
+        if args.suite != "retrieval":
+            parser.error("--sealed-run is only valid for retrieval evaluation")
+        if not args.dataset or args.split != "frozen_test":
+            parser.error("--sealed-run requires --dataset and --split frozen_test")
+        if len(args.pipelines) != 1:
+            parser.error("--sealed-run requires exactly one pipeline per process")
+        if not args.database_url:
+            parser.error("--sealed-run requires a fresh PostgreSQL database URL")
+        if args.embedding_backend == "sentence_transformer" and not args.embedding_revision:
+            parser.error("--sealed-run requires --embedding-revision for sentence-transformer")
+        if not args.protocol_manifest:
+            parser.error("--sealed-run requires --protocol-manifest")
+        if not args.protocol_manifest.is_file():
+            parser.error("--protocol-manifest must be an existing JSON file")
+        try:
+            _assert_cli_matches_protocol(args, _load_protocol_manifest(args.protocol_manifest))
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            parser.error(str(exc))
+        output_dir = args.output_dir if args.output_dir.is_absolute() else PROJECT_ROOT / args.output_dir
+        if output_dir.exists() and any(output_dir.iterdir()):
+            parser.error("--sealed-run output directory must be absent or empty")
     if (
         args.suite == "retrieval"
         and not args.database_url
         and any(pipeline != "bm25_only" for pipeline in args.pipelines)
     ):
         parser.error("hybrid_rrf/adaptive evaluation requires --database-url with PostgreSQL/pgvector")
-    if args.embedding_backend == "sentence_transformer" and args.embedding_dimensions == 64:
-        args.embedding_dimensions = 512
+    if args.bm25_rrf_weight <= 0 or args.semantic_rrf_weight <= 0:
+        parser.error("RRF weights must be positive")
     return args
 
 

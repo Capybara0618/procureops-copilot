@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-import uuid
 from urllib.parse import urlparse
 
 from sqlalchemy.orm import Session
@@ -90,7 +89,7 @@ class ProcurementAnalysisMixin:
             answer="\n".join(answer_lines),
             citations=[],
             confidence=0.18 if missing_items else 0.0,
-            trace_id=str(uuid.uuid4()),
+            trace_id="",
             next_action=next_action,
             intent="procurement_fit_review",
             task_mode="procurement_fit_review",

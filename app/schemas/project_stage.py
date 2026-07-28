@@ -20,7 +20,6 @@ class ProjectStageDefinitionRead(BaseModel):
     exit_criteria: list[str]
     output: str
     next_stage: str | None
-    legacy: bool = False
     terminal: bool = False
 
     @classmethod
@@ -37,7 +36,6 @@ class ProjectStageDefinitionRead(BaseModel):
             exit_criteria=list(definition.exit_criteria),
             output=definition.output,
             next_stage=definition.next_stage.value if definition.next_stage else None,
-            legacy=definition.legacy,
             terminal=definition.terminal,
         )
 

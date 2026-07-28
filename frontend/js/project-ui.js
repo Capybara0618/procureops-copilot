@@ -31,7 +31,6 @@ export function legalProjectPriority(item) {
   if (!item) return 99;
   if (item.current_stage === "legal_review" && item.status === "active") return 0;
   if (item.current_stage === "legal_review") return 1;
-  if (item.current_stage === "final_approval") return 2;
   if (item.current_stage === "signing") return 3;
   if (item.current_stage === "completed") return 4;
   return 9;
@@ -41,7 +40,6 @@ export function adminProjectPriority(item) {
   if (!item) return 99;
   if (item.current_stage === "signing" && item.status === "active") return 0;
   if (item.current_stage === "signing") return 1;
-  if (item.current_stage === "final_approval") return 2;
   if (item.current_stage === "completed") return 3;
   return 9;
 }

@@ -2,11 +2,17 @@ from __future__ import annotations
 
 import json
 import re
-import uuid
 
 from sqlalchemy.orm import Session
 
-from app.models.entities import Document, ProcurementProject, ProcurementStage, ProjectArtifact, VendorCandidate
+from app.models.entities import (
+    Document,
+    IndexingTaskStatus,
+    ProcurementProject,
+    ProcurementStage,
+    ProjectArtifact,
+    VendorCandidate,
+)
 from app.schemas.chat import QueryResponse
 from app.schemas.common import Citation, ToolCallRead
 from app.schemas.project import (
@@ -166,8 +172,6 @@ class LegalAnalysisMixin:
             parts.append(budget_label)
         if project.category:
             parts.append(f"采购类型为{project.category}")
-        if project.business_value:
-            parts.append(project.business_value.strip())
         return "；".join(list(dict.fromkeys(part for part in parts if part))[:5])
 
     @staticmethod
@@ -312,6 +316,19 @@ class LegalAnalysisMixin:
             linked_vendor_id,
         ):
             blockers.append("法务审查缺少对方修改后的采购合同。")
+        contract_types = {
+            *self.LEGAL_OUR_CONTRACT_ARTIFACT_TYPES,
+            *self.LEGAL_COUNTERPARTY_CONTRACT_ARTIFACT_TYPES,
+        }
+        for artifact in artifacts:
+            if artifact.stage != ProcurementStage.legal_review.value:
+                continue
+            if linked_vendor_id and artifact.linked_vendor_id not in {"", linked_vendor_id}:
+                continue
+            if artifact.artifact_type not in contract_types:
+                continue
+            if artifact.status in {"provided", "approved"} and not artifact.document_id:
+                blockers.append(f"{artifact.title} 尚未上传并完成索引。")
         return blockers
 
     def _ensure_legal_review_materials_ready(
@@ -322,8 +339,22 @@ class LegalAnalysisMixin:
     ) -> None:
         artifacts = self.repository.list_artifacts(db, project.id)
         blockers = self._collect_legal_material_blockers(artifacts, vendor.id)
+        contract_types = {
+            *self.LEGAL_OUR_CONTRACT_ARTIFACT_TYPES,
+            *self.LEGAL_COUNTERPARTY_CONTRACT_ARTIFACT_TYPES,
+        }
+        for artifact in artifacts:
+            if artifact.stage != ProcurementStage.legal_review.value:
+                continue
+            if artifact.linked_vendor_id not in {"", vendor.id}:
+                continue
+            if artifact.artifact_type not in contract_types:
+                continue
+            document = db.get(Document, artifact.document_id) if artifact.document_id else None
+            if document is None or document.status != IndexingTaskStatus.indexed.value:
+                blockers.append(f"{artifact.title} 尚未完成知识索引。")
         if blockers:
-            raise ValueError("；".join(blockers))
+            raise ValueError("；".join(dict.fromkeys(blockers)))
 
     def _mark_legal_review_completed(
         self,
@@ -339,11 +370,6 @@ class LegalAnalysisMixin:
                 f"法务红线审查已完成。建议动作：{structured_review.decision_suggestion or 'manual_review'}；"
                 f"风险等级：{structured_review.risk_level}。"
             )
-
-    def _ensure_review_trace_id(self, review) -> None:
-        if getattr(review, "trace_id", ""):
-            return
-        review.trace_id = str(uuid.uuid4())
 
     def _build_legal_material_tool_trace(
         self,
@@ -518,8 +544,6 @@ class LegalAnalysisMixin:
             comparison_view=comparison_view,
             citations=review.citations,
         )
-        if comparison_view.get("risk_flags"):
-            review.next_action = "answer"
         return review
 
     def _build_uploaded_legal_contract_comparison(

@@ -29,6 +29,7 @@ def create_container(settings: Settings) -> AppContainer:
     embedding_service = EmbeddingService(
         backend=settings.embedding_backend,
         model_name=settings.embedding_model,
+        model_revision=settings.embedding_model_revision,
         device=settings.embedding_device,
         fallback_dimensions=settings.embedding_dimensions,
     )

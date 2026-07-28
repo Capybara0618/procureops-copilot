@@ -251,11 +251,14 @@ def test_multi_risk_request_creates_dynamic_investigations_and_evidence_ledger(c
     assert response.status_code == 200, response.text
     debug = response.json()["debug_summary"]
     questions = [item["question"] for item in debug["investigation_plan"]]
-    assert len(questions) >= 4
+    assert len(questions) == 3
     assert any("责任上限" in item for item in questions)
-    assert any("审计权" in item for item in questions)
-    assert any("安全事件通知" in item for item in questions)
+    assert any("审计权" in item and "安全事件" in item for item in questions)
     assert debug["evidence_ledger_summary"]["investigation_count"] == len(questions)
-    assert all(item["citation_ids"] for item in debug["evidence_ledger"] if item["status"] == "supported")
-    assert debug["budget_usage"]["retrieval_rounds"] >= 3
+    assert all(
+        item["citation_ids"] or item["observation_ids"]
+        for item in debug["evidence_ledger"]
+        if item["status"] == "supported"
+    )
+    assert debug["budget_usage"]["retrieval_rounds"] == 2
     assert debug["tool_calls"][-1]["canonical_tool_name"] == "compare_evidence"

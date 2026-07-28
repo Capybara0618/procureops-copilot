@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-from app.models.entities import ProcurementStage
 from app.services.project_stages import (
     PUBLIC_STAGE_DEFINITIONS,
     PUBLIC_STAGE_ORDER,
     allowed_actions_for,
-    get_stage_definition,
 )
 
 
@@ -35,7 +33,7 @@ def create_compact_project(client, headers) -> dict:
     return response.json()
 
 
-def test_stage_catalog_is_complete_linear_and_hides_legacy_stage():
+def test_stage_catalog_is_complete_and_linear():
     assert PUBLIC_STAGE_ORDER == EXPECTED_PUBLIC_FLOW
     assert tuple(definition.key for definition in PUBLIC_STAGE_DEFINITIONS) == EXPECTED_PUBLIC_FLOW
 
@@ -51,12 +49,6 @@ def test_stage_catalog_is_complete_linear_and_hides_legacy_stage():
         assert definition.output
         expected_next = PUBLIC_STAGE_DEFINITIONS[index + 1].stage if index + 1 < len(PUBLIC_STAGE_DEFINITIONS) else None
         assert definition.next_stage == expected_next
-
-    legacy = get_stage_definition(ProcurementStage.final_approval.value)
-    assert legacy.legacy is True
-    assert legacy.public is False
-    assert legacy.stage.value not in PUBLIC_STAGE_ORDER
-
 
 def test_stage_permissions_come_from_the_same_catalog():
     assert allowed_actions_for("business_draft", "business") == ["update", "submit", "cancel"]
@@ -91,7 +83,6 @@ def test_stage_catalog_and_project_context_are_explicit_api_contracts(client, au
     assert catalog_response.status_code == 200
     catalog = catalog_response.json()
     assert [item["key"] for item in catalog] == list(EXPECTED_PUBLIC_FLOW)
-    assert "final_approval" not in {item["key"] for item in catalog}
     assert set(catalog[0]) == {
         "key",
         "label",
@@ -104,7 +95,6 @@ def test_stage_catalog_and_project_context_are_explicit_api_contracts(client, au
         "exit_criteria",
         "output",
         "next_stage",
-        "legacy",
         "terminal",
     }
 

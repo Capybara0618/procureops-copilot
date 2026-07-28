@@ -1,6 +1,12 @@
 import pytest
 
-from app.services.evaluation.statistics import bootstrap_interval, percentile, rounded_interval, wilson_interval
+from app.services.evaluation.statistics import (
+    bootstrap_interval,
+    cluster_bootstrap_interval,
+    percentile,
+    rounded_interval,
+    wilson_interval,
+)
 
 
 def test_percentile_interpolates_and_handles_empty_values():
@@ -21,3 +27,13 @@ def test_bootstrap_interval_is_reproducible():
     second = bootstrap_interval([0.0, 0.25, 0.5, 1.0], samples=500, seed=7)
     assert first == second
     assert rounded_interval(first) == [0.125, 0.7828]
+
+
+def test_cluster_bootstrap_keeps_expression_variants_together():
+    clusters = [[1.0, 1.0], [-1.0, -1.0], [0.0, 0.0]]
+
+    first = cluster_bootstrap_interval(clusters, samples=500, seed=7)
+    second = cluster_bootstrap_interval(clusters, samples=500, seed=7)
+
+    assert first == second
+    assert first[0] <= 0.0 <= first[1]

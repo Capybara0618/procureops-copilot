@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.entities import (
+    AgentReview,
     ProcurementProject,
     ProjectArchiveSnapshot,
     ProjectArtifact,
@@ -11,11 +12,24 @@ from app.models.entities import (
     ProjectRisk,
     ProjectStageRecord,
     ProjectTask,
+    TraceRecord,
     VendorCandidate,
 )
 
 
 class ProjectRepository:
+    @staticmethod
+    def require_trace(db: Session, trace_id: str) -> TraceRecord:
+        normalized_trace_id = str(trace_id or "").strip()
+        if not normalized_trace_id:
+            raise RuntimeError("Agent review invariant violated: trace_id is required.")
+        trace = db.get(TraceRecord, normalized_trace_id)
+        if trace is None:
+            raise RuntimeError(
+                "Agent review invariant violated: trace_id must reference a persisted TraceRecord."
+            )
+        return trace
+
     def create_project(
         self,
         db: Session,
@@ -29,8 +43,6 @@ class ProjectRepository:
         budget_amount: float,
         currency: str,
         summary: str,
-        business_value: str,
-        target_go_live_date: str,
         data_scope: str,
     ) -> ProcurementProject:
         project = ProcurementProject(
@@ -43,8 +55,6 @@ class ProjectRepository:
             budget_amount=budget_amount,
             currency=currency,
             summary=summary,
-            business_value=business_value,
-            target_go_live_date=target_go_live_date,
             data_scope=data_scope,
         )
         db.add(project)
@@ -275,6 +285,64 @@ class ProjectRepository:
             select(ProjectDecision)
             .where(ProjectDecision.project_id == project_id)
             .order_by(ProjectDecision.created_at.desc())
+        )
+        return list(db.scalars(statement))
+
+    def create_agent_review(
+        self,
+        db: Session,
+        *,
+        project_id: str,
+        subject_id: str,
+        domain: str,
+        input_fingerprint: str,
+        recommendation: str,
+        status: str,
+        trace_id: str,
+        result_json: str,
+    ) -> AgentReview:
+        trace = self.require_trace(db, trace_id)
+        review = AgentReview(
+            project_id=project_id,
+            subject_id=subject_id,
+            domain=domain,
+            input_fingerprint=input_fingerprint,
+            recommendation=recommendation,
+            status=status,
+            trace_id=trace.trace_id,
+            result_json=result_json,
+        )
+        db.add(review)
+        db.flush()
+        return review
+
+    def get_current_agent_review(
+        self,
+        db: Session,
+        *,
+        project_id: str,
+        subject_id: str,
+        domain: str,
+        input_fingerprint: str,
+    ) -> AgentReview | None:
+        statement = (
+            select(AgentReview)
+            .where(
+                AgentReview.project_id == project_id,
+                AgentReview.subject_id == subject_id,
+                AgentReview.domain == domain,
+                AgentReview.input_fingerprint == input_fingerprint,
+                AgentReview.status == "completed",
+            )
+            .order_by(AgentReview.created_at.desc())
+        )
+        return db.scalars(statement).first()
+
+    def list_agent_reviews(self, db: Session, project_id: str) -> list[AgentReview]:
+        statement = (
+            select(AgentReview)
+            .where(AgentReview.project_id == project_id)
+            .order_by(AgentReview.created_at.desc())
         )
         return list(db.scalars(statement))
 

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import re
-import uuid
 
 from sqlalchemy.orm import Session
 
@@ -42,10 +41,8 @@ class ProjectReviewSupport:
             raise RuntimeError("Project review workflow port has not been bound.")
         return self._workflow
 
-    @staticmethod
-    def _ensure_review_trace_id(review) -> None:
-        if not review.trace_id:
-            review.trace_id = uuid.uuid4().hex
+    def _require_review_trace(self, db: Session, review) -> None:
+        self.repository.require_trace(db, getattr(review, "trace_id", ""))
 
     @staticmethod
     def _structured_review_from_json(raw_json: str) -> StructuredReviewRead | None:

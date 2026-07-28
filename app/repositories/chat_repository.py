@@ -56,6 +56,30 @@ class ChatRepository:
         db.flush()
         return message
 
+    def synchronize_assistant_message(
+        self,
+        db: Session,
+        *,
+        trace_id: str,
+        content: str,
+        citations_json: str,
+    ) -> None:
+        statement = (
+            select(ChatMessage)
+            .where(
+                ChatMessage.trace_id == trace_id,
+                ChatMessage.role == "assistant",
+            )
+            .order_by(ChatMessage.created_at.desc())
+            .limit(1)
+        )
+        message = db.scalar(statement)
+        if message is None:
+            return
+        message.content = content
+        message.citations_json = citations_json
+        db.flush()
+
     def create_trace(
         self, db: Session, *, trace_id: str, session_id: str, user_id: str, user_role: str, query: str
     ) -> TraceRecord:

@@ -1263,6 +1263,95 @@ def build_agentic_v4() -> list[dict[str, object]]:
     return [*previous, *frozen]
 
 
+def build_adaptive_rag_challenge_v1() -> list[dict[str, object]]:
+    """Frozen control-path challenge covering fast, hybrid, and corrective retrieval."""
+    frozen = {str(row["case_id"]): deepcopy(row) for row in build_agentic_v4() if row["split"] == "frozen_test"}
+    specifications = [
+        ("agent-v4-001", "lexical_fast_path", False),
+        ("agent-v4-002", "hybrid_first", False),
+        ("agent-v4-003", "hybrid_first", False),
+        ("agent-v4-004", "lexical_fast_path", False),
+        ("agent-v4-005", "lexical_fast_path", False),
+        ("agent-v4-006", "hybrid_first", False),
+        ("agent-v4-007", "lexical_fast_path", False),
+        ("agent-v4-008", "hybrid_first", False),
+        ("agent-v4-009", "lexical_fast_path", False),
+        ("agent-v4-010", "hybrid_first", False),
+        ("agent-v4-011", "hybrid_first", False),
+        ("agent-v4-012", "hybrid_first", False),
+        ("agent-v4-013", "hybrid_first", False),
+        ("agent-v4-014", "corrective_retry", True),
+        ("agent-v4-015", "corrective_retry", True),
+        ("agent-v4-016", "hybrid_first", False),
+        ("agent-v4-017", "corrective_retry", True),
+        ("agent-v4-018", "hybrid_first", False),
+        ("agent-v4-019", "hybrid_first", False),
+        ("agent-v4-020", "hybrid_first", False),
+    ]
+    rows: list[dict[str, object]] = []
+    for index, (source_id, control_path, expect_replan) in enumerate(specifications, start=1):
+        row = frozen[source_id]
+        row["case_id"] = f"adaptive-v1-{index:02d}"
+        row["scenario_type"] = control_path
+        row["expectations"]["expect_replan"] = expect_replan
+        rationales = {
+            "lexical_fast_path": "查询包含明确业务术语，首轮 BM25 应直接命中并跳过向量检索与无效重规划。",
+            "hybrid_first": "词法排序存在歧义，路由器应在首轮启用真实语义候选，并在证据充分后停止。",
+            "corrective_retry": "首轮证据仍有明确缺口，Agent 应修订查询并以 Hybrid 语义候选补证。",
+        }
+        row["rationale"] = rationales[control_path]
+        rows.append(row)
+    return rows
+
+
+def build_adaptive_rag_challenge_v2() -> list[dict[str, object]]:
+    """Lock the domain-aware routing contract after v5 development calibration."""
+    previous = {str(row["case_id"]): deepcopy(row) for row in build_adaptive_rag_challenge_v1()}
+    scenario_by_index = {
+        1: "hybrid_first",
+        2: "hybrid_first",
+        3: "hybrid_first",
+        4: "hybrid_first",
+        5: "hybrid_first",
+        6: "hybrid_first",
+        7: "lexical_fast_path",
+        8: "hybrid_first",
+        9: "lexical_fast_path",
+        10: "hybrid_first",
+        11: "lexical_fast_path",
+        12: "lexical_fast_path",
+        13: "lexical_fast_path",
+        14: "corrective_retry",
+        15: "corrective_retry",
+        16: "lexical_fast_path",
+        17: "lexical_fast_path",
+        18: "corrective_retry",
+        19: "lexical_fast_path",
+        20: "lexical_fast_path",
+    }
+    rationales = {
+        "lexical_fast_path": (
+            "领域词法证据足够时跳过向量检索；法务首轮优先可审计的制度锚点。"
+        ),
+        "hybrid_first": (
+            "采购问题涉及跨制度配套证据，首轮启用文档级 Hybrid RRF 与受控语义发现槽。"
+        ),
+        "corrective_retry": (
+            "首轮证据覆盖不足时由 Agent 修订调查项，并强制以 Hybrid 语义候选补证。"
+        ),
+    }
+    rows: list[dict[str, object]] = []
+    for index in range(1, 21):
+        row = previous[f"adaptive-v1-{index:02d}"]
+        scenario = scenario_by_index[index]
+        row["case_id"] = f"adaptive-v2-{index:02d}"
+        row["scenario_type"] = scenario
+        row["expectations"]["expect_replan"] = scenario == "corrective_retry"
+        row["rationale"] = rationales[scenario]
+        rows.append(row)
+    return rows
+
+
 def _validate(rows: list[dict[str, object]], *, expected_count: int, frozen_count: int) -> None:
     ids = [str(row["case_id"]) for row in rows]
     queries = [str(row["query"]).strip().casefold() for row in rows]
@@ -1284,24 +1373,32 @@ def main() -> None:
     agentic_v3 = build_agentic_v3()
     retrieval_v5 = build_retrieval_v5()
     agentic_v4 = build_agentic_v4()
+    adaptive_challenge_v1 = build_adaptive_rag_challenge_v1()
+    adaptive_challenge_v2 = build_adaptive_rag_challenge_v2()
     _validate(retrieval, expected_count=100, frozen_count=40)
     _validate(agentic, expected_count=50, frozen_count=16)
     _validate(retrieval_v4, expected_count=140, frozen_count=40)
     _validate(agentic_v3, expected_count=70, frozen_count=20)
     _validate(retrieval_v5, expected_count=180, frozen_count=40)
     _validate(agentic_v4, expected_count=90, frozen_count=20)
+    _validate(adaptive_challenge_v1, expected_count=20, frozen_count=20)
+    _validate(adaptive_challenge_v2, expected_count=20, frozen_count=20)
     _write_jsonl(EVALUATION_DIR / "retrieval_benchmark_v3.jsonl", retrieval)
     _write_jsonl(EVALUATION_DIR / "agentic_rag_benchmark_v2.jsonl", agentic)
     _write_jsonl(EVALUATION_DIR / "retrieval_benchmark_v4.jsonl", retrieval_v4)
     _write_jsonl(EVALUATION_DIR / "agentic_rag_benchmark_v3.jsonl", agentic_v3)
     _write_jsonl(EVALUATION_DIR / "retrieval_benchmark_v5.jsonl", retrieval_v5)
     _write_jsonl(EVALUATION_DIR / "agentic_rag_benchmark_v4.jsonl", agentic_v4)
+    _write_jsonl(EVALUATION_DIR / "adaptive_rag_challenge_v1.jsonl", adaptive_challenge_v1)
+    _write_jsonl(EVALUATION_DIR / "adaptive_rag_challenge_v2.jsonl", adaptive_challenge_v2)
     print("wrote retrieval_benchmark_v3.jsonl: 100 cases (60 dev / 40 frozen_test)")
     print("wrote agentic_rag_benchmark_v2.jsonl: 50 cases (34 dev / 16 frozen_test)")
     print("wrote retrieval_benchmark_v4.jsonl: 140 cases (100 dev / 40 frozen_test)")
     print("wrote agentic_rag_benchmark_v3.jsonl: 70 cases (50 dev / 20 frozen_test)")
     print("wrote retrieval_benchmark_v5.jsonl: 180 cases (140 dev / 40 frozen_test)")
     print("wrote agentic_rag_benchmark_v4.jsonl: 90 cases (70 dev / 20 frozen_test)")
+    print("wrote adaptive_rag_challenge_v1.jsonl: 20 frozen control-path cases")
+    print("wrote adaptive_rag_challenge_v2.jsonl: 20 locked domain-routing contract cases")
 
 
 if __name__ == "__main__":

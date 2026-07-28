@@ -69,7 +69,7 @@ class ProjectWorkflowService:
         reason: str,
     ) -> None:
         previous_stage = project.current_stage
-        require_project_transition(
+        transition = require_project_transition(
             source_stage=previous_stage,
             action=action,
             target_stage=target_stage,
@@ -90,7 +90,7 @@ class ProjectWorkflowService:
             stage=target_stage,
             from_stage=previous_stage,
             to_stage=target_stage,
-            action=action,
+            action=transition.action,
             actor_role=actor_role,
             reason=reason,
             status="completed" if target_stage == ProcurementStage.completed.value else "active",
@@ -110,7 +110,7 @@ class ProjectWorkflowService:
         if blueprint is None:
             return
         self.normalize_optional_approval_stage_requirements(db, project, stage)
-        if stage in {ProcurementStage.manager_review.value, ProcurementStage.final_approval.value}:
+        if stage == ProcurementStage.manager_review.value:
             return
 
         existing_tasks = {(task.stage, task.title) for task in self.repository.list_tasks(db, project.id)}
@@ -154,7 +154,7 @@ class ProjectWorkflowService:
         project: ProcurementProject,
         stage: str,
     ) -> None:
-        if stage not in {ProcurementStage.manager_review.value, ProcurementStage.final_approval.value}:
+        if stage != ProcurementStage.manager_review.value:
             return
         for task in self.repository.list_tasks(db, project.id):
             if task.stage == stage and task.required:
@@ -244,8 +244,6 @@ class ProjectWorkflowService:
             if not project.selected_vendor_id:
                 blockers.append("No selected vendor is attached to legal review.")
             blockers.extend(self.collect_legal_material_blockers(artifacts, project.selected_vendor_id))
-        if current_stage == ProcurementStage.final_approval.value and not project.selected_vendor_id:
-            blockers.append("Final approval requires a selected vendor.")
         return blockers
 
     def has_stage_artifact(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -28,6 +29,35 @@ class DocumentRepository:
     def list_documents(self, db: Session) -> list[Document]:
         statement = select(Document).order_by(Document.updated_at.desc())
         return list(db.scalars(statement))
+
+    def active_knowledge_fingerprint(self, db: Session) -> str:
+        rows = db.execute(
+            select(
+                Document.id,
+                Document.version,
+                Document.sha256,
+                Document.allowed_roles,
+                Document.tags,
+            )
+            .where(Document.status == IndexingTaskStatus.indexed.value)
+            .order_by(Document.id.asc())
+        ).all()
+        payload = json.dumps(
+            [
+                {
+                    "document_id": document_id,
+                    "version": version,
+                    "sha256": sha256,
+                    "allowed_roles": allowed_roles,
+                    "tags": tags,
+                }
+                for document_id, version, sha256, allowed_roles, tags in rows
+            ],
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     def get_documents(self, db: Session, document_ids: Iterable[str]) -> list[Document]:
         statement = select(Document).where(Document.id.in_(list(document_ids)))

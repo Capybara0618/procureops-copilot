@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from app.services.project_stages import allowed_actions_for
 from app.services.project_transitions import PROJECT_TRANSITIONS, require_project_transition
 
 
@@ -17,14 +18,10 @@ def test_transition_table_has_no_duplicate_rules():
         ("manager_review", "withdraw", "business_draft", "business"),
         ("manager_review", "manager_approve", "procurement_sourcing", "manager"),
         ("manager_review", "manager_return", "business_draft", "manager"),
-        ("procurement_sourcing", "vendor_select", "legal_review", "procurement"),
+        ("procurement_sourcing", "select_vendor", "legal_review", "procurement"),
         ("legal_review", "legal_approve", "signing", "legal"),
-        ("legal_review", "legal_return", "procurement_sourcing", "legal"),
-        ("final_approval", "final_approve", "signing", "manager"),
-        ("final_approval", "final_return", "legal_review", "manager"),
-        ("final_approval", "final_return", "procurement_sourcing", "manager"),
-        ("final_approval", "legacy_final_approval_to_signing", "signing", "admin"),
-        ("signing", "sign_complete", "completed", "admin"),
+        ("legal_review", "return_to_procurement", "procurement_sourcing", "legal"),
+        ("signing", "sign", "completed", "admin"),
     ],
 )
 def test_every_declared_transition_is_explicitly_allowed(source, action, target, actor):
@@ -36,6 +33,37 @@ def test_every_declared_transition_is_explicitly_allowed(source, action, target,
     )
     assert transition.source.value == source
     assert transition.target.value == target
+
+
+def test_transition_actions_use_the_stage_catalog_contract():
+    for transition in PROJECT_TRANSITIONS:
+        for actor_role in transition.actor_roles:
+            assert transition.action in allowed_actions_for(transition.source.value, actor_role)
+
+
+@pytest.mark.parametrize(
+    ("source", "legacy_action", "target", "actor", "canonical_action"),
+    [
+        ("procurement_sourcing", "vendor_select", "legal_review", "procurement", "select_vendor"),
+        ("legal_review", "legal_return", "procurement_sourcing", "legal", "return_to_procurement"),
+        ("signing", "sign_complete", "completed", "admin", "sign"),
+    ],
+)
+def test_legacy_action_aliases_are_normalized_only_at_transition_boundary(
+    source,
+    legacy_action,
+    target,
+    actor,
+    canonical_action,
+):
+    transition = require_project_transition(
+        source_stage=source,
+        action=legacy_action,
+        target_stage=target,
+        actor_role=actor,
+    )
+
+    assert transition.action == canonical_action
 
 
 def test_unknown_action_is_rejected_before_state_is_mutated():

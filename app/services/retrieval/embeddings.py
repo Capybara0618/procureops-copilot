@@ -25,12 +25,15 @@ def tokenize_text(text: str) -> list[str]:
 
 class EmbeddingService:
     ALLOWED_BACKENDS = {"auto", "sentence_transformer", "stable_hash"}
+    BGE_ZH_QUERY_INSTRUCTION = "为这个句子生成表示以用于检索相关文章："
+    ENCODING_CONTRACT_VERSION = "query_passage_v2"
 
     def __init__(
         self,
         *,
         backend: str = "auto",
         model_name: str = "",
+        model_revision: str = "",
         device: str = "cpu",
         fallback_dimensions: int = 48,
     ) -> None:
@@ -39,6 +42,7 @@ class EmbeddingService:
             raise ValueError(f"Unsupported embedding backend: {backend}")
         self.backend = normalized_backend
         self.model_name = model_name.strip()
+        self.model_revision = model_revision.strip()
         self.device = device
         self.fallback_dimensions = fallback_dimensions
         self.dimensions = fallback_dimensions
@@ -50,8 +54,23 @@ class EmbeddingService:
         self._cache_hits = 0
         self._cache_misses = 0
 
+    def embed_query(self, text: str) -> list[float]:
+        """Encode a retrieval query using the model's documented query contract."""
+        normalized = text or ""
+        if "bge" in self.model_name.lower() and "zh" in self.model_name.lower():
+            normalized = f"{self.BGE_ZH_QUERY_INSTRUCTION}{normalized}"
+        return self._embed(normalized, cache_namespace="query")
+
+    def embed_passage(self, text: str) -> list[float]:
+        """Encode an indexed passage without applying a query-only instruction."""
+        return self._embed(text or "", cache_namespace="passage")
+
     def embed_text(self, text: str) -> list[float]:
-        cache_key = self._build_cache_key(text)
+        """Backward-compatible alias for passage encoding."""
+        return self.embed_passage(text)
+
+    def _embed(self, text: str, *, cache_namespace: str) -> list[float]:
+        cache_key = self._build_cache_key(text, cache_namespace=cache_namespace)
         cached = self._embedding_cache.get(cache_key)
         if cached is not None:
             self._embedding_cache.move_to_end(cache_key)
@@ -120,7 +139,10 @@ class EmbeddingService:
             logging.getLogger("transformers.utils.loading_report").setLevel(logging.ERROR)
 
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                self._model = SentenceTransformer(self.model_name, device=self.device)
+                model_kwargs: dict[str, str] = {"device": self.device}
+                if self.model_revision:
+                    model_kwargs["revision"] = self.model_revision
+                self._model = SentenceTransformer(self.model_name, **model_kwargs)
             get_dimension = getattr(self._model, "get_embedding_dimension", None) or getattr(
                 self._model,
                 "get_sentence_embedding_dimension",
@@ -157,7 +179,14 @@ class EmbeddingService:
             "ready": self.backend != "sentence_transformer" or self._using_sentence_transformer,
             "model": self.model_name if self._using_sentence_transformer else "stable-hash-v1",
             "requested_model": self.model_name,
+            "model_revision": self.model_revision,
             "dimensions": self.dimensions,
+            "encoding_contract_version": self.ENCODING_CONTRACT_VERSION,
+            "query_instruction": (
+                self.BGE_ZH_QUERY_INSTRUCTION
+                if "bge" in self.model_name.lower() and "zh" in self.model_name.lower()
+                else ""
+            ),
             "load_error": self._load_error,
         }
 
@@ -168,8 +197,11 @@ class EmbeddingService:
             "misses": self._cache_misses,
         }
 
-    def _build_cache_key(self, text: str) -> str:
-        raw = f"{self.model_name}|{self.device}|{text or ''}"
+    def _build_cache_key(self, text: str, *, cache_namespace: str) -> str:
+        raw = (
+            f"{self.model_name}|{self.model_revision}|{self.device}|"
+            f"{cache_namespace}|{text or ''}"
+        )
         return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
     def _store_cache(self, cache_key: str, values: list[float]) -> None:

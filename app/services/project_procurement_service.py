@@ -18,17 +18,14 @@ from app.repositories.project_repository import ProjectRepository
 from app.schemas.auth import UserProfileRead
 from app.schemas.chat import QueryRequest, QueryResponse
 from app.schemas.project import (
-    ProcurementAgentExtractResult,
-    ProcurementAgentRunResult,
     ProcurementMaterialGateRead,
     ProcurementMaterialRead,
     ProcurementMaterialSessionRead,
-    ProcurementAgentReviewRequest,
-    ProcurementAgentReviewResult,
     ProcurementRequirementCheckRead,
     ProjectDetailRead,
     ProjectRiskRead,
     SupplierDossierRead,
+    SupplierMaterialExtractionResult,
     SupplierProfileRead,
     StructuredReviewRead,
     VendorCandidateCreate,
@@ -50,6 +47,7 @@ from app.services.project_domain import (
 )
 from app.services.project_procurement import ProcurementAnalysisMixin
 from app.services.project_query import ProjectQueryService
+from app.services.review_fingerprints import procurement_review_fingerprint
 from app.services.project_workflow import ProjectWorkflowService
 
 
@@ -127,36 +125,69 @@ class ProcurementReviewService(ProcurementAnalysisMixin, ProjectReviewSupport):
         return VendorCandidateRead.model_validate(candidate)
 
     def review_vendor(
-        self, db: Session, project_id: str, vendor_id: str, payload: VendorReviewRequest
+        self,
+        db: Session,
+        project_id: str,
+        vendor_id: str,
+        payload: VendorReviewRequest,
+        *,
+        current_user: UserProfileRead,
     ) -> VendorReviewResult:
         project = self._require_project(db, project_id)
         self.workflow.require_stage(project, ProcurementStage.procurement_sourcing.value)
         vendor = self._require_vendor(db, project.id, vendor_id)
-        review = self.agent_service.query(
-            db,
-            QueryRequest(
-                query=payload.query,
-                session_id=project.chat_session_id or None,
-                user_role=payload.user_role,
-                top_k=payload.top_k,
-                task_mode="procurement_fit_review",
-            ),
-            current_user=UserProfileRead(
-                id=f"project-{payload.user_role}",
-                username=f"project-{payload.user_role}",
-                display_name=f"Project {payload.user_role}",
-                role=payload.user_role,
-                department=project.department,
-                status="active",
-            ),
+        draft = self._draft_from_vendor(vendor)
+        material_session = self._matching_material_session(project, draft)
+        materials = (
+            self._materials_from_reads(material_session.extracted_materials)
+            if material_session is not None and material_session.extracted_materials
+            else self._build_procurement_form_materials(project, draft)
         )
-        self._ensure_review_trace_id(review)
-        project.chat_session_id = review.session_id
+        supplier_profile = self._supplier_profile_insights_from_read(
+            material_session.supplier_profile if material_session is not None else None
+        )
+        material_gate, requirement_checks, supplier_dossier = self._prepare_procurement_review_inputs(
+            project=project,
+            materials=materials,
+            draft=draft,
+            supplier_profile=supplier_profile,
+        )
+        review, structured_review, _generated_query = self._run_procurement_agent_review(
+            db,
+            project=project,
+            materials=materials,
+            draft=draft,
+            focus_points=payload.focus_points,
+            top_k=payload.top_k,
+            current_user=current_user,
+            supplier_profile=supplier_profile,
+            material_gate=material_gate,
+            requirement_checks=requirement_checks,
+            supplier_dossier=supplier_dossier,
+            persist_result=False,
+        )
+        self._require_review_trace(db, review)
         vendor.ai_review_summary = review.answer
-        vendor.ai_recommendation = self._derive_ai_recommendation(review.next_action, review.debug_summary)
+        vendor.ai_recommendation = structured_review.recommendation
         vendor.ai_review_trace_id = review.trace_id
-        structured_review = self._build_vendor_structured_review(project, vendor, review)
         vendor.ai_review_json = json.dumps(structured_review.model_dump(), ensure_ascii=False)
+        input_fingerprint = procurement_review_fingerprint(
+            db,
+            project=project,
+            draft=draft,
+            materials=materials,
+        )
+        self.repository.create_agent_review(
+            db,
+            project_id=project.id,
+            subject_id=vendor.id,
+            domain="procurement",
+            input_fingerprint=input_fingerprint,
+            recommendation=structured_review.recommendation,
+            status="completed",
+            trace_id=review.trace_id,
+            result_json=json.dumps(structured_review.model_dump(), ensure_ascii=False),
+        )
         self.repository.create_decision(
             db,
             project_id=project.id,
@@ -185,6 +216,41 @@ class ProcurementReviewService(ProcurementAnalysisMixin, ProjectReviewSupport):
             risks=[ProjectRiskRead.model_validate(risk) for risk in risks],
         )
 
+    @staticmethod
+    def _draft_from_vendor(vendor: VendorCandidate) -> ProcurementAgentVendorDraft:
+        return ProcurementAgentVendorDraft(
+            vendor_name=vendor.vendor_name,
+            source_platform=vendor.source_platform,
+            source_url=vendor.source_url,
+            contact_name=vendor.contact_name,
+            contact_email=vendor.contact_email,
+            contact_phone=vendor.contact_phone,
+            profile_summary=vendor.profile_summary,
+            procurement_notes=vendor.procurement_notes,
+            handles_company_data=vendor.handles_company_data,
+            requires_system_integration=vendor.requires_system_integration,
+            data_processing_description=vendor.data_processing_description,
+            integration_description=vendor.integration_description,
+            security_compliance_description=vendor.security_compliance_description,
+            quoted_amount=vendor.quoted_amount,
+        )
+
+    def _matching_material_session(
+        self,
+        project: ProcurementProject,
+        draft: ProcurementAgentVendorDraft,
+    ) -> ProcurementMaterialSessionRead | None:
+        session = self._procurement_material_session_from_json(project.procurement_materials_json)
+        if session is None:
+            return None
+        session_name = re.sub(r"\s+", " ", session.vendor_draft.vendor_name.strip()).lower()
+        vendor_name = re.sub(r"\s+", " ", draft.vendor_name.strip()).lower()
+        session_url = session.vendor_draft.source_url.strip().lower()
+        vendor_url = draft.source_url.strip().lower()
+        same_name = bool(session_name and vendor_name and session_name == vendor_name)
+        same_url = bool(session_url and vendor_url and session_url == vendor_url)
+        return session if same_name or same_url else None
+
     def extract_procurement_vendor_materials(
         self,
         db: Session,
@@ -192,7 +258,7 @@ class ProcurementReviewService(ProcurementAnalysisMixin, ProjectReviewSupport):
         *,
         uploaded_files: list[tuple[str, bytes]],
         current_user: UserProfileRead,
-    ) -> ProcurementAgentExtractResult:
+    ) -> SupplierMaterialExtractionResult:
         project = self._require_project(db, project_id)
         self.workflow.require_stage(project, ProcurementStage.procurement_sourcing.value)
         stored_names = self._store_procurement_material_uploads(project.id, uploaded_files)
@@ -206,7 +272,7 @@ class ProcurementReviewService(ProcurementAnalysisMixin, ProjectReviewSupport):
             draft=draft,
             supplier_profile=supplier_profile,
         )
-        result = ProcurementAgentExtractResult(
+        result = SupplierMaterialExtractionResult(
             vendor_draft=self._serialize_vendor_draft(draft),
             extraction_summary=summary,
             extracted_materials=self._serialize_procurement_materials(materials),
@@ -230,147 +296,6 @@ class ProcurementReviewService(ProcurementAnalysisMixin, ProjectReviewSupport):
         )
         db.commit()
         return result
-
-    def procurement_agent_run_from_materials(
-        self,
-        db: Session,
-        project_id: str,
-        *,
-        uploaded_files: list[tuple[str, bytes]],
-        focus_points: str,
-        top_k: int,
-        current_user: UserProfileRead,
-    ) -> ProcurementAgentRunResult:
-        project = self._require_project(db, project_id)
-        self.workflow.require_stage(project, ProcurementStage.procurement_sourcing.value)
-        stored_names = self._store_procurement_material_uploads(project.id, uploaded_files)
-        materials = self._parse_procurement_materials(uploaded_files, stored_names=stored_names)
-        draft, summary, warnings, supplier_profile = self._extract_vendor_draft_from_materials(
-            project, materials, current_user
-        )
-        material_gate, requirement_checks, supplier_dossier = self._prepare_procurement_review_inputs(
-            project=project,
-            materials=materials,
-            draft=draft,
-            supplier_profile=supplier_profile,
-        )
-        review, assessment, generated_query = self._run_procurement_agent_review(
-            db,
-            project=project,
-            materials=materials,
-            draft=draft,
-            focus_points=focus_points,
-            top_k=top_k,
-            current_user=current_user,
-            supplier_profile=supplier_profile,
-            material_gate=material_gate,
-            requirement_checks=requirement_checks,
-            supplier_dossier=supplier_dossier,
-        )
-        result = ProcurementAgentRunResult(
-            vendor_draft=self._serialize_vendor_draft(draft),
-            extraction_summary=summary,
-            extracted_materials=self._serialize_procurement_materials(materials),
-            warnings=warnings,
-            supplier_profile=self._serialize_supplier_profile(supplier_profile),
-            review=review,
-            assessment=assessment,
-            generated_query=generated_query,
-            material_gate=self._serialize_material_gate(material_gate),
-            requirement_checks=self._serialize_requirement_checks(requirement_checks),
-            supplier_dossier=self._serialize_supplier_dossier(supplier_dossier),
-        )
-        self._persist_procurement_material_session(
-            project,
-            vendor_draft=result.vendor_draft,
-            extracted_materials=result.extracted_materials,
-            extraction_summary=summary,
-            warnings=warnings,
-            supplier_profile=result.supplier_profile,
-            material_gate=result.material_gate,
-            requirement_checks=result.requirement_checks,
-            supplier_dossier=result.supplier_dossier,
-            focus_points=focus_points,
-        )
-        db.commit()
-        return result
-
-    def procurement_agent_review(
-        self,
-        db: Session,
-        project_id: str,
-        payload: ProcurementAgentReviewRequest,
-        *,
-        current_user: UserProfileRead,
-    ) -> ProcurementAgentReviewResult:
-        project = self._require_project(db, project_id)
-        self.workflow.require_stage(project, ProcurementStage.procurement_sourcing.value)
-        existing_session = self._procurement_material_session_from_json(project.procurement_materials_json)
-        supplier_profile = payload.supplier_profile
-        if supplier_profile is None and existing_session is not None:
-            supplier_profile = existing_session.supplier_profile
-        draft = ProcurementAgentVendorDraft(
-            vendor_name=payload.vendor_name.strip(),
-            source_platform=payload.source_platform.strip(),
-            source_url=payload.source_url.strip(),
-            contact_name=payload.contact_name.strip(),
-            contact_email=payload.contact_email.strip(),
-            contact_phone=payload.contact_phone.strip(),
-            profile_summary=payload.profile_summary.strip(),
-            procurement_notes=payload.procurement_notes.strip(),
-            handles_company_data=bool(payload.handles_company_data),
-            requires_system_integration=bool(payload.requires_system_integration),
-            data_processing_description=payload.data_processing_description.strip(),
-            integration_description=payload.integration_description.strip(),
-            security_compliance_description=payload.security_compliance_description.strip(),
-            quoted_amount=float(payload.quoted_amount or 0),
-        )
-        existing_materials = (
-            self._materials_from_reads(existing_session.extracted_materials) if existing_session is not None else []
-        )
-        if not existing_materials:
-            existing_materials = self._build_procurement_form_materials(project, draft)
-        material_gate, requirement_checks, supplier_dossier = self._prepare_procurement_review_inputs(
-            project=project,
-            materials=existing_materials,
-            draft=draft,
-            supplier_profile=self._supplier_profile_insights_from_read(supplier_profile),
-        )
-        review, assessment, generated_query = self._run_procurement_agent_review(
-            db,
-            project=project,
-            materials=existing_materials,
-            draft=draft,
-            focus_points=payload.focus_points,
-            top_k=payload.top_k,
-            current_user=current_user,
-            supplier_profile=self._supplier_profile_insights_from_read(supplier_profile),
-            material_gate=material_gate,
-            requirement_checks=requirement_checks,
-            supplier_dossier=supplier_dossier,
-        )
-        if existing_session is not None:
-            self._persist_procurement_material_session(
-                project,
-                vendor_draft=self._serialize_vendor_draft(draft),
-                extracted_materials=existing_session.extracted_materials,
-                extraction_summary=existing_session.extraction_summary,
-                warnings=existing_session.warnings,
-                supplier_profile=supplier_profile,
-                material_gate=self._serialize_material_gate(material_gate),
-                requirement_checks=self._serialize_requirement_checks(requirement_checks),
-                supplier_dossier=self._serialize_supplier_dossier(supplier_dossier),
-                focus_points=payload.focus_points,
-            )
-            db.commit()
-        return ProcurementAgentReviewResult(
-            review=review,
-            assessment=assessment,
-            generated_query=generated_query,
-            material_gate=self._serialize_material_gate(material_gate),
-            requirement_checks=self._serialize_requirement_checks(requirement_checks),
-            supplier_dossier=self._serialize_supplier_dossier(supplier_dossier),
-        )
 
     def run_procurement_benchmark_review(
         self,
@@ -715,6 +640,17 @@ class ProcurementReviewService(ProcurementAnalysisMixin, ProjectReviewSupport):
                 requirement_checks=requirement_checks,
                 supplier_dossier=supplier_dossier,
             )
+            review = self._finalize_procurement_tool_trace(
+                review,
+                assessment=assessment,
+            )
+            review = self.agent_service.persist_deterministic_response(
+                db,
+                review,
+                query=generated_query,
+                current_user=current_user,
+                source="procurement_material_precheck",
+            )
             if persist_result:
                 self._upsert_procurement_reviewed_vendor(
                     db,
@@ -744,7 +680,7 @@ class ProcurementReviewService(ProcurementAnalysisMixin, ProjectReviewSupport):
             requirement_checks=requirement_checks,
             supplier_dossier=supplier_dossier,
         )
-        self._ensure_review_trace_id(review)
+        self._require_review_trace(db, review)
         reviewed_draft = ProcurementAgentVendorDraft(
             vendor_name=draft.vendor_name,
             source_platform=draft.source_platform,
@@ -784,6 +720,11 @@ class ProcurementReviewService(ProcurementAnalysisMixin, ProjectReviewSupport):
             review,
             assessment=assessment,
         )
+        review = self.agent_service.synchronize_enriched_response(
+            db,
+            review,
+            source="procurement_project_review",
+        )
         if persist_result:
             self._upsert_procurement_reviewed_vendor(
                 db,
@@ -794,11 +735,33 @@ class ProcurementReviewService(ProcurementAnalysisMixin, ProjectReviewSupport):
             )
         return review, assessment, generated_query
 
-    def _vendor_passed_procurement_baseline(self, vendor: VendorCandidate) -> bool:
-        structured_review = self._structured_review_from_json(vendor.ai_review_json)
-        if structured_review is None or structured_review.review_kind != "procurement_agent_review":
-            return False
-        return structured_review.recommendation in {"recommend_proceed", "review_with_risks"}
+    def _current_procurement_review(
+        self,
+        db: Session,
+        *,
+        project: ProcurementProject,
+        vendor: VendorCandidate,
+    ):
+        draft = self._draft_from_vendor(vendor)
+        material_session = self._matching_material_session(project, draft)
+        materials = (
+            self._materials_from_reads(material_session.extracted_materials)
+            if material_session is not None and material_session.extracted_materials
+            else self._build_procurement_form_materials(project, draft)
+        )
+        fingerprint = procurement_review_fingerprint(
+            db,
+            project=project,
+            draft=draft,
+            materials=materials,
+        )
+        return self.repository.get_current_agent_review(
+            db,
+            project_id=project.id,
+            subject_id=vendor.id,
+            domain="procurement",
+            input_fingerprint=fingerprint,
+        )
 
     def _find_matching_vendor_candidate(
         self,
@@ -877,11 +840,41 @@ class ProcurementReviewService(ProcurementAnalysisMixin, ProjectReviewSupport):
         return vendor
 
     def select_vendor(
-        self, db: Session, project_id: str, vendor_id: str, payload: VendorSelectRequest
+        self,
+        db: Session,
+        project_id: str,
+        vendor_id: str,
+        payload: VendorSelectRequest,
+        *,
+        current_user: UserProfileRead,
     ) -> ProjectDetailRead:
         project = self._require_project(db, project_id)
         self.workflow.require_stage(project, ProcurementStage.procurement_sourcing.value)
         vendor = self._require_vendor(db, project.id, vendor_id)
+        current_review = self._current_procurement_review(db, project=project, vendor=vendor)
+        review_is_eligible = current_review is not None and current_review.recommendation in {
+            "recommend_proceed",
+            "review_with_risks",
+        }
+        if not review_is_eligible:
+            if not payload.override_review:
+                raise ValueError(
+                    "当前供应商没有基于最新输入的可通过采购审查；请先运行 Agent 审查，"
+                    "或使用带理由的人工覆盖。"
+                )
+            if not payload.reason.strip():
+                raise ValueError("人工覆盖采购审查必须填写理由。")
+            self.commands.record_manual_decision(
+                db,
+                project=project,
+                subject_type="vendor",
+                subject_id=vendor.id,
+                decision_type="procurement_review_override",
+                decision_by=current_user.role,
+                manual_decision="override",
+                summary="采购人员显式覆盖了缺失、过期或未通过的 Agent 审查。",
+                reason=payload.reason,
+            )
         for item in self.repository.list_vendor_candidates(db, project.id):
             if item.id == vendor.id:
                 item.status = VendorCandidateStatus.selected.value
@@ -897,7 +890,7 @@ class ProcurementReviewService(ProcurementAnalysisMixin, ProjectReviewSupport):
             subject_type="vendor",
             subject_id=vendor.id,
             decision_type="vendor_selection",
-            decision_by=payload.actor_role,
+            decision_by=current_user.role,
             manual_decision="selected",
             summary=f"已选择目标供应商：{vendor.vendor_name}。",
             reason=payload.reason,
@@ -908,8 +901,8 @@ class ProcurementReviewService(ProcurementAnalysisMixin, ProjectReviewSupport):
             db,
             project=project,
             target_stage=ProcurementStage.legal_review.value,
-            action="vendor_select",
-            actor_role=payload.actor_role,
+            action="select_vendor",
+            actor_role=current_user.role,
             reason=payload.reason,
         )
         db.commit()

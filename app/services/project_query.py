@@ -43,6 +43,7 @@ from app.services.project_stages import (
     get_stage_definition,
     stage_progress_index,
 )
+from app.services.project_transitions import canonicalize_project_action
 from app.services.project_workflow import ProjectWorkflowService
 
 
@@ -54,7 +55,6 @@ LatestLegalReviewReader = Callable[[list[ProjectDecision]], StructuredReviewRead
 ProcurementSessionReader = Callable[[str], ProcurementMaterialSessionRead | None]
 VendorSerializer = Callable[[VendorCandidate], VendorCandidateRead]
 DecisionSerializer = Callable[[ProjectDecision], ProjectDecisionRead]
-LegalHandoffSynchronizer = Callable[[Session, ProcurementProject, VendorCandidate], None]
 
 
 class ProjectQueryService:
@@ -70,7 +70,6 @@ class ProjectQueryService:
         read_procurement_session: ProcurementSessionReader,
         serialize_vendor: VendorSerializer,
         serialize_decision: DecisionSerializer,
-        sync_legal_review_handoff_state: LegalHandoffSynchronizer,
     ) -> None:
         self.repository = repository
         self.workflow = workflow
@@ -79,7 +78,6 @@ class ProjectQueryService:
         self.read_procurement_session = read_procurement_session
         self.serialize_vendor = serialize_vendor
         self.serialize_decision = serialize_decision
-        self.sync_legal_review_handoff_state = sync_legal_review_handoff_state
 
     def list_projects(self, db: Session) -> list[ProjectSummaryRead]:
         return [self.serialize_summary(project) for project in self.repository.list_projects(db)]
@@ -97,23 +95,6 @@ class ProjectQueryService:
 
     def get_project_detail(self, db: Session, project_id: str) -> ProjectDetailRead:
         project = self.workflow.require_project(db, project_id)
-        self.workflow.normalize_optional_approval_stage_requirements(db, project, project.current_stage)
-        self.workflow.ensure_stage_defaults(db, project, project.current_stage)
-        if project.current_stage == ProcurementStage.final_approval.value:
-            self.workflow.ensure_stage_defaults(db, project, ProcurementStage.signing.value)
-        self.workflow.sync_business_draft_form_state(db, project)
-        if project.current_stage == ProcurementStage.legal_review.value and project.selected_vendor_id:
-            try:
-                selected_vendor = self.workflow.require_selected_vendor(db, project)
-            except ValueError:
-                selected_vendor = None
-            if selected_vendor is not None:
-                self.sync_legal_review_handoff_state(db, project, selected_vendor)
-
-        # Compatibility preparation above may materialize missing stage records.
-        # The read model itself is built only after those deterministic defaults are persisted.
-        db.commit()
-        db.refresh(project)
         tasks = self.repository.list_tasks(db, project.id)
         vendors = self.repository.list_vendor_candidates(db, project.id)
         artifacts = self.repository.list_artifacts(db, project.id)
@@ -157,26 +138,42 @@ class ProjectQueryService:
         project_id: str,
         current_user: UserProfileRead,
     ) -> ProjectOverviewRead:
-        detail = self.get_project_detail_for_user(db, project_id, current_user)
+        project = self.workflow.require_project(db, project_id)
+        if not self.can_view_project(db, current_user, project):
+            raise PermissionError("Project is not visible to the current account.")
+        tasks = self.repository.list_tasks(db, project.id)
+        artifacts = self.repository.list_artifacts(db, project.id)
+        vendors = self.repository.list_vendor_candidates(db, project.id)
+        blockers = self.workflow.collect_blockers(
+            project,
+            tasks,
+            artifacts,
+            vendors,
+            project.current_stage,
+        )
         selected_vendor = next(
-            (vendor.vendor_name for vendor in detail.vendors if vendor.id == detail.selected_vendor_id),
+            (
+                vendor.vendor_name
+                for vendor in vendors
+                if vendor.id == project.selected_vendor_id
+            ),
             "",
         )
         return ProjectOverviewRead(
-            id=detail.id,
-            title=detail.title,
-            current_stage=detail.current_stage,
-            status=detail.status,
-            risk_level=detail.risk_level,
-            current_owner_role=detail.current_owner_role,
-            budget_amount=detail.budget_amount,
-            currency=detail.currency,
-            summary=detail.summary,
-            data_scope=detail.data_scope,
+            id=project.id,
+            title=project.title,
+            current_stage=project.current_stage,
+            status=project.status,
+            risk_level=project.risk_level,
+            current_owner_role=project.current_owner_role,
+            budget_amount=project.budget_amount,
+            currency=project.currency,
+            summary=project.summary,
+            data_scope=project.data_scope,
             selected_vendor_name=selected_vendor,
-            blockers=detail.blocker_summary,
-            allowed_actions=detail.allowed_actions,
-            updated_at=detail.updated_at,
+            blockers=blockers,
+            allowed_actions=self.allowed_actions(project, current_user.role),
+            updated_at=project.updated_at,
         )
 
     def get_stage_catalog(self) -> list[ProjectStageDefinitionRead]:
@@ -188,24 +185,43 @@ class ProjectQueryService:
         project_id: str,
         current_user: UserProfileRead,
     ) -> ProjectStageContextRead:
-        detail = self.get_project_detail_for_user(db, project_id, current_user)
-        definition = get_stage_definition(detail.current_stage)
-        required_tasks = [task for task in detail.tasks if task.stage == detail.current_stage and task.required]
+        project = self.workflow.require_project(db, project_id)
+        if not self.can_view_project(db, current_user, project):
+            raise PermissionError("Project is not visible to the current account.")
+        definition = get_stage_definition(project.current_stage)
+        tasks = self.repository.list_tasks(db, project.id)
+        artifacts = self.repository.list_artifacts(db, project.id)
+        vendors = self.repository.list_vendor_candidates(db, project.id)
+        blockers = self.workflow.collect_blockers(
+            project,
+            tasks,
+            artifacts,
+            vendors,
+            project.current_stage,
+        )
+        required_tasks = [
+            task
+            for task in tasks
+            if task.stage == project.current_stage and task.required
+        ]
         required_artifacts = [
-            artifact for artifact in detail.artifacts if artifact.stage == detail.current_stage and artifact.required
+            artifact
+            for artifact in artifacts
+            if artifact.stage == project.current_stage and artifact.required
         ]
         return ProjectStageContextRead(
             current=ProjectStageDefinitionRead.from_definition(definition),
             stages=self.get_stage_catalog(),
-            progress_index=stage_progress_index(detail.current_stage),
-            blockers=detail.blocker_summary,
-            allowed_actions=detail.allowed_actions,
+            progress_index=stage_progress_index(project.current_stage),
+            blockers=blockers,
+            allowed_actions=self.allowed_actions(project, current_user.role),
             readiness=ProjectStageReadinessRead(
                 required_tasks=len(required_tasks),
                 completed_tasks=sum(task.status == "done" for task in required_tasks),
                 required_artifacts=len(required_artifacts),
                 provided_artifacts=sum(artifact.status in {"provided", "approved"} for artifact in required_artifacts),
-                ready_to_advance=definition.terminal or (detail.status == "active" and not detail.blocker_summary),
+                ready_to_advance=definition.terminal
+                or (project.status == "active" and not blockers),
             ),
         )
 
@@ -297,7 +313,6 @@ class ProjectQueryService:
                     "submit",
                     "withdraw",
                     "manager_review",
-                    "final_approval",
                     "cancel",
                 }
             ]
@@ -313,8 +328,6 @@ class ProjectQueryService:
                 for artifact in payload["artifacts"]
                 if artifact["artifact_type"]
                 not in {
-                    "standard_contract_dispatch",
-                    "vendor_redline_contract",
                     "our_procurement_contract",
                     "counterparty_redline_contract",
                 }
@@ -372,14 +385,11 @@ class ProjectQueryService:
             budget_amount=project.budget_amount,
             currency=project.currency,
             summary=project.summary,
-            business_value=project.business_value,
-            target_go_live_date=project.target_go_live_date,
             data_scope=project.data_scope,
             current_stage=project.current_stage,
             risk_level=project.risk_level,
             status=project.status,
             current_owner_role=project.current_owner_role,
-            chat_session_id=project.chat_session_id,
             draft_editable=project.current_stage == ProcurementStage.business_draft.value
             and project.status == "active",
             allowed_actions=self.allowed_actions(project, project.current_owner_role),
@@ -395,8 +405,16 @@ class ProjectQueryService:
             artifacts=[ProjectArtifactRead.model_validate(artifact) for artifact in artifacts],
             risks=[ProjectRiskRead.model_validate(risk) for risk in risks],
             decisions=[self.serialize_decision(decision) for decision in decisions],
-            stages=[ProjectStageRecordRead.model_validate(stage) for stage in stages],
+            stages=[self.serialize_stage_record(stage) for stage in stages],
             archives=[ProjectArchiveSnapshotRead.model_validate(archive) for archive in archives],
             created_at=project.created_at,
             updated_at=project.updated_at,
         )
+
+    @staticmethod
+    def serialize_stage_record(stage: ProjectStageRecord) -> ProjectStageRecordRead:
+        record = ProjectStageRecordRead.model_validate(stage)
+        canonical_action = canonicalize_project_action(record.action)
+        if canonical_action == record.action:
+            return record
+        return record.model_copy(update={"action": canonical_action})

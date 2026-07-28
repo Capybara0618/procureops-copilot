@@ -28,6 +28,7 @@ class Settings:
     openai_output_cost_per_million: float
     embedding_backend: str
     embedding_model: str
+    embedding_model_revision: str
     embedding_device: str
     embedding_dimensions: int
     reranker_model: str
@@ -63,7 +64,7 @@ def build_settings(**overrides: object) -> Settings:
 
     reranker_enabled_value = overrides.get("reranker_enabled")
     if reranker_enabled_value is None:
-        reranker_enabled_value = os.getenv("RERANKER_ENABLED", "true")
+        reranker_enabled_value = os.getenv("RERANKER_ENABLED", "false")
     reranker_prewarm_value = overrides.get("reranker_prewarm")
     if reranker_prewarm_value is None:
         reranker_prewarm_value = os.getenv("RERANKER_PREWARM", "true")
@@ -115,6 +116,10 @@ def build_settings(**overrides: object) -> Settings:
         .strip()
         .lower(),
         embedding_model=str(embedding_model_value),
+        embedding_model_revision=str(
+            overrides.get("embedding_model_revision")
+            or os.getenv("EMBEDDING_MODEL_REVISION", "")
+        ),
         embedding_device=str(overrides.get("embedding_device") or os.getenv("EMBEDDING_DEVICE", "cpu")),
         embedding_dimensions=int(
             overrides.get("embedding_dimensions")

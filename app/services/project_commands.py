@@ -15,8 +15,6 @@ from app.schemas.project import (
     ProjectCancelRequest,
     ProjectCreate,
     ProjectDetailRead,
-    ProjectFinalApproveRequest,
-    ProjectFinalReturnRequest,
     ProjectLegalDecisionRequest,
     ProjectManagerDecisionRequest,
     ProjectSignRequest,
@@ -26,6 +24,11 @@ from app.schemas.project import (
 )
 from app.services.project_application import ProjectApplicationPolicy
 from app.services.project_query import ProjectQueryService
+from app.services.review_fingerprints import (
+    LEGAL_COUNTERPARTY_CONTRACT_TYPES,
+    LEGAL_OUR_CONTRACT_TYPES,
+    legal_review_fingerprint,
+)
 from app.services.project_stages import allowed_actions_for, get_stage_definition
 from app.services.project_workflow import ProjectWorkflowService
 
@@ -64,8 +67,6 @@ class ProjectCommandService:
             budget_amount=payload.budget_amount,
             currency="CNY",
             summary=payload.summary,
-            business_value="",
-            target_go_live_date="",
             data_scope=payload.data_scope,
         )
         self.repository.create_stage_record(
@@ -279,6 +280,23 @@ class ProjectCommandService:
         self.workflow.require_stage(project, ProcurementStage.legal_review.value)
         selected_vendor = self.workflow.require_selected_vendor(db, project)
         if payload.decision == "approve":
+            fingerprint = legal_review_fingerprint(
+                db,
+                project=project,
+                vendor=selected_vendor,
+                artifacts=self.repository.list_artifacts(db, project.id),
+                our_contract_types=LEGAL_OUR_CONTRACT_TYPES,
+                counterparty_contract_types=LEGAL_COUNTERPARTY_CONTRACT_TYPES,
+            )
+            current_review = self.repository.get_current_agent_review(
+                db,
+                project_id=project.id,
+                subject_id=selected_vendor.id,
+                domain="legal",
+                input_fingerprint=fingerprint,
+            )
+            if current_review is None:
+                raise ValueError("当前合同版本尚未完成有效的法务 Agent 审查，或已有审查已因输入更新而失效。")
             self.workflow.ensure_stage_ready_to_leave(
                 db,
                 project,
@@ -301,7 +319,7 @@ class ProjectCommandService:
             manual_decision = "returned_to_procurement"
             summary = "法务审查未通过，退回采购重新筛选供应商。"
             target_stage = ProcurementStage.procurement_sourcing.value
-            action = "legal_return"
+            action = "return_to_procurement"
         self.record_manual_decision(
             db,
             project=project,
@@ -318,83 +336,6 @@ class ProjectCommandService:
             project=project,
             target_stage=target_stage,
             action=action,
-            actor_role=payload.actor_role,
-            reason=payload.reason,
-        )
-        db.commit()
-        return self.query.get_project_detail(db, project.id)
-
-    def final_approve(
-        self,
-        db: Session,
-        project_id: str,
-        payload: ProjectFinalApproveRequest,
-    ) -> ProjectDetailRead:
-        project = self.workflow.require_project(db, project_id)
-        self.workflow.require_stage(project, ProcurementStage.final_approval.value)
-        self.workflow.normalize_optional_approval_stage_requirements(
-            db,
-            project,
-            ProcurementStage.final_approval.value,
-        )
-        self.workflow.ensure_stage_ready_to_leave(
-            db,
-            project,
-            ProcurementStage.final_approval.value,
-        )
-        self.record_manual_decision(
-            db,
-            project=project,
-            subject_type="project",
-            subject_id=project.id,
-            decision_type="final_approval",
-            decision_by=payload.actor_role,
-            manual_decision="approved",
-            summary="终审已通过，进入签署归档。",
-            reason=payload.reason,
-        )
-        self.workflow.move_project_to_stage(
-            db,
-            project=project,
-            target_stage=ProcurementStage.signing.value,
-            action="final_approve",
-            actor_role=payload.actor_role,
-            reason=payload.reason,
-        )
-        db.commit()
-        return self.query.get_project_detail(db, project.id)
-
-    def final_return(
-        self,
-        db: Session,
-        project_id: str,
-        payload: ProjectFinalReturnRequest,
-    ) -> ProjectDetailRead:
-        project = self.workflow.require_project(db, project_id)
-        self.workflow.require_stage(project, ProcurementStage.final_approval.value)
-        selected_vendor = self.workflow.require_selected_vendor(db, project)
-        self.record_manual_decision(
-            db,
-            project=project,
-            subject_type="project",
-            subject_id=project.id,
-            decision_type="final_return",
-            decision_by=payload.actor_role,
-            manual_decision=f"returned_to_{payload.target_stage}",
-            summary=f"终审退回到 {payload.target_stage}。",
-            reason=payload.reason,
-        )
-        if payload.target_stage == ProcurementStage.procurement_sourcing.value:
-            selected_vendor.status = VendorCandidateStatus.shortlisted.value
-            selected_vendor.manual_decision = "returned_by_final_approval"
-            selected_vendor.manual_reason = payload.reason
-            project.selected_vendor_id = ""
-            project.vendor_name = ""
-        self.workflow.move_project_to_stage(
-            db,
-            project=project,
-            target_stage=payload.target_stage,
-            action="final_return",
             actor_role=payload.actor_role,
             reason=payload.reason,
         )
@@ -453,16 +394,6 @@ class ProjectCommandService:
         payload: ProjectSignRequest,
     ) -> ProjectDetailRead:
         project = self.workflow.require_project(db, project_id)
-        if project.current_stage == ProcurementStage.final_approval.value:
-            self.workflow.ensure_stage_defaults(db, project, ProcurementStage.signing.value)
-            self.workflow.move_project_to_stage(
-                db,
-                project=project,
-                target_stage=ProcurementStage.signing.value,
-                action="legacy_final_approval_to_signing",
-                actor_role=payload.actor_role,
-                reason=payload.reason or "历史最终审批项目转入签署阶段。",
-            )
         self.workflow.require_stage(project, ProcurementStage.signing.value)
         self.workflow.ensure_stage_ready_to_leave(db, project, ProcurementStage.signing.value)
         self.record_manual_decision(
@@ -480,7 +411,7 @@ class ProjectCommandService:
             db,
             project=project,
             target_stage=ProcurementStage.completed.value,
-            action="sign_complete",
+            action="sign",
             actor_role=payload.actor_role,
             reason=payload.reason,
         )

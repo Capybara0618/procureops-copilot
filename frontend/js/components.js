@@ -5,7 +5,6 @@ const NAV_ICONS = {
   overview: "layout-dashboard",
   projects: "workflow",
   knowledge: "database",
-  assistant: "message-square-text",
   audit: "shield-check",
 };
 

@@ -123,6 +123,143 @@ class ProcureOpsAgentService:
             debug_summary=debug_summary,
         )
 
+    def synchronize_enriched_response(
+        self,
+        db: Session,
+        response: QueryResponse,
+        *,
+        source: str,
+    ) -> QueryResponse:
+        """Keep the persisted audit record aligned with project-level response enrichment."""
+        debug_summary = dict(response.debug_summary or {})
+        debug_summary["response_enrichment"] = {
+            "source": source,
+            "synchronized": True,
+            "citation_count": len(response.citations or []),
+            "tool_names": [
+                str(call.canonical_tool_name or call.tool_name)
+                for call in list(response.tool_calls or [])
+            ],
+        }
+        response.debug_summary = debug_summary
+        self.chat_repository.finalize_trace(
+            db,
+            trace_id=response.trace_id,
+            intent=response.task_mode,
+            next_action=response.next_action,
+            confidence=response.confidence,
+            final_answer=response.answer,
+            debug_summary=debug_summary,
+        )
+        self.chat_repository.synchronize_assistant_message(
+            db,
+            trace_id=response.trace_id,
+            content=response.answer,
+            citations_json=json.dumps(
+                [citation.model_dump(mode="json") for citation in response.citations or []],
+                ensure_ascii=False,
+            ),
+        )
+        self.chat_repository.add_trace_steps(
+            db,
+            response.trace_id,
+            [
+                {
+                    "node_name": "项目响应同步",
+                    "input_summary": source,
+                    "output_summary": {
+                        "answer_synchronized": True,
+                        "next_action": response.next_action,
+                        "citation_count": len(response.citations or []),
+                        "tool_call_count": len(response.tool_calls or []),
+                    },
+                    "latency_ms": 0.0,
+                    "success": True,
+                }
+            ],
+        )
+        return response
+
+    def persist_deterministic_response(
+        self,
+        db: Session,
+        response: QueryResponse,
+        *,
+        query: str,
+        current_user: UserProfileRead,
+        source: str,
+    ) -> QueryResponse:
+        """Persist a non-Agent business gate as an explicitly deterministic audit run."""
+        trace_id = str(uuid.uuid4())
+        session = self.chat_repository.get_or_create_session(
+            db,
+            None,
+            query,
+            current_user.id,
+        )
+        self.chat_repository.create_trace(
+            db,
+            trace_id=trace_id,
+            session_id=session.id,
+            user_id=current_user.id,
+            user_role=current_user.role,
+            query=query,
+        )
+        self.chat_repository.add_message(
+            db,
+            session_id=session.id,
+            role="user",
+            content=query,
+            trace_id=trace_id,
+        )
+        debug_summary = dict(response.debug_summary or {})
+        debug_summary["execution_mode"] = {
+            "kind": "deterministic_business_gate",
+            "source": source,
+            "agent_workflow_executed": False,
+        }
+        response.session_id = session.id
+        response.trace_id = trace_id
+        response.debug_summary = debug_summary
+        self.chat_repository.add_trace_steps(
+            db,
+            trace_id,
+            [
+                {
+                    "node_name": "确定性业务门禁",
+                    "input_summary": source,
+                    "output_summary": {
+                        "next_action": response.next_action,
+                        "citation_count": len(response.citations or []),
+                        "tool_call_count": len(response.tool_calls or []),
+                    },
+                    "latency_ms": 0.0,
+                    "success": True,
+                }
+            ],
+        )
+        self.chat_repository.finalize_trace(
+            db,
+            trace_id=trace_id,
+            intent=response.task_mode,
+            next_action=response.next_action,
+            confidence=response.confidence,
+            final_answer=response.answer,
+            debug_summary=debug_summary,
+        )
+        self.chat_repository.add_message(
+            db,
+            session_id=session.id,
+            role="assistant",
+            content=response.answer,
+            trace_id=trace_id,
+            citations_json=json.dumps(
+                [citation.model_dump(mode="json") for citation in response.citations or []],
+                ensure_ascii=False,
+            ),
+        )
+        return response
+
     def list_checkpoints(self, trace_id: str, *, limit: int = 100) -> list[dict[str, object]]:
         return self.checkpoint_store.list_history(trace_id, limit=limit)
 

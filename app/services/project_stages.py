@@ -24,8 +24,6 @@ class StageDefinition:
     required_tasks: tuple[tuple[str, str, str], ...] = ()
     required_artifacts: tuple[tuple[str, str, str], ...] = ()
     actions_by_role: tuple[tuple[str, tuple[str, ...]], ...] = ()
-    public: bool = True
-    legacy: bool = False
     terminal: bool = False
 
     @property
@@ -140,7 +138,7 @@ STAGE_DEFINITIONS: tuple[StageDefinition, ...] = (
         exit_criteria=("签署合同已提供", "归档摘要已完成", "归档快照生成成功"),
         output="可审计、可回放的已完成采购项目。",
         next_stage=ProcurementStage.completed,
-        required_tasks=(("execution", "完成签署并整理归档材料", "operations"),),
+        required_tasks=(("execution", "完成签署并整理归档材料", "admin"),),
         required_artifacts=(
             ("signed_contract", "已签署合同", "internal"),
             ("archive_summary", "归档摘要", "internal"),
@@ -162,32 +160,11 @@ STAGE_DEFINITIONS: tuple[StageDefinition, ...] = (
         actions_by_role=(("admin", ()),),
         terminal=True,
     ),
-    StageDefinition(
-        stage=ProcurementStage.final_approval,
-        label="历史终审",
-        owner_role="manager",
-        purpose="兼容旧版本中法务审查与签署之间的终审节点。",
-        inputs=("旧版本终审材料包",),
-        activities=("完成遗留终审", "进入签署或退回前序阶段"),
-        agent_responsibility="不新增 Agent 决策，仅保持历史项目可继续流转。",
-        human_decision="经理完成旧项目终审；管理员可直接接续签署。",
-        exit_criteria=("遗留终审已处理",),
-        output="签署任务，或退回法务/采购的旧项目。",
-        next_stage=ProcurementStage.signing,
-        required_tasks=(("approval", "完成终审审批并确认项目落地", "executive"),),
-        required_artifacts=(("approval_package", "终审材料包", "internal"),),
-        actions_by_role=(
-            ("manager", ("final_approve", "final_return_legal", "final_return_procurement", "cancel")),
-            ("admin", ("sign", "cancel")),
-        ),
-        public=False,
-        legacy=True,
-    ),
 )
 
 
 STAGE_BY_KEY = {definition.key: definition for definition in STAGE_DEFINITIONS}
-PUBLIC_STAGE_DEFINITIONS = tuple(definition for definition in STAGE_DEFINITIONS if definition.public)
+PUBLIC_STAGE_DEFINITIONS = STAGE_DEFINITIONS
 PUBLIC_STAGE_ORDER = tuple(definition.key for definition in PUBLIC_STAGE_DEFINITIONS)
 STAGE_BLUEPRINTS = {
     definition.key: definition.to_blueprint()
@@ -204,9 +181,7 @@ def get_stage_definition(stage: str) -> StageDefinition:
 
 
 def stage_progress_index(stage: str) -> int:
-    definition = get_stage_definition(stage)
-    normalized_stage = ProcurementStage.signing.value if definition.legacy else stage
-    return PUBLIC_STAGE_ORDER.index(normalized_stage)
+    return PUBLIC_STAGE_ORDER.index(get_stage_definition(stage).key)
 
 
 def allowed_actions_for(stage: str, role: str) -> list[str]:

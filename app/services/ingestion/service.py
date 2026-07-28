@@ -155,7 +155,16 @@ class IngestionService:
 
             progress_interval = max(len(chunks) // 4, 1)
             for index, chunk in enumerate(chunks, start=1):
-                chunk["embedding"] = self.embedding_service.embed_text(str(chunk["content"]))
+                passage = "\n".join(
+                    part
+                    for part in (
+                        task.source_name,
+                        str(chunk.get("heading", "")),
+                        str(chunk["content"]),
+                    )
+                    if part.strip()
+                )
+                chunk["embedding"] = self.embedding_service.embed_passage(passage)
                 if index == 1 or index == len(chunks) or index % progress_interval == 0:
                     self._publish_task_event(
                         task_id,

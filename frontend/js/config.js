@@ -36,11 +36,6 @@ export const NAV_ITEMS = {
       title: "采购执行",
       description: "维护候选供应商、AI 准入评审和送法务。",
     },
-    {
-      id: "assistant",
-      title: "审查助手",
-      description: "从采购项目中发起供应商 Agent 准入审查。",
-    },
   ],
   legal: [
     {
@@ -52,11 +47,6 @@ export const NAV_ITEMS = {
       id: "projects",
       title: "法务审查",
       description: "上传合同材料、审查条款并退回采购。",
-    },
-    {
-      id: "assistant",
-      title: "审查助手",
-      description: "从法务项目中发起合同条款审查。",
     },
   ],
   admin: [
@@ -74,11 +64,6 @@ export const NAV_ITEMS = {
       id: "knowledge",
       title: "知识库",
       description: "上传制度、模板、合同红线和 FAQ。",
-    },
-    {
-      id: "assistant",
-      title: "审查助手",
-      description: "查看采购和法务 Agent 审查结果。",
     },
     {
       id: "audit",
@@ -119,7 +104,6 @@ export const PROJECT_REVIEW_PRESETS = {
   manager_review: "请从部门负责人 / 管理层角度判断，这个采购需求是否有必要，预算是否合理，还缺什么审批信息？",
   procurement_sourcing: "请基于供应商资料、准入要求和线上采集信息，判断这家公司是否适合作为供应商，并给出风险点。",
   legal_review: "请对比我方采购合同与对方回传修改版，指出合法合规风险、缺失条款和是否建议退回采购重新筛选。",
-  final_approval: "请结合采购执行结果和法务结论，指出这个项目在最终审批与签署前还缺哪些必备批准或条件。",
   signing: "请列出这个项目在线下执行、下单、签署与归档阶段还需要完成的收尾动作。",
 };
 
@@ -174,7 +158,6 @@ const LABELS = {
   info: "仅提示",
   returned_to_legal_review: "退回法务",
   returned_to_procurement_sourcing: "退回采购",
-  returned_by_final_approval: "被终审退回",
   high: "高风险",
   open: "待处理",
   uploaded: "已上传",
@@ -195,7 +178,6 @@ const LABELS = {
   procurement_sourcing: "采购比选",
   legal_review: "法务审查",
   legal_contract_review: "法务合同审查",
-  final_approval: "最终审批",
   signing: "签署归档",
 };
 

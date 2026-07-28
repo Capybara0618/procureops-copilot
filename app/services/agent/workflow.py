@@ -149,7 +149,6 @@ class KnowledgeGraphBuilder:
             "plan_revisions": 0,
         }
         state["observations"] = []
-        state["iteration_count"] = 0
         state["agent_route"] = "act"
         return state
 
@@ -191,7 +190,6 @@ class KnowledgeGraphBuilder:
         )
         state["selected_action"] = action
         state["action_selection_debug"] = selection_debug
-        state["active_investigation_id"] = str(action.get("investigation_id", ""))
         if not action:
             state["agent_route"] = "answer"
             state["run_outcome"] = {
@@ -204,22 +202,80 @@ class KnowledgeGraphBuilder:
         tool_name = str(action.get("tool_name", ""))
         if tool_name == "search_knowledge":
             action_query = str(action.get("query") or state["query"])
-            plan = self.llm_client.build_retrieval_plan(
+            task_mode = str(state.get("task_mode", "procurement_fit_review"))
+            retrieval_context = dict(state.get("retrieval_context", {}))
+            action_plan = self.llm_client.build_retrieval_plan(
                 action_query,
-                str(state.get("task_mode", "procurement_fit_review")),
+                task_mode,
                 int(state.get("top_k", 5) or 5),
                 use_model=False,
             )
-            context_hints = [
-                str(item)
-                for item in dict(state.get("retrieval_context", {})).get("document_hints", [])
-                if str(item).strip()
-            ]
-            plan["document_hints"] = list(dict.fromkeys([*list(plan.get("document_hints", [])), *context_hints]))[:12]
+            context_plan = self.llm_client.build_retrieval_plan(
+                str(state["query"]),
+                task_mode,
+                int(state.get("top_k", 5) or 5),
+                retrieval_context=retrieval_context,
+                use_model=False,
+            )
+            plan = {
+                **context_plan,
+                "query_variants": list(
+                    dict.fromkeys(
+                        [
+                            *list(action_plan.get("query_variants", [])),
+                            action_query,
+                            str(state["query"]),
+                            *list(context_plan.get("query_variants", [])),
+                        ]
+                    )
+                )[:8],
+                "document_hints": list(
+                    dict.fromkeys(
+                        [
+                            *list(action_plan.get("document_hints", [])),
+                            *list(context_plan.get("document_hints", [])),
+                        ]
+                    )
+                )[:12],
+                "specific_document_hints": list(
+                    dict.fromkeys(
+                        [
+                            *list(action_plan.get("specific_document_hints", [])),
+                            *list(context_plan.get("specific_document_hints", [])),
+                        ]
+                    )
+                )[:8],
+                "source_type_hints": list(
+                    dict.fromkeys(
+                        [
+                            *list(action_plan.get("source_type_hints", [])),
+                            *list(context_plan.get("source_type_hints", [])),
+                        ]
+                    )
+                )[:8],
+                "domain_labels": list(
+                    dict.fromkeys(
+                        [
+                            *list(action_plan.get("domain_labels", [])),
+                            *list(context_plan.get("domain_labels", [])),
+                        ]
+                    )
+                )[:8],
+                "ranking_query": action_query,
+                "retrieval_context": retrieval_context,
+                "planner_source": "investigation_context_merge",
+            }
             plan["top_k"] = min(
                 int(plan.get("top_k", state.get("top_k", 5)) or 5),
                 int(budget.get("max_top_k", 16) or 16),
             )
+            search_investigation_count = sum(
+                str(item.get("recommended_tool", "")) == "search_knowledge"
+                for item in list(state.get("investigation_plan", []))
+            )
+            plan["retrieval_strategy"] = "adaptive"
+            plan["strategy_policy_reason"] = "evidence_aware_domain_router"
+            plan["search_investigation_count"] = search_investigation_count
             active_item = next(
                 (
                     item
@@ -228,6 +284,11 @@ class KnowledgeGraphBuilder:
                 ),
                 {},
             )
+            evidence_hints = [str(item) for item in active_item.get("evidence_hints", []) if str(item).strip()]
+            plan["document_hints"] = list(dict.fromkeys([*evidence_hints, *list(plan.get("document_hints", []))]))[:12]
+            plan["specific_document_hints"] = list(
+                dict.fromkeys([*evidence_hints, *list(plan.get("specific_document_hints", []))])
+            )[:8]
             plan["retry_round"] = int(active_item.get("attempt_count", 0) or 0)
             state["retrieval_plan"] = plan
         return state
@@ -235,7 +296,8 @@ class KnowledgeGraphBuilder:
     def tool_executor(self, state: AgentState, db: Session) -> AgentState:
         action = dict(state.get("selected_action", {}))
         tool_name = str(action.get("tool_name", ""))
-        iteration = int(state.get("iteration_count", 0) or 0) + 1
+        usage = dict(state.get("budget_usage", {}))
+        iteration = int(usage.get("iterations", 0) or 0) + 1
         if not tool_name:
             state["last_tool_execution"] = {
                 "status": "error",
@@ -246,7 +308,6 @@ class KnowledgeGraphBuilder:
             return state
 
         budget = dict(state.get("execution_budget", {}))
-        usage = dict(state.get("budget_usage", {}))
         if tool_name == "search_knowledge" and int(usage.get("retrieval_rounds", 0) or 0) >= int(
             budget.get("max_retrieval_rounds", 1) or 1
         ):
@@ -367,7 +428,6 @@ class KnowledgeGraphBuilder:
         calls = list(state.get("tool_calls", []))
         calls.append(tool_call)
         state["tool_calls"] = calls
-        state["iteration_count"] = iteration
         usage = dict(state.get("budget_usage", {}))
         usage["iterations"] = iteration
         usage["tool_calls"] = len(calls)
@@ -388,7 +448,7 @@ class KnowledgeGraphBuilder:
             "status": str(execution.get("status", "error")),
             "summary": str(execution.get("output_summary", "")),
             "output": dict(execution.get("output", {})),
-            "iteration": int(state.get("iteration_count", 0) or 0),
+            "iteration": int(dict(state.get("budget_usage", {})).get("iterations", 0) or 0),
         }
         observations.append(observation)
         state["observations"] = observations
@@ -402,6 +462,7 @@ class KnowledgeGraphBuilder:
                 investigation_plan=[active],
                 chunks=chunks,
                 observations=observations,
+                retrieval_history=self._ledger_retrieval_history(state),
             )
             evidence_assessment = {
                 **(item_ledger[0] if item_ledger else {}),
@@ -420,6 +481,21 @@ class KnowledgeGraphBuilder:
                 execution=execution,
                 evidence_assessment=evidence_assessment,
             )
+            evaluation_debug = {
+                **evaluation_debug,
+                "evidence_contract": {
+                    key: evidence_assessment.get(key)
+                    for key in (
+                        "support_score",
+                        "required_evidence_coverage",
+                        "required_evidence_matches",
+                        "question_coverage",
+                        "semantic_support_score",
+                        "support_basis",
+                        "citation_ids",
+                    )
+                },
+            }
             if active.get("source") == "citation_verifier" and evaluation["status"] == "missing":
                 evaluation = {
                     **evaluation,
@@ -622,9 +698,17 @@ class KnowledgeGraphBuilder:
             investigation_plan=list(state.get("investigation_plan", [])),
             chunks=chunks,
             observations=list(state.get("observations", [])),
+            retrieval_history=self._ledger_retrieval_history(state),
         )
         state["evidence_ledger"] = ledger
         state["evidence_ledger_summary"] = summary
+
+    @staticmethod
+    def _ledger_retrieval_history(state: AgentState) -> list[dict[str, object]] | None:
+        history = state.get("retrieval_history")
+        if history is None:
+            return None
+        return [dict(batch) for batch in history]
 
     @staticmethod
     def _verification_revision_reason(
@@ -721,6 +805,12 @@ class KnowledgeGraphBuilder:
 
     @staticmethod
     def _build_debug_summary(state: AgentState) -> dict[str, object]:
+        retrieval_history = list(state.get("retrieval_history", []))
+        latest_retrieval = (
+            dict(retrieval_history[-1].get("debug", {}))
+            if retrieval_history and isinstance(retrieval_history[-1], dict)
+            else {}
+        )
         return {
             "task_mode": state.get("task_mode", "procurement_fit_review"),
             "intent": state.get("task_mode", "procurement_fit_review"),
@@ -737,8 +827,8 @@ class KnowledgeGraphBuilder:
             "tool_catalog": list(state.get("tool_catalog", [])),
             "tool_calls": list(state.get("tool_calls", [])),
             "retrieval_plan": state.get("retrieval_plan", {}),
-            "retrieval": state.get("retrieval_debug", {}),
-            "retrieval_history": list(state.get("retrieval_history", [])),
+            "retrieval": latest_retrieval,
+            "retrieval_history": retrieval_history,
             "comparison_view": state.get("comparison_view", {}),
             "evidence_ledger": list(state.get("evidence_ledger", [])),
             "evidence_ledger_summary": state.get("evidence_ledger_summary", {}),
@@ -752,7 +842,7 @@ class KnowledgeGraphBuilder:
             return json.dumps(
                 {
                     "goal": state.get("goal", ""),
-                    "active_investigation_id": state.get("active_investigation_id", ""),
+                    "active_investigation_id": dict(state.get("selected_action", {})).get("investigation_id", ""),
                     "selected_action": state.get("selected_action", {}),
                 },
                 ensure_ascii=False,

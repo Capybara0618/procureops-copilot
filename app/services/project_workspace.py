@@ -12,17 +12,16 @@ from app.models.entities import (
 )
 from app.repositories.project_repository import ProjectRepository
 from app.schemas.project import (
-    ProjectArtifactCreate,
     ProjectArtifactPreviewRead,
     ProjectArtifactRead,
     ProjectArtifactUpdate,
     ProjectRiskRead,
-    ProjectTaskCreate,
     ProjectTaskRead,
     ProjectTaskUpdate,
     ProjectTimelineEvent,
 )
 from app.services.ingestion.connectors import DocumentParser
+from app.services.project_transitions import canonicalize_project_action
 from app.services.project_workflow import ProjectWorkflowService
 
 
@@ -45,22 +44,6 @@ class ProjectWorkspaceService(ProjectReviewSupport):
             return None
         return artifact
 
-    def create_task(self, db: Session, project_id: str, payload: ProjectTaskCreate) -> ProjectTaskRead:
-        project = self._require_project(db, project_id)
-        task = self.repository.create_task(
-            db,
-            project_id=project.id,
-            stage=payload.stage,
-            task_type=payload.task_type,
-            title=payload.title,
-            details=payload.details,
-            assignee_role=payload.assignee_role,
-            required=payload.required,
-        )
-        self.workflow.refresh_active_stage_blocking_reason(db, project)
-        db.commit()
-        return ProjectTaskRead.model_validate(task)
-
     def update_task(self, db: Session, project_id: str, task_id: str, payload: ProjectTaskUpdate) -> ProjectTaskRead:
         project = self._require_project(db, project_id)
         task = self.repository.get_task(db, task_id)
@@ -71,26 +54,6 @@ class ProjectWorkspaceService(ProjectReviewSupport):
         db.commit()
         db.refresh(task)
         return ProjectTaskRead.model_validate(task)
-
-    def create_artifact(self, db: Session, project_id: str, payload: ProjectArtifactCreate) -> ProjectArtifactRead:
-        project = self._require_project(db, project_id)
-        artifact = self.repository.create_artifact(
-            db,
-            project_id=project.id,
-            stage=payload.stage,
-            artifact_type=payload.artifact_type,
-            title=payload.title,
-            required=payload.required,
-            document_id=payload.document_id,
-            linked_vendor_id=payload.linked_vendor_id,
-            direction=payload.direction,
-            version_no=payload.version_no,
-            status=payload.status,
-            notes=payload.notes,
-        )
-        self.workflow.refresh_active_stage_blocking_reason(db, project)
-        db.commit()
-        return ProjectArtifactRead.model_validate(artifact)
 
     def update_artifact(
         self, db: Session, project_id: str, artifact_id: str, payload: ProjectArtifactUpdate
@@ -162,11 +125,12 @@ class ProjectWorkspaceService(ProjectReviewSupport):
         project = self._require_project(db, project_id)
         events: list[ProjectTimelineEvent] = []
         for stage in self.repository.list_stage_records(db, project.id):
+            action = canonicalize_project_action(stage.action)
             events.append(
                 ProjectTimelineEvent(
                     kind="stage",
                     stage=stage.stage,
-                    title=f"{stage.action}: {stage.to_stage or stage.stage}",
+                    title=f"{action}: {stage.to_stage or stage.stage}",
                     summary=stage.reason or stage.blocking_reason or f"Owner: {stage.owner_role}",
                     created_at=stage.started_at,
                 )

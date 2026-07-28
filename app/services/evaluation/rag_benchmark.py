@@ -22,6 +22,11 @@ class RetrievalBenchmarkCase:
     split: str = "legacy"
     difficulty: str = "legacy"
     source_basis: tuple[str, ...] = ()
+    scenario_family_id: str = ""
+    intent_id: str = ""
+    topic_ids: tuple[str, ...] = ()
+    topic_signature: str = ""
+    annotation_version: str = ""
 
 
 @dataclass(frozen=True)
@@ -41,6 +46,7 @@ class AgenticRAGBenchmarkCase:
     split: str = "legacy"
     difficulty: str = "legacy"
     source_basis: tuple[str, ...] = ()
+    control_fixture: dict[str, object] | None = None
 
 
 def _load_jsonl(path: Path) -> list[dict[str, object]]:
@@ -96,6 +102,9 @@ def load_retrieval_benchmark(path: Path) -> list[RetrievalBenchmarkCase]:
         raw_relevance = row.get("relevant_documents")
         if not isinstance(raw_relevance, dict) or not raw_relevance:
             raise ValueError(f"{path}: relevant_documents must be a non-empty object")
+        raw_topic_ids = row.get("topic_ids", [])
+        if not isinstance(raw_topic_ids, list):
+            raise ValueError(f"{path}: topic_ids must be a list")
         relevance = {str(title): int(grade) for title, grade in raw_relevance.items() if str(title).strip()}
         if not relevance or any(grade not in {1, 2, 3} for grade in relevance.values()):
             raise ValueError(f"{path}: relevance grades must be 1, 2, or 3")
@@ -110,6 +119,11 @@ def load_retrieval_benchmark(path: Path) -> list[RetrievalBenchmarkCase]:
                 split=split,
                 difficulty=difficulty,
                 source_basis=source_basis,
+                scenario_family_id=str(row.get("scenario_family_id", "")).strip(),
+                intent_id=str(row.get("intent_id", "")).strip(),
+                topic_ids=tuple(str(item).strip() for item in raw_topic_ids if str(item).strip()),
+                topic_signature=str(row.get("topic_signature", "")).strip(),
+                annotation_version=str(row.get("annotation_version", "")).strip(),
             )
         )
     _validate_unique_ids([case.case_id for case in cases], path=path)
@@ -138,6 +152,11 @@ def load_agentic_rag_benchmark(path: Path) -> list[AgenticRAGBenchmarkCase]:
         expect_replan = expectations.get("expect_replan")
         if expect_replan is not None and not isinstance(expect_replan, bool):
             raise ValueError(f"{path}: expect_replan must be boolean or null")
+        control_fixture = row.get("control_fixture")
+        if control_fixture is not None and not isinstance(control_fixture, dict):
+            raise ValueError(f"{path}: control_fixture must be an object or null")
+        if control_fixture and control_fixture.get("kind") != "one_shot_empty_retrieval":
+            raise ValueError(f"{path}: unsupported control_fixture kind")
         cases.append(
             AgenticRAGBenchmarkCase(
                 case_id=_required_text(row, "case_id", path=path),
@@ -155,6 +174,7 @@ def load_agentic_rag_benchmark(path: Path) -> list[AgenticRAGBenchmarkCase]:
                 split=split,
                 difficulty=difficulty,
                 source_basis=source_basis,
+                control_fixture=control_fixture,
             )
         )
     _validate_unique_ids([case.case_id for case in cases], path=path)
@@ -192,23 +212,133 @@ def score_agentic_rag_case(
     planning_source: str,
     selection_sources: list[str],
     require_model_path: bool,
+    retry_strategies: list[str] | None = None,
+    retry_semantic_candidate_counts: list[int] | None = None,
+    retrieval_strategies: list[str] | None = None,
+    semantic_candidate_counts: list[int] | None = None,
+    revision_reasons: list[str] | None = None,
+    retry_query_changed: bool | None = None,
+    evidence_recovered_after_retry: bool | None = None,
+    retry_expected_evidence: bool | None = None,
+    control_fixture_applied: bool | None = None,
+    compared_document_titles: list[str] | None = None,
+    control_investigation_id: str = "",
+    revision_investigation_ids: list[str] | None = None,
+    control_query_changed: bool | None = None,
+    control_evidence_recovered: bool | None = None,
+    control_retry_expected_evidence: bool | None = None,
+    control_retry_strategies: list[str] | None = None,
+    control_retry_semantic_candidate_counts: list[int] | None = None,
 ) -> dict[str, object]:
     tool_set = set(tool_names)
     citation_set = set(citation_titles)
-    checks: dict[str, bool] = {
+    checks: dict[str, bool | None] = {
         "action": next_action in case.accepted_actions,
         "required_tools": set(case.required_tools).issubset(tool_set),
         "forbidden_tools": not bool(set(case.forbidden_tools) & tool_set),
         "minimum_citations": len(citation_titles) >= case.minimum_citations,
         "evidence_titles": all(bool(set(group) & citation_set) for group in case.evidence_title_groups),
-        "replan": case.expect_replan is None or (plan_revision_count > 0) is case.expect_replan,
+        "evidence_comparison": (
+            None
+            if "compare_evidence" not in case.required_tools or compared_document_titles is None
+            else all(bool(set(group) & set(compared_document_titles or [])) for group in case.evidence_title_groups)
+        ),
+        # Optional benchmark contracts are N/A, not implicit successes. This
+        # keeps reports from claiming 100% replan correctness on zero cases.
+        "replan": None if case.expect_replan is None else (plan_revision_count > 0) is case.expect_replan,
+        "hybrid_on_retry": (None if case.expect_replan is not True else "hybrid_rrf" in (retry_strategies or [])),
+        "semantic_on_retry": (
+            None
+            if case.expect_replan is not True
+            else any(count > 0 for count in (retry_semantic_candidate_counts or []))
+        ),
         # Agentic control is the model-created plan plus at least one model tool
         # decision. Final prose may intentionally use a grounding/source-gap
         # fallback, which is reported separately rather than called a path failure.
         "model_path": not require_model_path or (planning_source == "model" and "model" in selection_sources),
     }
+    if case.scenario_type == "lexical_fast_path":
+        checks["adaptive_control"] = bool(retrieval_strategies) and (
+            retrieval_strategies[0] == "bm25_only"
+            and bool(semantic_candidate_counts)
+            and semantic_candidate_counts[0] == 0
+            and plan_revision_count == 0
+        )
+    elif case.scenario_type == "hybrid_first":
+        checks["adaptive_control"] = bool(retrieval_strategies) and (
+            retrieval_strategies[0] == "hybrid_rrf"
+            and bool(semantic_candidate_counts)
+            and semantic_candidate_counts[0] > 0
+            and plan_revision_count == 0
+        )
+    elif case.scenario_type == "corrective_retry":
+        if case.control_fixture:
+            checks["single_gap_revision"] = plan_revision_count == 1 and revision_reasons == [
+                "observation_evidence_gap"
+            ]
+            checks["query_revised"] = retry_query_changed is True
+            checks["evidence_recovered"] = evidence_recovered_after_retry is True
+            checks["retry_expected_evidence"] = retry_expected_evidence is True
+            checks["control_fixture"] = (
+                case.control_fixture == {"kind": "one_shot_empty_retrieval"} and control_fixture_applied is True
+            )
+            checks["adaptive_control"] = (
+                plan_revision_count == 1
+                and bool(retrieval_strategies)
+                and retrieval_strategies[0] == "bm25_only"
+                and bool(semantic_candidate_counts)
+                and semantic_candidate_counts[0] == 0
+                and "hybrid_rrf" in (retry_strategies or [])
+                and any(count > 0 for count in (retry_semantic_candidate_counts or []))
+                and retry_query_changed is True
+                and evidence_recovered_after_retry is True
+            )
+        else:
+            checks["adaptive_control"] = plan_revision_count > 0 and any(
+                count > 0 for count in (retry_semantic_candidate_counts or [])
+            )
+    elif case.scenario_type in {"natural_single_theme", "natural_compositional"}:
+        strategy_pairs = list(
+            zip(
+                retrieval_strategies or [],
+                semantic_candidate_counts or [],
+                strict=True,
+            )
+        )
+        checks["adaptive_control"] = bool(strategy_pairs) and all(
+            (strategy == "bm25_only" and semantic_count == 0) or (strategy == "hybrid_rrf" and semantic_count > 0)
+            for strategy, semantic_count in strategy_pairs
+        )
+    elif case.scenario_type == "controlled_recovery":
+        target_revision_ids = revision_investigation_ids or []
+        target_retry_strategies = control_retry_strategies or []
+        target_retry_semantic_counts = control_retry_semantic_candidate_counts or []
+        checks["single_gap_revision"] = (
+            bool(control_investigation_id)
+            and plan_revision_count == 1
+            and revision_reasons == ["observation_evidence_gap"]
+            and target_revision_ids == [control_investigation_id]
+        )
+        checks["query_revised"] = control_query_changed is True
+        checks["evidence_recovered"] = control_evidence_recovered is True
+        checks["retry_expected_evidence"] = control_retry_expected_evidence is True
+        checks["control_fixture"] = (
+            case.control_fixture == {"kind": "one_shot_empty_retrieval"} and control_fixture_applied is True
+        )
+        checks["hybrid_on_retry"] = "hybrid_rrf" in target_retry_strategies
+        checks["semantic_on_retry"] = any(count > 0 for count in target_retry_semantic_counts)
+        checks["adaptive_control"] = (
+            checks["single_gap_revision"] is True
+            and checks["query_revised"] is True
+            and checks["evidence_recovered"] is True
+            and checks["retry_expected_evidence"] is True
+            and checks["hybrid_on_retry"] is True
+            and checks["semantic_on_retry"] is True
+        )
+    elif case.scenario_type == "early_stop":
+        checks["adaptive_control"] = plan_revision_count == 0
     return {
-        "passed": all(checks.values()),
+        "passed": all(value for value in checks.values() if value is not None),
         "checks": checks,
         "missing_required_tools": sorted(set(case.required_tools) - tool_set),
         "unexpected_tools": sorted(set(case.forbidden_tools) & tool_set),

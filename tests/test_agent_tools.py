@@ -1,4 +1,7 @@
+from dataclasses import asdict
+
 from app.services.agent.tools import build_tool_call, build_tool_registry, get_tool_catalog, resolve_tool_invocation
+from app.services.retrieval.service import RetrievedChunk, RetrievalService
 
 
 def test_tool_registry_exposes_canonical_tools_only():
@@ -85,3 +88,131 @@ def test_tool_catalog_and_resolution_enforce_domain_boundaries():
         )
         is None
     )
+
+
+def test_knowledge_search_records_chunk_snapshot_for_selected_investigation():
+    chunk = RetrievedChunk(
+        chunk_id="chunk-liability",
+        document_id="doc-redline",
+        document_title="合同审查红线",
+        source_type="markdown",
+        location="责任限制",
+        heading="责任上限",
+        content="责任上限不得低于十二个月服务费。",
+        score=0.91,
+        score_breakdown={"semantic": 0.88},
+    )
+
+    class StubRetrievalService:
+        last_plan = None
+
+        def retrieve(self, _db, **_kwargs):
+            self.last_plan = _kwargs["plan"]
+            return [chunk], {"selected_strategy": "hybrid_rrf"}
+
+        @staticmethod
+        def to_citations(chunks):
+            return RetrievalService.to_citations(chunks)
+
+    invocation = resolve_tool_invocation(
+        tool_name="search_knowledge",
+        task_mode="legal_contract_review",
+        retrieval_plan={"top_k": 5},
+    )
+    assert invocation is not None
+    service = StubRetrievalService()
+    execution = build_tool_registry()["search_knowledge"].execute(
+        invocation=invocation,
+        state={
+            "query": "审查责任上限",
+            "user_role": "legal",
+            "selected_action": {
+                "investigation_id": "inv-liability",
+                "query": "责任上限红线",
+            },
+            "retrieval_plan": {"top_k": 5},
+            "retrieved_chunks": [],
+            "retrieval_history": [],
+        },  # type: ignore[arg-type]
+        db=None,  # type: ignore[arg-type]
+        retrieval_service=service,  # type: ignore[arg-type]
+    )
+
+    assert service.last_plan["investigation_id"] == "inv-liability"
+    history = execution.state_updates["retrieval_history"]
+    assert isinstance(history, list)
+    assert history == [
+        {
+            "batch_id": "retrieval-1",
+            "query": "责任上限红线",
+            "investigation_id": "inv-liability",
+            "chunk_snapshot": [asdict(chunk)],
+            "debug": {"selected_strategy": "hybrid_rrf"},
+        }
+    ]
+
+
+def test_compare_evidence_selects_one_primary_document_per_supported_investigation():
+    class StubRetrievalService:
+        selected_document_ids = None
+
+        def fetch_document_sections(self, _db, *, document_ids):
+            self.selected_document_ids = document_ids
+            return {}
+
+        @staticmethod
+        def compare_evidence(_sections):
+            return {"risk_flags": [], "clause_matrix": {}}
+
+    retrieved = [
+        {
+            "chunk_id": "chunk-a-1",
+            "document_id": "doc-a",
+            "document_title": "AI数据与模型条款指引",
+        },
+        {
+            "chunk_id": "chunk-a-2",
+            "document_id": "doc-a-extra",
+            "document_title": "AI补充材料",
+        },
+        {
+            "chunk_id": "chunk-b-1",
+            "document_id": "doc-b",
+            "document_title": "知识产权与侵权赔偿指引",
+        },
+    ]
+    state = {
+        "retrieved_chunks": retrieved,
+        "evidence_ledger": [
+            {
+                "id": "inv-ai",
+                "status": "supported",
+                "sources": [{"document_id": "doc-a"}, {"document_id": "doc-a-extra"}],
+            },
+            {
+                "id": "inv-ip",
+                "status": "supported",
+                "sources": [{"document_id": "doc-b"}],
+            },
+        ],
+    }
+    invocation = resolve_tool_invocation(
+        tool_name="compare_evidence",
+        task_mode="legal_contract_review",
+        retrieval_plan={"top_k": 6},
+    )
+    assert invocation is not None
+    service = StubRetrievalService()
+
+    execution = build_tool_registry()["compare_evidence"].execute(
+        invocation=invocation,
+        state=state,  # type: ignore[arg-type]
+        db=None,  # type: ignore[arg-type]
+        retrieval_service=service,  # type: ignore[arg-type]
+    )
+
+    assert service.selected_document_ids[:2] == ["doc-a", "doc-b"]
+    assert execution.output["document_titles"][:2] == [
+        "AI数据与模型条款指引",
+        "知识产权与侵权赔偿指引",
+    ]
