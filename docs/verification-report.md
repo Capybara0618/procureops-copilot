@@ -25,7 +25,7 @@ required 80%
 
 3 个 skip 是需要显式 PostgreSQL/Redis URL 的 integration tests，不是被忽略的失败。
 
-正式 V4 后的比较截断修复另有定向回归：
+正式 Agentic 对照评测后的比较截断修复另有定向回归：
 
 ```text
 tests/test_agent_tools.py
@@ -106,14 +106,14 @@ readiness healthcheck                         configured
 
 ## 8. 正式实验
 
-### V7 Retrieval
+### 封存检索策略对照
 
 - Dataset/Manifest/Corpus/Evaluation source validation：PASS。
 - BM25、Hybrid、Adaptive 各自使用独立 PostgreSQL 数据库。
 - 固定 BGE immutable revision。
 - 最终数字见 `docs/evaluation.md`。
 
-### V4 Agentic
+### 封存 Agentic 行为评测
 
 - Dataset SHA match：PASS。
 - Protocol validation：PASS。

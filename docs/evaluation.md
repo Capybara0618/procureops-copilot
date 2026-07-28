@@ -21,7 +21,7 @@
 
 语料用于工程验证，不包含真实企业数据，也不宣称由执业律师或采购专家审核。
 
-### V7 Retrieval sealed set
+### 封存检索策略对照集
 
 `data/evaluation/retrieval_benchmark_v7_sealed.jsonl`
 
@@ -31,7 +31,7 @@
 - 与 V5/V6 的 normalized query、template 和 evidence bundle 重叠均为 0。
 - 指标：Recall@5、nDCG@5、MRR、按域/表达/难度分层结果、平均/P95 延迟、语义调用率。
 
-### V3 Agentic failure-discovery set
+### 初版 Agentic 失败发现集
 
 `data/evaluation/agentic_rag_challenge_v3_sealed.jsonl`
 
@@ -39,7 +39,7 @@
 - 第一次正式运行前封存。
 - 目的不是产出漂亮数字，而是检验当时的 Agentic 实现是否真的优于静态工作流。
 
-### V4 Agentic sealed set
+### 修复后 Agentic 封存评测集
 
 `data/evaluation/agentic_rag_challenge_v4_sealed.jsonl`
 
@@ -49,7 +49,7 @@
 - `controlled_recovery` 8 条。
 - 与既有 286 条历史 Agentic/Adaptive 数据没有 normalized exact/template query overlap。
 
-V4 是作者编写、首次运行前封存的一次性 holdout，不称为第三方盲测。
+修复后的 Agentic 评测集由作者编写，并在首次运行前一次性封存，不称为第三方盲测。
 
 ## 3. 封存协议
 
@@ -68,18 +68,18 @@ V4 是作者编写、首次运行前封存的一次性 holdout，不称为第三
 5. 在全新 PostgreSQL 数据库上执行一次正式运行。
 6. 正式运行时再次验证 Dataset、语料和源码哈希。
 
-V7 和 V4 报告的 `runtime.protocol_validation.status` 都是 `passed`。
+检索与 Agentic 正式报告的 `runtime.protocol_validation.status` 都是 `passed`。
 
 预检 JSON 保留了正式运行机上的 Windows 绝对路径。这些路径只用于记录来源，
 协议一致性由内容 SHA 而不是路径字符串决定；为保持封存产物不变，本版本不回写
 旧预检文件，后续协议应统一输出仓库相对路径。
 
-### 为什么保留 V3 失败报告
+### 为什么保留初版失败报告
 
 删除失败报告、只展示修复后的数字，会失去“优化由真实失败驱动”的证据。仓库保留：
 
-- V3 formal：证明旧 Agentic 实现只有 12/24。
-- V4 formal：证明修复后的控制契约与单轮对照。
+- 初版正式评测：证明旧 Agentic 实现只有 12/24。
+- 修复后正式评测：证明修复后的控制契约与单轮对照。
 - 邻近实验逻辑快照 commit `6fee827`：用于理解正式运行附近的实现，但不是
   精确执行源码归档；正式报告中的
   `runtime.protocol_validation` 证明运行当时的 33 个源码 SHA 全部匹配。
@@ -89,7 +89,7 @@ Manifest 中的全部执行源码。因此 commit 只用于邻近逻辑复核，
 用于证明正式运行没有带着未声明的源码漂移。这是当前封存流程的已知可复现性
 缺口，不能表述成“从 fresh checkout 可重建同一执行环境”。
 
-## 4. V7 Retrieval 结果
+## 4. 检索策略对照结果
 
 运行环境：
 
@@ -125,9 +125,9 @@ Adaptive 的 60 条中：
 结论只能写为“在本集点估计质量持平，语义调用率为 35%，相对全量 Hybrid
 平均延迟降低 40.64%”，不能写为“统计证明不降质”或暗示延迟差异做过显著性检验。
 
-## 5. V3 失败发现
+## 5. 初版 Agentic 失败发现
 
-V3 正式运行仅 `12/24` 通过。自然场景 Agentic Evidence Coverage 为 91.67%，低于单次检索 97.92%。这证明“加 Plan–Act–Observe 循环”本身不会自动提高 RAG。
+初版正式运行仅 `12/24` 通过。自然场景 Agentic Evidence Coverage 为 91.67%，低于单次检索 97.92%。这证明“加 Plan–Act–Observe 循环”本身不会自动提高 RAG。
 
 Trace 暴露的主要问题：
 
@@ -148,12 +148,12 @@ Trace 暴露的主要问题：
 - Evidence Contract 加入真实词法覆盖、语义支持和 expected-source 校验。
 - 比较工具输出实际文档标题，评分器验证证据组覆盖。
 
-## 6. V4 Agentic 结果
+## 6. 修复后 Agentic 对照结果
 
 运行环境：
 
 - 全新 PostgreSQL + pgvector 数据库。
-- 与 V7 相同的固定 BGE revision。
+- 与检索对照实验相同的固定 BGE revision。
 - routing policy `adaptive_investigation_v4`。
 - reranker disabled。
 - `deterministic_fallback`，模型请求 0。
@@ -240,11 +240,11 @@ artifacts/evaluation/
 
 ## 8. 协议复核与当前回归
 
-正式报告是不可变实验记录，不是当前 HEAD 上可覆盖重跑的黄金文件。V7/V4
+正式报告是不可变实验记录，不是当前 HEAD 上可覆盖重跑的黄金文件。检索与 Agentic
 Manifest 锁定了正式运行时源码哈希，而当前 HEAD 已包含后续修复；因此直接执行
 下面的 `--sealed-run` 历史命令会被源码漂移门禁拒绝，这是预期行为。
 
-### V7 Retrieval：历史正式命令
+### 检索策略对照：历史正式命令
 
 下面保留正式运行参数供审计。每个 pipeline 使用独立空 PostgreSQL 数据库和输出目录：
 
@@ -281,7 +281,7 @@ uv run python scripts/analyze_retrieval_runs.py `
 `--sealed-run` 与 `--protocol-manifest`，并写入新的本地输出目录。该结果只能称为
 当前代码回归，不能替代或与首次封存结果混称。
 
-### V4 Agentic：历史正式命令
+### Agentic 行为评测：历史正式命令
 
 ```powershell
 $env:OPENAI_API_KEY = ""
@@ -309,7 +309,7 @@ commit `6fee827` 仅是邻近逻辑快照，原报告的 `runtime.protocol_valid
 ## 9. 不能从这些结果推出什么
 
 - 不能推出真实企业制度上的准确率。
-- 不能推出 LLM 规划/回答准确率；V4 formal 没有调用模型。
+- 不能推出 LLM 规划/回答准确率；正式 Agentic 对照实验没有调用模型。
 - 不能把 controlled recovery 当成自然故障恢复率。
 - 不能把 60/24 条作者构造数据当成第三方大规模 Benchmark。
 - 不能声称 Adaptive 已统计证明不降质。

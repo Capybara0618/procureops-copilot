@@ -10,10 +10,10 @@
 2. 架构边界：确定性状态机做审批，Agent 只做调查和解释。
 3. Agentic 机制：动态 Investigation、一步一工具、Observation、定向 Re-plan、Citation Verification。
 4. RAG：RBAC 前置过滤、BM25/BGE/pgvector、document-level RRF、Adaptive Router。
-5. 失败驱动：V3 12/24，修复后 V4 23/24；原失败保留并继续修。
+5. 失败驱动：初版评测 12/24，修复后独立评测 23/24；原失败保留并继续修。
 6. 量化结果：自然场景证据完整 Case 100% vs single-pass 87.5%；8/8 受控恢复；Adaptive 相对 Hybrid 平均延迟 -40.64%。
 7. 工程化：迁移、Redis/RQ、83.48% coverage、集成测试、CI/CodeQL/Dependabot。
-8. 边界：作者构造集、V4 deterministic，不冒充 LLM 或企业真实准确率。
+8. 边界：作者构造集、确定性对照运行，不冒充 LLM 或企业真实准确率。
 
 ## 高频追问
 
@@ -31,9 +31,9 @@
 
 ### 4. deterministic fallback 还是 Agent 吗？
 
-它运行同一个有状态条件环，调查项仍随输入变化、下一动作仍依赖观察、缺口仍触发修订，因此可以验证编排语义。但它不是 LLM autonomy。Trace 明确标记 `deterministic_fallback`，V4 formal 只解释为控制契约，不解释为模型准确率。
+它运行同一个有状态条件环，调查项仍随输入变化、下一动作仍依赖观察、缺口仍触发修订，因此可以验证编排语义。但它不是 LLM autonomy。Trace 明确标记 `deterministic_fallback`，正式对照实验只解释为控制契约，不解释为模型准确率。
 
-### 5. 为什么正式 V4 不用真实模型？
+### 5. 为什么正式 Agentic 对照评测不用真实模型？
 
 这轮要隔离验证“编排与证据机制是否真的有用”。如果同时更换数据、Prompt、模型和检索，很难归因。确定性 formal 先验证目标绑定、证据完整和因果恢复；真实模型质量应使用单独 frozen set、多次重复和成本预算评测，不能把历史模型数字混入当前结论。
 
@@ -43,7 +43,7 @@
 
 ### 7. 怎么证明 Agentic 比 single-pass 有用？
 
-V4 的 16 条无故障注入自然场景中：
+16 条无故障注入自然场景中：
 
 - Agentic evidence group coverage 100%，single-pass 96.88%。
 - 证据完整 Case 100%，single-pass 87.5%。
@@ -57,7 +57,7 @@ V4 的 16 条无故障注入自然场景中：
 
 ### 9. 为什么 Hybrid 反而没有比 BM25 好？
 
-制度语料的标题和术语很强，BM25 已经是高基线；语义召回会增加一些跨主题候选。V7 中 Hybrid Recall@5 比 BM25 低 0.56pp、nDCG 高 0.05pp，差异很小但延迟约 6.4 倍。于是项目没有强推“向量必然更强”，而是用 Adaptive 只在复杂查询调用语义路径。
+制度语料的标题和术语很强，BM25 已经是高基线；语义召回会增加一些跨主题候选。封存检索测试中 Hybrid Recall@5 比 BM25 低 0.56pp、nDCG 高 0.05pp，差异很小但延迟约 6.4 倍。于是项目没有强推“向量必然更强”，而是用 Adaptive 只在复杂查询调用语义路径。
 
 ### 10. Adaptive 是否证明不降质？
 
@@ -65,7 +65,7 @@ V4 的 16 条无故障注入自然场景中：
 
 ### 11. Adaptive 为什么能减少成本？
 
-Router 根据具体文档锚点、关键词列表、查询范围、词法排名置信度和 retry round 选择路径。V7 60 条中 39 条跳过语义检索，语义调用率 35%；平均延迟 92.49ms，相对全量 Hybrid 155.82ms 降低 40.64%。
+Router 根据具体文档锚点、关键词列表、查询范围、词法排名置信度和 retry round 选择路径。60 条检索测试中有 39 条跳过语义检索，语义调用率 35%；平均延迟 92.49ms，相对全量 Hybrid 155.82ms 降低 40.64%。
 
 ### 12. 为什么使用 BM25 + pgvector + RRF？
 
@@ -76,7 +76,7 @@ Router 根据具体文档锚点、关键词列表、查询范围、词法排名�
 
 ### 13. CrossEncoder 有用吗？
 
-代码支持，但正式 V7/V4 关闭，因此不能把它写成当前收益来源。对 30 份小语料，CPU rerank 的成本未证明值得默认开启。只有新实验表明困难查询显著提升时才进入主链。
+代码支持，但正式检索与 Agentic 评测均关闭该能力，因此不能把它写成当前收益来源。对 30 份小语料，CPU rerank 的成本未证明值得默认开启。只有新实验表明困难查询显著提升时才进入主链。
 
 ### 14. Chunk 怎么设计？
 
@@ -121,7 +121,7 @@ PostgreSQL 使用 `langgraph-checkpoint-postgres`；`thread_id`、checkpoint nam
 
 ### 23. 30 份制度是否会让检索太简单？
 
-小语料确实使标题词法锚点很强，这也是 BM25 高基线的原因。V7 专门加入 paraphrase、implicit、noisy 和 multi-signal 查询；结果仍不能外推到百万文档。规模扩展时需要分层索引、租户隔离、查询分析和线上 Recall 监控。
+小语料确实使标题词法锚点很强，这也是 BM25 高基线的原因。封存检索集专门加入 paraphrase、implicit、noisy 和 multi-signal 查询；结果仍不能外推到百万文档。规模扩展时需要分层索引、租户隔离、查询分析和线上 Recall 监控。
 
 ### 24. 封存结果能从 Git fresh checkout 完整重跑吗？
 
@@ -146,7 +146,7 @@ PostgreSQL 使用 `langgraph-checkpoint-postgres`；`thread_id`、checkpoint nam
 
 ## 不能说的话
 
-- “V4 是 LLM 95.83% 准确率。”
+- “正式 Agentic 对照评测代表 LLM 95.83% 准确率。”
 - “受控缺口证明自然故障恢复率 100%。”
 - “Adaptive 已统计证明无损。”
 - “CrossEncoder 提升了正式结果。”
