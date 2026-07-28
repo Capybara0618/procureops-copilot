@@ -55,9 +55,7 @@ class CitationVerifier:
         if overlap < 0.18:
             return 0.36, "clarify", debug
         confidence_basis = (
-            float(claim_checks["claim_support_rate"])
-            if claim_checks["verification_mode"] == "claim_level"
-            else overlap
+            float(claim_checks["claim_support_rate"]) if claim_checks["verification_mode"] == "claim_level" else overlap
         )
         return min(0.92, 0.58 + confidence_basis * 0.34), "answer", debug
 
@@ -141,7 +139,9 @@ class CitationVerifier:
             for sentence in SENTENCE_PATTERN.split(normalized_line):
                 text = sentence.strip()
                 if text:
-                    claims.append({"text": text, "citation_ids": [int(item) for item in CITATION_PATTERN.findall(text)]})
+                    claims.append(
+                        {"text": text, "citation_ids": [int(item) for item in CITATION_PATTERN.findall(text)]}
+                    )
         return claims
 
     @staticmethod
@@ -171,8 +171,7 @@ class CitationVerifier:
             negative_citations: list[Citation] = []
             for citation in citations:
                 if any(
-                    marker in citation.document_title.lower()
-                    for marker in ("供应商回传", "对方版本", "counterparty")
+                    marker in citation.document_title.lower() for marker in ("供应商回传", "对方版本", "counterparty")
                 ):
                     continue
                 snippet = citation.snippet.lower()

@@ -82,9 +82,7 @@ def select_retrieval_strategy(
 
     confidence = lexical_confidence(bm25_candidates)
     top_document = bm25_candidates[0].document_title.lower()
-    specific_anchor = any(
-        hint.strip() and hint.lower() in top_document for hint in (specific_document_hints or [])
-    )
+    specific_anchor = any(hint.strip() and hint.lower() in top_document for hint in (specific_document_hints or []))
     if specific_anchor:
         if confidence["relative_margin"] >= 0.60 and confidence["top_share"] >= 0.50:
             return "bm25_only", "specific_document_anchor"

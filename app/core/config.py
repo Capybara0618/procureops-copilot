@@ -117,8 +117,7 @@ def build_settings(**overrides: object) -> Settings:
         .lower(),
         embedding_model=str(embedding_model_value),
         embedding_model_revision=str(
-            overrides.get("embedding_model_revision")
-            or os.getenv("EMBEDDING_MODEL_REVISION", "")
+            overrides.get("embedding_model_revision") or os.getenv("EMBEDDING_MODEL_REVISION", "")
         ),
         embedding_device=str(overrides.get("embedding_device") or os.getenv("EMBEDDING_DEVICE", "cpu")),
         embedding_dimensions=int(

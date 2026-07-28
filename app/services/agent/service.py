@@ -136,10 +136,7 @@ class ProcureOpsAgentService:
             "source": source,
             "synchronized": True,
             "citation_count": len(response.citations or []),
-            "tool_names": [
-                str(call.canonical_tool_name or call.tool_name)
-                for call in list(response.tool_calls or [])
-            ],
+            "tool_names": [str(call.canonical_tool_name or call.tool_name) for call in list(response.tool_calls or [])],
         }
         response.debug_summary = debug_summary
         self.chat_repository.finalize_trace(

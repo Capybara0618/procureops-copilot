@@ -114,19 +114,14 @@ def _breakdowns(rows: list[dict[str, object]], metric_names: tuple[str, ...]) ->
 
 def _routing_metrics(rows: list[dict[str, object]]) -> dict[str, object]:
     semantic_count = sum(
-        int(dict(row.get("retrieval_debug", {})).get("semantic_candidate_count", 0) or 0) > 0
-        for row in rows
+        int(dict(row.get("retrieval_debug", {})).get("semantic_candidate_count", 0) or 0) > 0 for row in rows
     )
     return {
         "semantic_invocation_count": semantic_count,
         "semantic_invocation_rate": round(semantic_count / max(len(rows), 1), 4),
         "semantic_skip_rate": round(1 - semantic_count / max(len(rows), 1), 4),
-        "selected_strategy_counts": dict(
-            Counter(str(row.get("selected_strategy", "")) for row in rows)
-        ),
-        "strategy_reason_counts": dict(
-            Counter(str(row.get("strategy_reason", "")) for row in rows)
-        ),
+        "selected_strategy_counts": dict(Counter(str(row.get("selected_strategy", "")) for row in rows)),
+        "strategy_reason_counts": dict(Counter(str(row.get("strategy_reason", "")) for row in rows)),
     }
 
 
@@ -136,8 +131,7 @@ def _paired_delta(
     metric: str,
 ) -> dict[str, object]:
     deltas = [
-        float(candidate_rows[case_id][metric]) - float(baseline_rows[case_id][metric])
-        for case_id in baseline_rows
+        float(candidate_rows[case_id][metric]) - float(baseline_rows[case_id][metric]) for case_id in baseline_rows
     ]
     clustered_deltas: dict[str, list[float]] = defaultdict(list)
     for case_id in baseline_rows:
@@ -172,9 +166,7 @@ def _validate_protocol(
     dataset_lock = dict(manifest.get("dataset", {}))
     config_lock = dict(manifest.get("locked_configuration", {}))
     expected_pipelines = set(config_lock.get("pipelines", []))
-    manifest_hashes = {
-        _manifest_sha256(list(report.get("knowledge_manifest", []))) for report in reports
-    }
+    manifest_hashes = {_manifest_sha256(list(report.get("knowledge_manifest", []))) for report in reports}
     if len(manifest_hashes) != 1:
         errors.append("knowledge manifests differ across independently executed reports")
 
@@ -184,12 +176,9 @@ def _validate_protocol(
         errors.append("knowledge manifest does not match the sealed corpus hash")
 
     source_manifests = [
-        list(dict(report.get("runtime", {})).get("evaluation_source_manifest", []))
-        for report in reports
+        list(dict(report.get("runtime", {})).get("evaluation_source_manifest", [])) for report in reports
     ]
-    source_manifest_hashes = {
-        _manifest_sha256(source_manifest) for source_manifest in source_manifests
-    }
+    source_manifest_hashes = {_manifest_sha256(source_manifest) for source_manifest in source_manifests}
     if len(source_manifest_hashes) != 1:
         errors.append("evaluation source manifests differ across independently executed reports")
     expected_sources = list(manifest.get("evaluation_sources", []))

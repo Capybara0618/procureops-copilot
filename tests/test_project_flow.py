@@ -282,10 +282,7 @@ def test_vendor_selection_requires_current_review_or_explicit_override(client, a
     )
     assert overridden.status_code == 200, overridden.text
     assert overridden.json()["current_stage"] == "legal_review"
-    assert any(
-        item["decision_type"] == "procurement_review_override"
-        for item in overridden.json()["decisions"]
-    )
+    assert any(item["decision_type"] == "procurement_review_override" for item in overridden.json()["decisions"])
 
 
 def test_procurement_review_becomes_stale_when_policy_version_changes(client, auth_headers):
@@ -493,8 +490,7 @@ def test_multi_vendor_review_and_legal_return_to_procurement(client, auth_header
     assert review_payload["vendor"]["structured_review"]["review_kind"] == "procurement_agent_review"
     assert review_payload["review"]["debug_summary"]["investigation_plan"]
     assert any(
-        call.get("canonical_tool_name") == "search_knowledge"
-        for call in review_payload["review"]["tool_calls"]
+        call.get("canonical_tool_name") == "search_knowledge" for call in review_payload["review"]["tool_calls"]
     ), review_payload["review"]["tool_calls"]
     assert review_payload["review"]["debug_summary"]["supplier_dossier"]["vendor_name"] == "ServiceNova"
     procurement_trace = client.get(
@@ -505,9 +501,7 @@ def test_multi_vendor_review_and_legal_return_to_procurement(client, auth_header
     procurement_trace_payload = procurement_trace.json()
     assert procurement_trace_payload["final_answer"] == review_payload["review"]["answer"]
     assert procurement_trace_payload["next_action"] == review_payload["review"]["next_action"]
-    assert procurement_trace_payload["debug_summary"]["response_enrichment"]["source"] == (
-        "procurement_project_review"
-    )
+    assert procurement_trace_payload["debug_summary"]["response_enrichment"]["source"] == ("procurement_project_review")
     assert procurement_trace_payload["steps"][-1]["node_name"] == "项目响应同步"
     procurement_session = client.get(
         f"/chat/sessions/{review_payload['review']['session_id']}",
@@ -680,9 +674,7 @@ def test_multi_vendor_review_and_legal_return_to_procurement(client, auth_header
     legal_trace_payload = legal_trace.json()
     assert legal_trace_payload["final_answer"] == legal_payload["review"]["answer"]
     assert legal_trace_payload["next_action"] == legal_payload["review"]["next_action"]
-    assert legal_trace_payload["debug_summary"]["response_enrichment"]["source"] == (
-        "legal_project_review"
-    )
+    assert legal_trace_payload["debug_summary"]["response_enrichment"]["source"] == ("legal_project_review")
     assert legal_trace_payload["steps"][-1]["node_name"] == "项目响应同步"
     legal_session = client.get(
         f"/chat/sessions/{legal_payload['review']['session_id']}",
@@ -760,11 +752,7 @@ def test_legal_workspace_read_does_not_repair_or_commit_missing_artifacts(client
         db.commit()
 
     project_after_read = get_project(client, legal_headers, project_id)
-    legal_artifacts = [
-        artifact
-        for artifact in project_after_read["artifacts"]
-        if artifact["stage"] == "legal_review"
-    ]
+    legal_artifacts = [artifact for artifact in project_after_read["artifacts"] if artifact["stage"] == "legal_review"]
     artifact_types = {artifact["artifact_type"] for artifact in legal_artifacts}
     assert "our_procurement_contract" not in artifact_types
     assert "counterparty_redline_contract" not in artifact_types
@@ -775,9 +763,7 @@ def test_legal_workspace_read_does_not_repair_or_commit_missing_artifacts(client
                 select(ProjectArtifact).where(
                     ProjectArtifact.project_id == project_id,
                     ProjectArtifact.stage == ProcurementStage.legal_review.value,
-                    ProjectArtifact.artifact_type.in_(
-                        ["our_procurement_contract", "counterparty_redline_contract"]
-                    ),
+                    ProjectArtifact.artifact_type.in_(["our_procurement_contract", "counterparty_redline_contract"]),
                 )
             )
         )
@@ -971,9 +957,7 @@ def test_legal_review_becomes_stale_after_contract_reupload(client, auth_headers
     assert legal_review.status_code == 200, legal_review.text
 
     redline = next(
-        artifact
-        for artifact in project["artifacts"]
-        if artifact["artifact_type"] == "counterparty_redline_contract"
+        artifact for artifact in project["artifacts"] if artifact["artifact_type"] == "counterparty_redline_contract"
     )
     replacement = client.post(
         f"/projects/{project_id}/artifacts/{redline['id']}/upload",

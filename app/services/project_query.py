@@ -152,11 +152,7 @@ class ProjectQueryService:
             project.current_stage,
         )
         selected_vendor = next(
-            (
-                vendor.vendor_name
-                for vendor in vendors
-                if vendor.id == project.selected_vendor_id
-            ),
+            (vendor.vendor_name for vendor in vendors if vendor.id == project.selected_vendor_id),
             "",
         )
         return ProjectOverviewRead(
@@ -199,15 +195,9 @@ class ProjectQueryService:
             vendors,
             project.current_stage,
         )
-        required_tasks = [
-            task
-            for task in tasks
-            if task.stage == project.current_stage and task.required
-        ]
+        required_tasks = [task for task in tasks if task.stage == project.current_stage and task.required]
         required_artifacts = [
-            artifact
-            for artifact in artifacts
-            if artifact.stage == project.current_stage and artifact.required
+            artifact for artifact in artifacts if artifact.stage == project.current_stage and artifact.required
         ]
         return ProjectStageContextRead(
             current=ProjectStageDefinitionRead.from_definition(definition),
@@ -220,8 +210,7 @@ class ProjectQueryService:
                 completed_tasks=sum(task.status == "done" for task in required_tasks),
                 required_artifacts=len(required_artifacts),
                 provided_artifacts=sum(artifact.status in {"provided", "approved"} for artifact in required_artifacts),
-                ready_to_advance=definition.terminal
-                or (project.status == "active" and not blockers),
+                ready_to_advance=definition.terminal or (project.status == "active" and not blockers),
             ),
         )
 

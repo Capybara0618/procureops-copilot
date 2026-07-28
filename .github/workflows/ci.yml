@@ -21,6 +21,9 @@ jobs:
       - name: Typecheck and build frontend
         working-directory: frontend
         run: npm run build
+      - name: Audit production frontend dependencies
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
 
   quality-and-tests:
     runs-on: ubuntu-latest
@@ -43,8 +46,6 @@ jobs:
         run: uv run ruff check app tests scripts
       - name: Formatting
         run: uv run ruff format --check app tests scripts
-      - name: Dependency audit
-        run: uvx pip-audit
       - name: Verify migrations
         env:
           DATABASE_URL: sqlite:///./migration_ci.sqlite3
@@ -53,6 +54,21 @@ jobs:
           uv run alembic downgrade base
       - name: Test with coverage gate
         run: uv run pytest --cov=app --cov-report=term --cov-fail-under=80 -q
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.10.8"
+          enable-cache: true
+      - name: Install Python and all locked extras
+        run: |
+          uv python install 3.12
+          uv sync --frozen --all-extras --python 3.12
+      - name: Audit project environment
+        run: uv run --with pip-audit pip-audit
 
   container-build:
     runs-on: ubuntu-latest
@@ -64,7 +80,14 @@ jobs:
         with:
           context: .
           push: false
+          load: true
           tags: procureops-copilot:ci
+          build-args: |
+            INSTALL_EXTRAS=ml
+      - name: Smoke-test default ML runtime
+        run: >-
+          docker run --rm --entrypoint python procureops-copilot:ci
+          -c "import sentence_transformers; import app.main; print('container import smoke passed')"
 
   postgres-redis-integration:
     runs-on: ubuntu-latest

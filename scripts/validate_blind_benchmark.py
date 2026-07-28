@@ -60,11 +60,7 @@ def validate(
     annotation_version: str,
 ) -> dict[str, object]:
     blind = load_retrieval_benchmark(blind_path)
-    reference = [
-        case
-        for reference_path in reference_paths
-        for case in load_retrieval_benchmark(reference_path)
-    ]
+    reference = [case for reference_path in reference_paths for case in load_retrieval_benchmark(reference_path)]
     errors: list[str] = []
 
     if len(blind) != expected_cases:
@@ -74,8 +70,7 @@ def validate(
         domain_counts[domain] != expected_domain_cases for domain in EXPECTED_DOMAINS
     ):
         errors.append(
-            f"domain balance must be {expected_domain_cases}/{expected_domain_cases}, "
-            f"got {dict(domain_counts)}"
+            f"domain balance must be {expected_domain_cases}/{expected_domain_cases}, got {dict(domain_counts)}"
         )
 
     style_counts: dict[str, dict[str, int]] = {}
@@ -85,10 +80,7 @@ def validate(
         if set(counts) != EXPECTED_STYLES or any(
             counts[style] != expected_style_per_domain for style in EXPECTED_STYLES
         ):
-            errors.append(
-                f"{domain} style balance must be {expected_style_per_domain} per style, "
-                f"got {dict(counts)}"
-            )
+            errors.append(f"{domain} style balance must be {expected_style_per_domain} per style, got {dict(counts)}")
 
     families: dict[str, list[object]] = defaultdict(list)
     blind_topic_signatures: set[str] = set()
@@ -100,9 +92,7 @@ def validate(
         if case.topic_signature != expected_signature:
             errors.append(f"{case.case_id}: topic_signature does not match metadata")
         if case.annotation_version != annotation_version:
-            errors.append(
-                f"{case.case_id}: annotation_version must be {annotation_version}"
-            )
+            errors.append(f"{case.case_id}: annotation_version must be {annotation_version}")
         families[case.scenario_family_id].append(case)
         blind_topic_signatures.add(case.topic_signature)
         if set(case.source_basis) != set(case.relevant_documents):
@@ -112,9 +102,7 @@ def validate(
                 errors.append(f"{case.case_id}: missing source document {title}")
 
     if len(families) != expected_family_count:
-        errors.append(
-            f"expected {expected_family_count} scenario families, got {len(families)}"
-        )
+        errors.append(f"expected {expected_family_count} scenario families, got {len(families)}")
     for family, cases in families.items():
         if len(cases) != 2:
             errors.append(f"{family}: expected exactly two expression variants")
@@ -158,7 +146,11 @@ def validate(
         )
         if score >= 0.65:
             near_matches.append(
-                {"blind_case_id": case.case_id, "reference_case_id": reference_id, "char_3gram_jaccard": round(score, 4)}
+                {
+                    "blind_case_id": case.case_id,
+                    "reference_case_id": reference_id,
+                    "char_3gram_jaccard": round(score, 4),
+                }
             )
         if score >= 0.82:
             errors.append(f"{case.case_id}: near-duplicate of {reference_id} (jaccard={score:.3f})")
@@ -220,10 +212,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     blind = args.blind if args.blind.is_absolute() else PROJECT_ROOT / args.blind
-    references = [
-        reference if reference.is_absolute() else PROJECT_ROOT / reference
-        for reference in args.reference
-    ]
+    references = [reference if reference.is_absolute() else PROJECT_ROOT / reference for reference in args.reference]
     report = validate(
         blind,
         references,
@@ -237,7 +226,11 @@ def main() -> None:
         output = args.output if args.output.is_absolute() else PROJECT_ROOT / args.output
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({key: value for key, value in report.items() if key != "corpus_manifest"}, ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            {key: value for key, value in report.items() if key != "corpus_manifest"}, ensure_ascii=False, indent=2
+        )
+    )
 
 
 if __name__ == "__main__":

@@ -1,205 +1,222 @@
 # 代码框架与字段边界
 
-## 一条主线
+## 1. 一条主线
 
 ```text
-项目申请（5 个字段）
-  → 确定性采购状态机
-  → 采购/法务需要分析时调用 Agentic RAG
-  → 人工审批
-  → 签署归档
+业务申请
+→ 经理审批
+→ 采购准入与比选
+→ 法务合同审查
+→ 签署
+→ 归档
 ```
 
-项目不再使用一个 DTO 同时服务所有场景。默认接口只返回概要；角色工作台和审计数据按需展开。
+项目代码只围绕这条主线展开。Agent、RAG、知识入库、Trace 和评测都是为某个阶段提供证据能力，不再各自形成一套重复业务模型。
 
-## 六阶段主流程
+## 2. 五个创建字段
 
-| 阶段 | 负责人 | 人负责什么 | Agent 负责什么 | 阶段输出 |
-|---|---|---|---|---|
-| 1. 业务申请 | 业务 | 确认需求、预算和数据范围并提交 | 只校验完整性，不编造业务事实 | 可审批的采购申请 |
-| 2. 经理审批 | 经理 | 判断必要性和预算，决定通过/退回 | 只辅助归纳，不代替审批 | 寻源任务或退回意见 |
-| 3. 采购寻源 | 采购 | 核验证据并人工选择供应商 | 抽取材料、检索制度、生成带引用风险结论 | 法务交接包 |
-| 4. 法务审查 | 法务 | 对法律结论负责，决定通过/退回 | 对比合同、检索红线、给出引用 | 签署合同包或整改单 |
-| 5. 签署归档 | 管理员 | 确认真实签署并完成归档 | 只辅助汇总，不执行签署 | 不可变归档快照 |
-| 6. 已完成 | 系统/管理员 | 只读审计和复盘 | 只基于历史证据解释 | 可追溯项目档案 |
-
-公开与运行时状态机统一为六阶段：业务申请、经理审批、采购寻源、法务审查、签署归档、完成。旧版 `final_approval` 数据由 Alembic 一次性归一化到签署阶段，运行时代码不再保留双状态机。
-
-阶段规则只允许定义在 `app/services/project_stages.py`。前端阶段条、负责人、Agent/人工边界和权限动作全部通过该目录或其 API 派生，禁止再新增前端阶段常量。
-
-## 用户只填写 5 个字段
-
-| 字段 | 含义 |
-|---|---|
-| `title` | 项目名称 |
-| `category` | 采购类别 |
-| `budget_amount` | 预算金额 |
-| `summary` | 要解决的问题和采购内容 |
-| `data_scope` | 不涉及数据 / 内部数据 / 客户数据 / 敏感数据 |
-
-以下字段由系统维护，不再要求用户输入：
-
-- 发起人、部门：来自登录账号。
-- 币种：当前统一为 CNY。
-- 供应商：进入采购寻源阶段后录入。
-- 当前阶段、负责人、风险等级、状态：由状态机计算。
-- 任务、材料、决策、Trace：由流程和 Agent 运行生成。
-
-## API 分层
-
-| 接口 | 返回内容 | 使用场景 |
-|---|---|---|
-| `GET /projects` | 10 字段项目列表项 | 首页与项目选择器 |
-| `POST /projects` | `ProjectOverviewRead` | 创建核心申请 |
-| `GET /projects/stages` | 六阶段定义 | 产品说明与流程展示 |
-| `GET /projects/{id}` | `ProjectOverviewRead` | 普通项目概要 |
-| `GET /projects/{id}/workspace` | `ProjectWorkspaceRead` | 角色工作台 |
-| `GET /projects/{id}/stage-context` | 当前阶段、门禁和允许动作 | 阶段工作台 |
-| `GET /projects/{id}/timeline` | 时间线事件 | 审计与回放 |
-| `/trace/*` | Agent 节点、工具与证据 | 管理员调试 |
-
-`ProjectOverviewRead` 不包含任务、材料、供应商数组、风险数组和决策数组。只有明确进入工作台时才加载这些集合。
-
-## 四层架构
-
-项目按依赖方向划分为四层，层次从上到下单向依赖：
+`ProjectCreate` 只接收：
 
 ```text
-Business Workflow
-  ├─ 确定性项目状态机、角色权限、人工审批
-  └─ 采购/法务 Review Service 调用 Agent，但 Command 不调用 Agent
-            ↓
-Agent Runtime
-  ├─ Goal → Plan → Act → Observe → Re-plan
-  ├─ 只读领域工具、Evidence Ledger、Citation Verifier
-  └─ 不依赖项目命令、数据库写操作或评测代码
-            ↓
-Knowledge Runtime
-  ├─ Ingestion：Parser / OCR / Chunk / Version Staging
-  └─ Retrieval：BM25 / Vector / RRF / Reranker / RBAC Filter
-
-Evaluation（旁路）
-  └─ 只调用公开服务和运行时，不被生产 API、Agent 或 Retrieval 反向依赖
+title
+category
+budget_amount
+summary
+data_scope
 ```
 
-自动化边界测试位于 `tests/test_layer_boundaries.py`。新增模块如果打破上述方向，CI 必须直接失败。
+系统字段不由用户填写：
 
-## 三条可执行主路径
+- `requester_id`、部门：来自登录身份。
+- `currency`：系统默认。
+- `stage`、`status`、负责人：由状态机维护。
+- 风险、建议、审查结果：来自业务规则、AgentReview 与人工决策。
+- 供应商：在 `procurement_sourcing` 阶段单独创建。
 
-### 知识入库
+字段增加原则：只有在用户必须主动提供、且无法从身份、流程或已有对象推导时，才进入创建表单。
 
-```text
-Upload API → IngestionService → Parser/OCR → Semantic Chunking
-→ DocumentVersion staging → Embedding → PostgreSQL/pgvector
-→ 成功后原子切换 active version
-```
+## 3. 六阶段唯一来源
 
-### Agentic RAG
+`app/services/project_stages.py` 是公开阶段定义的唯一来源：
 
-```text
-Chat / Procurement Review / Legal Review
-→ ProcureOpsAgentService
-→ 8-node LangGraph
-→ Tool Registry
-→ RetrievalService
-→ Evidence Ledger
-→ Grounded Answer + Citation Verification
-```
+| 阶段 | 负责人 | 主要输入 | 输出 |
+|---|---|---|---|
+| `business_draft` | business | 5 个项目字段 | 可提交申请 |
+| `manager_review` | manager | 审批意见 | 通过或退回 |
+| `procurement_sourcing` | procurement | 供应商、材料、报价 | 准入审查与选商 |
+| `legal_review` | legal | 模板、Redline、条款差异 | 法务审查记录 |
+| `signing` | procurement | 已签合同、归档摘要 | 签署确认 |
+| `completed` | system | 不再新增业务输入 | 只读归档 |
 
-### 业务决策
+`app/services/project_transitions.py` 保存合法跳转；`project_workflow.py` 计算 Gate；任何 API 都不能绕过它们直接写状态。
 
-```text
-Role API → ProjectService Facade → Command/Workflow
-→ Transition Table + Stage Gate → Repository
-```
-
-Agent 的输出只能作为 Review Evidence 进入工作台，不能直接进入业务命令路径。
-
-## 后端文件入口
+## 4. 后端目录
 
 ```text
 app/
-├─ api/routes/projects.py          # HTTP：鉴权、参数、响应
-├─ schemas/project_core.py         # 5 个输入字段 + 紧凑概要
-├─ schemas/project_stage.py        # 阶段目录与当前门禁 DTO
-├─ schemas/project.py              # Workspace/采购/法务高级 DTO
-├─ services/project_application.py # 申请字段与完整性规则
-├─ services/project_stages.py      # 唯一阶段目录、任务模板和角色动作
-├─ services/project_transitions.py # 纯状态转移表：source/action/target/role
-├─ services/project_workflow.py    # 阶段默认值、门禁、阻塞项与状态变更
-├─ services/project_commands.py    # 创建、审批、退回、取消、签署
-├─ services/project_query.py       # 概要、Workspace、阶段上下文与角色脱敏
-├─ services/project_domain.py      # 采购/法务领域值对象
-├─ services/project_procurement.py # 采购准入的纯分析策略
-├─ services/project_procurement_service.py # 材料解析、采购 Agent 与选商编排
-├─ services/project_legal.py       # 合同条款的纯分析策略
-├─ services/project_legal_service.py # 合同材料、法务 Agent 与审查编排
-├─ services/project_review_support.py # 风险、证据和工具轨迹共享适配
-├─ services/project_workspace.py   # 任务、附件、合同预览、时间线
-├─ services/project_service.py     # API 兼容 Facade 与组合根
-└─ services/agent/
-   ├─ service.py                   # Agent 用例入口、Trace 与 Checkpoint 装配
-   ├─ workflow.py                  # 8 类节点的 Plan-Act-Observe 条件图
-   ├─ types.py                     # AgentState 通道契约
-   ├─ evidence.py                  # 证据台账和执行预算
-   ├─ tools.py                     # 只读工具注册表
-   ├─ providers.py                 # LLM Provider Protocol
-   ├─ llm.py                       # 模型决策、Grounding 与确定性降级
-   └─ checkpoints.py               # Memory/PostgreSQL Checkpointer
-
-app/services/ingestion/
-├─ connectors.py                  # Markdown/CSV/PDF/OCR/DOCX/Web 解析
-├─ chunking.py                    # 标题保留语义切分
-└─ service.py                     # 版本化索引与原子切换
-
-app/services/retrieval/
-├─ embeddings.py                  # BGE / 稳定哈希 Embedding
-├─ rerankers.py                   # Heuristic / CrossEncoder
-└─ service.py                     # RBAC 过滤、BM25/Vector/RRF/Adaptive
-
-app/services/evaluation/
-├─ statistics.py                  # Wilson/Bootstrap 等统计口径
-└─ ...                            # 版本化数据集加载与指标计算
+├─ api/
+│  ├─ dependencies.py          # 身份、角色和容器依赖
+│  └─ routes/
+│     ├─ auth.py               # 登录/登出
+│     ├─ chat.py               # Agentic RAG 查询
+│     ├─ knowledge.py          # 文档接入、版本、索引任务
+│     ├─ projects.py           # 项目 Command / Query API
+│     ├─ trace.py              # 管理员 Trace 查询
+│     └─ evaluation.py         # 评测结果 API
+├─ core/
+│  ├─ config.py                # Pydantic Settings
+│  ├─ container.py             # 依赖容器
+│  ├─ factory.py               # 服务装配
+│  └─ security.py              # 密码和 Token
+├─ models/entities.py          # SQLAlchemy 持久化实体
+├─ schemas/                    # HTTP 与内部结构化 Schema
+├─ repositories/               # 数据访问
+├─ services/
+│  ├─ agent/                   # 8 节点 Agent Runtime
+│  ├─ retrieval/               # BM25 / pgvector / RRF / Router
+│  ├─ ingestion/               # 解析、切分、版本索引
+│  ├─ evaluation/              # RAG 与 Agent 契约
+│  ├─ project_commands.py      # 写用例
+│  ├─ project_query.py         # 只读查询
+│  ├─ project_stages.py        # 阶段定义
+│  ├─ project_transitions.py   # 纯跳转表
+│  ├─ project_workflow.py      # Gate
+│  └─ review_fingerprints.py   # 审查新鲜度
+└─ workers/indexing.py         # 独立 RQ 索引 Worker
 ```
 
-阅读顺序：
-
-1. `project_core.py`：先看系统让用户输入什么。
-2. `project_application.py`：再看提交需要满足什么。
-3. `project_stages.py`：理解六阶段输入、边界和输出。
-4. `project_transitions.py`：看哪些角色可以执行哪些跳转。
-5. `project_commands.py`：看确定性流程怎样落库。
-6. `project_workflow.py`：看任务、材料和门禁怎样阻止错误流转。
-7. `project_query.py`：看 Workspace 和角色脱敏。
-8. `project_procurement_service.py` / `project_legal_service.py`：看两个 Agent 如何接入业务。
-9. `agent/workflow.py`：最后看 Agentic RAG 如何辅助分析。
-
-不要从 `entities.py`、完整 Workspace DTO 或 `project_service.py` 开始阅读；它们是持久化、兼容入口和高级工作台模型，不代表业务主线。
-
-`project_service.py` 已迁出确定性命令、查询脱敏、门禁、状态转移、工作区以及采购/法务 Agent 编排。新增业务规则不得再写入该文件；它只负责保持 API 兼容并装配各项能力。
-
-详细依赖决策见 [ADR-0001：项目编排边界](adr/0001-project-orchestration-boundaries.md)、[ADR-0002：Agent 审查服务边界](adr/0002-agent-review-service-boundaries.md) 与 [ADR-0003：有界 Agentic RAG 运行时](adr/0003-bounded-agentic-rag-runtime.md)。
-
-## 前端入口
+## 5. Agent 目录
 
 ```text
-frontend/src/
-├─ pages/             # 角色工作台与审计页
-├─ components/        # 共享展示组件
-├─ lib/               # API、鉴权与格式化
-└─ main.tsx           # 应用入口
+app/services/agent/
+├─ service.py              # 一次运行的入口、Trace/Checkpoint 生命周期
+├─ workflow.py             # 8 节点 LangGraph 与条件路由
+├─ llm.py                  # 模型/规则 Planner、Selector、Reviser、Composer
+├─ model_gateway.py        # 超时、重试、熔断、指标
+├─ domain_policy.py        # 采购/法务主题与 fallback 调查计划
+├─ tools.py                # 白名单只读工具
+├─ evidence.py             # Investigation → Evidence Ledger
+├─ observation_policy.py   # supported/missing/blocked
+├─ citation_verifier.py    # 逐主张引用验证
+├─ checkpoints.py          # PostgreSQL / 内存 Checkpointer
+├─ providers.py            # Protocol 接口
+└─ types.py                # AgentState 与结构化类型
 ```
 
-项目页面已经删除旧版重复工作台。核心表单只显示 5 个字段，供应商和合同分别只在采购、法务阶段出现。
+一条 Agent 调用链：
 
-这是一次明确的 V2 接口收敛：创建或更新项目时再传 `vendor_name`、`requester_name`、`department`、`currency`、`business_value` 或 `target_go_live_date` 会返回 422。调用方应只发送核心字段，供应商改由采购阶段接口维护。
+```text
+POST /chat/query
+→ AgentService.run()
+→ AgentWorkflow
+→ Planner / Selector
+→ AgentToolRegistry
+→ RetrievalService 或领域检查工具
+→ Evidence Ledger
+→ Answer + Citation Verification
+→ ChatRun / Trace / Checkpoint
+```
 
-## 字段增加规则
+## 6. 检索目录
 
-新增字段前必须判断它属于哪一层：
+```text
+app/services/retrieval/
+├─ service.py          # 候选加载、BM25、向量、RRF、rerank、cache
+├─ query_rewriter.py   # investigation-first 查询与变体
+├─ routing.py          # Adaptive 策略
+├─ domain_policy.py    # 采购/法务提示与词法规则
+├─ embeddings.py       # stable-hash / SentenceTransformer
+├─ rerankers.py        # passthrough / CrossEncoder
+└─ types.py            # 检索请求和路由结构
+```
 
-1. 用户必须做决策：可以进入 `ProjectCreate`。
-2. 可由账号、规则或状态推导：放系统字段，不进入表单。
-3. 只在某阶段使用：放对应采购/法务 DTO。
-4. 只用于排障：只进入 Trace，不进入项目详情。
-5. 只是原始模型输出：保存在审计记录，不直接扩张业务实体。
+一条检索调用链：
+
+```text
+Investigation query
+→ QueryRewriter
+→ RBAC / domain-scoped chunk load
+→ Adaptive Router
+→ BM25 或 BM25 + pgvector
+→ document-level RRF
+→ optional CrossEncoder
+→ Top-K chunks + score breakdown + latency
+```
+
+## 7. 知识入库
+
+```text
+POST /knowledge/upload
+→ IngestionService 创建 uploaded 版本
+→ Redis/RQ enqueue
+→ app.workers.indexing.run_indexing_job
+→ 解析 / OCR / 标题切分 / overlap / SHA-256
+→ Embedding
+→ Chunk + vector 写入
+→ 原子切换 active version
+```
+
+索引失败时不会切换 active version；上一版本继续服务。上传、索引和切换状态均可查询。
+
+## 8. 项目业务服务
+
+`app/services/project_*` 按职责拆分：
+
+- `project_commands.py`：创建、提交、转移、取消等写操作。
+- `project_query.py`：项目摘要、列表和只读投影。
+- `project_workspace.py`：当前阶段的任务、材料、供应商、风险和决策视图。
+- `project_procurement_service.py`：供应商材料、准入审查和选商。
+- `project_legal_service.py`：合同材料、AgentReview 和法务动作。
+- `project_review_support.py`：生成审查输入、保存不可变 Review。
+- `project_service.py`：兼容 Facade，不承载新的领域规则。
+
+Repository 只处理持久化；业务判定不能下沉到 Repository。
+
+## 9. 前端入口
+
+```text
+frontend/
+├─ src/bootstrap.ts              # Vite/TypeScript 入口
+├─ js/
+│  ├─ app.js                     # 路由与页面装配
+│  ├─ api.js                     # 通用 API 客户端
+│  ├─ project-api.js             # 项目 API
+│  ├─ pages-overview-knowledge.js
+│  ├─ pages-projects.js
+│  ├─ pages-audit.js
+│  ├─ project-review-card.js
+│  ├─ project-ui.js
+│  ├─ components.js
+│  └─ config.js
+├─ index.html
+├─ styles.css
+├─ vite.config.ts
+└─ package.json
+```
+
+Vite 输出 `/app/` 静态资源，FastAPI 负责托管 `frontend/dist`。源码页面仍在 `frontend/js`，`bootstrap.ts` 将其纳入 TypeScript/Vite 构建；文档不虚构不存在的 `src/pages` 或 `src/components`。
+
+## 10. 数据库迁移
+
+```text
+20260713_0001  initial schema
+20260727_0002  document version + optimistic concurrency
+20260728_0003  immutable AgentReview + freshness fingerprints
+20260728_0004  remove legacy workflow/artifact names
+20260728_0005  remove dead project columns
+```
+
+模型变更必须有 Alembic migration；`init_db.py` 只做新环境初始化与后端能力校验，不替代迁移历史。
+
+## 11. 测试作为边界护栏
+
+- `test_project_architecture.py`：Command/Query/Workflow 边界。
+- `test_project_transitions.py`：合法跳转与角色矩阵。
+- `test_review_trace_invariant.py`：Review、Trace、fingerprint 不变量。
+- `test_agent_workflow.py`：条件路由、预算和定向修订。
+- `test_agent_tools.py`：工具白名单和证据比较。
+- `test_agentic_evaluation_protocol.py`：封存 Agentic 协议。
+- `test_retrieval_protocol.py`：检索数据、Manifest 和哈希。
+- `tests/integration/test_postgres_redis.py`：pgvector、Redis cache 与独立 RQ Worker。
+
+新增字段、阶段、工具或策略时，必须同时更新对应 Schema、领域来源和上述护栏，不能在多个层级复制一套“临时真相”。

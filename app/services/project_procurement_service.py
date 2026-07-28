@@ -859,8 +859,7 @@ class ProcurementReviewService(ProcurementAnalysisMixin, ProjectReviewSupport):
         if not review_is_eligible:
             if not payload.override_review:
                 raise ValueError(
-                    "当前供应商没有基于最新输入的可通过采购审查；请先运行 Agent 审查，"
-                    "或使用带理由的人工覆盖。"
+                    "当前供应商没有基于最新输入的可通过采购审查；请先运行 Agent 审查，或使用带理由的人工覆盖。"
                 )
             if not payload.reason.strip():
                 raise ValueError("人工覆盖采购审查必须填写理由。")

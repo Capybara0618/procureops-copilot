@@ -218,22 +218,53 @@ class EvidenceCompareTool(AgentTool):
             for chunk in retrieved
             if isinstance(chunk, dict) and chunk.get("document_id")
         }
-        supported_source_groups = [
-            [
+        investigations_by_id = {
+            str(item.get("id", "")): item
+            for item in list(state.get("investigation_plan", []))
+            if isinstance(item, dict) and item.get("id")
+        }
+        priority_groups: list[list[str]] = []
+        for ledger_item in list(state.get("evidence_ledger", [])):
+            if not isinstance(ledger_item, dict) or str(ledger_item.get("status", "")) != "supported":
+                continue
+            investigation_id = str(ledger_item.get("investigation_id") or ledger_item.get("id") or "")
+            investigation = investigations_by_id.get(investigation_id, {})
+            normalized_hints = {
+                str(hint).strip().lower().removesuffix(".md")
+                for hint in list(investigation.get("evidence_hints", []))
+                if str(hint).strip()
+            }
+            hinted_document_ids = [
+                document_id
+                for document_id, chunk in retrieved_by_id.items()
+                if (normalized_title := str(chunk.get("document_title", "")).strip().lower().removesuffix(".md"))
+                and normalized_title in normalized_hints
+            ]
+            source_document_ids = [
                 str(source.get("document_id", ""))
-                for source in list(item.get("sources", []))
+                for source in list(ledger_item.get("sources", []))
                 if isinstance(source, dict) and source.get("document_id")
             ]
-            for item in list(state.get("evidence_ledger", []))
-            if isinstance(item, dict) and str(item.get("status", "")) == "supported"
-        ]
-        primary_document_ids = [group[0] for group in supported_source_groups if group]
-        supplemental_document_ids = [document_id for group in supported_source_groups for document_id in group[1:]]
+            group = list(
+                dict.fromkeys(
+                    [
+                        *hinted_document_ids[:1],
+                        *source_document_ids[:1],
+                        *hinted_document_ids[1:],
+                        *source_document_ids[1:],
+                    ]
+                )
+            )
+            if group:
+                priority_groups.append(group)
+
+        prioritized_document_ids: list[str] = []
+        for index in range(max((len(group) for group in priority_groups), default=0)):
+            prioritized_document_ids.extend(group[index] for group in priority_groups if index < len(group))
         document_ids = list(
             dict.fromkeys(
                 [
-                    *primary_document_ids,
-                    *supplemental_document_ids,
+                    *prioritized_document_ids,
                     *(
                         str(chunk.get("document_id", ""))
                         for chunk in retrieved
@@ -241,7 +272,7 @@ class EvidenceCompareTool(AgentTool):
                     ),
                 ]
             )
-        )[:6]
+        )[:10]
         document_titles = [
             str(retrieved_by_id[document_id].get("document_title", ""))
             for document_id in document_ids

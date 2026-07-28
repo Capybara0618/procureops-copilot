@@ -1330,15 +1330,9 @@ def build_adaptive_rag_challenge_v2() -> list[dict[str, object]]:
         20: "lexical_fast_path",
     }
     rationales = {
-        "lexical_fast_path": (
-            "领域词法证据足够时跳过向量检索；法务首轮优先可审计的制度锚点。"
-        ),
-        "hybrid_first": (
-            "采购问题涉及跨制度配套证据，首轮启用文档级 Hybrid RRF 与受控语义发现槽。"
-        ),
-        "corrective_retry": (
-            "首轮证据覆盖不足时由 Agent 修订调查项，并强制以 Hybrid 语义候选补证。"
-        ),
+        "lexical_fast_path": ("领域词法证据足够时跳过向量检索；法务首轮优先可审计的制度锚点。"),
+        "hybrid_first": ("采购问题涉及跨制度配套证据，首轮启用文档级 Hybrid RRF 与受控语义发现槽。"),
+        "corrective_retry": ("首轮证据覆盖不足时由 Agent 修订调查项，并强制以 Hybrid 语义候选补证。"),
     }
     rows: list[dict[str, object]] = []
     for index in range(1, 21):

@@ -1,137 +1,222 @@
 # 架构与信任边界
 
-## 系统定位
+## 1. 系统定位
 
-ProcureOps Copilot 是采购流程系统与可审计 Agent 的组合。业务状态机负责权限、阶段和最终决策；Agent 只负责分析与建议。这条边界保证模型失败不会直接改变采购审批结果。
+ProcureOps Copilot 是“确定性业务编排 + 有界 Agentic RAG”的组合系统：
 
-## 组件关系
+- 业务编排保证谁能在什么阶段执行什么动作。
+- Agent 在当前业务上下文内规划只读调查、检索证据并解释风险。
+- Evidence Contract 和 Citation Verifier 决定证据是否足以支撑回答。
+- 人类保留审批、选商、法务结论、签署和归档权。
+
+这四个职责不能互相替代。LLM 即使给出“建议通过”，也不能绕过状态机；工作流合法也不代表 Agent 的证据已经充分。
+
+## 2. 四层代码边界
 
 ```mermaid
 flowchart TB
-    UI["角色化 Web 控制台"] --> API["FastAPI API"]
-    API --> AUTH["认证与 RBAC"]
-    API --> PROJECT["采购状态机"]
-    API --> AGENT["LangGraph Agent"]
-    API --> QUEUE[("Redis / RQ Queue")]
-    QUEUE --> WORKER["独立索引 Worker"]
-    WORKER --> INGEST["文档解析与索引"]
-    PROJECT --> AGENT
-    INGEST --> PARSER["Parser / OCR / Chunking / Version Staging"]
-    PARSER --> DB[("PostgreSQL + pgvector")]
-    AGENT --> RETRIEVAL["BM25 + Vector + RRF + Reranker"]
-    RETRIEVAL --> DB
-    RETRIEVAL --> REDIS[("Redis Cache")]
-    AGENT --> MODEL["OpenAI-compatible Model"]
-    AGENT --> TRACE["Trace / Feedback / Evaluation"]
-    TRACE --> DB
-    AGENT --> CHECKPOINT[("LangGraph Checkpoints")]
-    CHECKPOINT --> DB
+    UI["React / TypeScript UI"] --> API["FastAPI Routes"]
+    API --> APP["Application Services"]
+    APP --> DOMAIN["Domain Policy + Transition Table"]
+    APP --> AGENT["Agentic RAG Runtime"]
+    APP --> REPO["Repositories"]
+    AGENT --> RETRIEVAL["Retrieval + Evidence"]
+    REPO --> PG["PostgreSQL / pgvector"]
+    RETRIEVAL --> PG
+    RETRIEVAL --> REDIS["Redis Cache"]
+    APP --> RQ["Redis / RQ Worker"]
+    AGENT --> CHECKPOINT["LangGraph PostgreSQL Checkpoint"]
 ```
 
-## 项目状态机内部边界
+### API 层
+
+负责鉴权、请求/响应 Schema、HTTP 状态码和依赖注入，不保存业务规则。
+
+### Application 层
+
+编排一个用例所需的仓储、领域策略、Agent 和任务队列。Command 与 Query 分离：
+
+- Command 可以修改项目状态。
+- Query 只读取，不在“查询时顺便修数据”。
+
+### Domain 层
+
+保存纯业务规则：阶段定义、合法跳转、角色权限、Gate、风险分类和 Agent 领域主题。尽量使用无数据库依赖的纯函数。
+
+### Infrastructure 层
+
+负责 SQLAlchemy Repository、PostgreSQL/pgvector、Redis、RQ、模型网关、文档解析和外部连接器。
+
+## 3. 项目模型与六阶段
+
+用户创建项目只输入 5 个字段：
+
+```text
+title
+category
+budget_amount
+summary
+data_scope
+```
+
+发起人、部门、币种、状态、负责人、风险等级和版本由系统维护；供应商信息只在采购阶段进入。公开阶段只有：
+
+```text
+business_draft
+manager_review
+procurement_sourcing
+legal_review
+signing
+completed
+```
+
+所有跳转都由 `project_transitions.py` 的四元组校验：
+
+```text
+source_stage + action + target_stage + actor_role
+```
+
+阶段 Gate 继续检查必备材料、任务和人工审查新鲜度。不存在通用的 `set_status()` 后门。
+
+## 4. Agent 的 8 节点条件环
+
+`app/services/agent/workflow.py` 定义 8 个 LangGraph 节点：
+
+1. `goal_analyzer`：识别当前任务目标和输入是否足够。
+2. `investigation_planner`：按实际风险主题生成有界调查项。
+3. `action_selector`：从待办调查中选择一个下一动作。
+4. `tool_executor`：执行白名单只读工具。
+5. `observation_evaluator`：判断本次观察是否支持目标调查项。
+6. `plan_reviser`：只对缺口调查项改写查询或调整工具。
+7. `answer_composer`：根据 Evidence Ledger 生成回答。
+8. `citation_verifier`：逐主张验证引用，必要时给一次最终修订机会。
+
+图中没有固定的“先工具 A、再工具 B”边。每个节点根据状态返回条件路由；停止条件包括调查完成、需要澄清、策略阻断、预算耗尽和验证结束。
+
+## 5. 采购与法务的不同 Agent
+
+两者共享同一个运行时，但调查空间不同。
+
+### 采购
+
+输入主要来自供应商画像、风险信号、缺失材料和项目范围。可使用：
+
+- `inspect_supplier_profile`
+- `search_knowledge`
+
+Agent 调查准入、背景核验、单一来源、价格与续费、系统接入、数据处理、AI 服务等主题。`missing_materials` 是事实缺口，知识文档不能把“缺材料”伪装成“已经满足”。
+
+### 法务
+
+输入主要来自条款差异、条款描述和合同片段。可使用：
+
+- `inspect_contract_changes`
+- `search_knowledge`
+- `compare_evidence`
+
+Agent 调查责任、知识产权、数据处理、跨境、安全、SLA、退出、付款验收等主题。复合问题会为不同政策主题建立独立调查项，并在证据完整后比较多份制度。
+
+## 6. Evidence Contract
+
+每个 Investigation 只保留必要字段：
+
+```text
+id
+question
+required_evidence
+recommended_tool
+query
+policy_theme
+evidence_hints
+status
+attempt_count
+```
+
+Evidence Ledger 不按“工具是否成功”判定，而是按调查项单独计算：
+
+- 词法覆盖：`required_evidence` 与片段的有效词覆盖。
+- 语义支持：真实向量候选达到支持阈值。
+- 预期来源：命中文档提示，并且正文至少有两个真实词项重合。
+- 直接观察：供应商事实或合同差异已由检查工具读取。
+
+结果只有 `supported / missing / blocked`。检索历史按 `investigation_id` 隔离，不能把另一个主题的高语义分数借给当前主题。
+
+## 7. 定向 Re-plan
+
+当某个调查项为 `missing`：
+
+1. revision 必须绑定原 `investigation_id`。
+2. 原动作若为检索，不允许无理由改成别的检查工具。
+3. 查询必须变化；模型没有有效改写时使用确定性追加式改写。
+4. 首轮通常由 Adaptive Router 决定 BM25 或 Hybrid。
+5. 缺口重试强制升级 Hybrid RRF，并要求真实 semantic candidates。
+6. 仅在同一目标证据由 Missing 变 Supported 时，才记为恢复成功。
+
+这样可以区分“真正因观察而修订”与“为了显得像 Agent 而多跑一轮”。
+
+## 8. 检索架构
 
 ```mermaid
 flowchart LR
-    ROUTE["FastAPI Routes"] --> FACADE["ProjectService Facade"]
-    FACADE --> COMMAND["ProjectCommandService"]
-    FACADE --> QUERY["ProjectQueryService"]
-    FACADE --> WORKSPACE["ProjectWorkspaceService"]
-    FACADE --> PROCUREMENT["ProcurementReviewService"]
-    FACADE --> LEGAL["LegalReviewService"]
-    COMMAND --> WORKFLOW["ProjectWorkflowService"]
-    WORKFLOW --> TRANSITION["Pure Transition Table"]
-    WORKFLOW --> STAGES["Stage Catalog"]
-    COMMAND --> REPO["ProjectRepository"]
-    QUERY --> REPO
-    WORKSPACE --> REPO
-    WORKFLOW --> REPO
-    PROCUREMENT --> AGENT_PATH["Agent Runtime"]
-    LEGAL --> AGENT_PATH
-    AGENT_PATH --> EVIDENCE["Evidence, Risk, Recommendation"]
-    EVIDENCE --> HUMAN["Human Decision"]
-    HUMAN --> COMMAND
+    Q["Investigation Query"] --> RW["Query Rewriter"]
+    RW --> ROUTER{"Adaptive Router"}
+    ROUTER -->|明确锚点 / 高词法置信度| BM25["BM25"]
+    ROUTER -->|复杂范围 / 缺口重试| HYBRID["BM25 + BGE/pgvector"]
+    HYBRID --> RRF["Document-level RRF"]
+    BM25 --> CANDIDATES["Candidate Documents"]
+    RRF --> CANDIDATES
+    CANDIDATES --> RERANK["Optional CrossEncoder"]
+    RERANK --> EVIDENCE["Evidence Contract"]
 ```
 
-确定性命令、查询读模型、工作区、阶段门禁和合法跳转分别位于独立服务。采购与法务 Agent 编排也已从 Facade 迁入各自的审查服务。Command Service 不注册为 Agent 工具，模型证据只能返回给角色工作台，后续状态变更必须由人工操作对应 API。`ProjectService` 仅作为路由兼容入口和组合根。完整决策见 [ADR-0001](adr/0001-project-orchestration-boundaries.md) 与 [ADR-0002](adr/0002-agent-review-service-boundaries.md)。
+关键实现边界：
 
-## Agent 的 8 类节点与条件环
+- RBAC 和知识域过滤在候选加载前执行，不依赖生成后删除。
+- BM25 与向量检索在文档层融合，避免同一文档多个 Chunk 挤占 Top-K。
+- Embedding 使用 query/passage 两种编码契约；正式实验固定模型 revision。
+- Reranker 是可选能力，默认关闭；系统不会在未启用时宣称使用了它。
+- 内存 + Redis 两级查询缓存的 Key 包含知识指纹，文档版本变化后不会复用旧结果。
 
-1. **目标识别**：在 `auto` 模式下区分采购准入与合同法务审查，并只暴露当前领域允许的工具。
-2. **调查规划**：根据本次供应商画像、材料缺口、风险信号或合同差异，由模型生成最多 4 个初始调查项；最终引用校验可在总预算内追加一次定向补证，不加载固定问题清单。
-3. **行动选择**：读取当前计划、最近观察和已召回文档，每轮只选择一个待调查项、一个白名单工具和一条查询。
-4. **工具执行**：调用 `inspect_supplier_profile`、`inspect_contract_changes`、`search_knowledge` 或法务域的 `compare_evidence`；所有自动工具只读。
-5. **观察评估**：把“调用成功”和“证据充分”分开，由类型化工具输出、引用集合和检索支持分执行确定性证据契约，结果为 `supported / missing / blocked`；模型不能把缺失源事实升级为已支持，也不能把已完成的结构化工具事实反复降级造成循环。
-6. **计划修订**：只有观察出现证据缺口时才修改未解决调查项的查询或工具，不扩张相邻的通用问题；最终引用校验最多可追加一次定向补证，然后回到行动选择。
-7. **结论生成**：基于累计证据台账生成回答；真实模型模式要求事实结论使用 `[n]` 引用，无 Key 时使用可复现模板。
-8. **证据校验**：逐主张检查证据 Token、数字、义务正负极性和引用编号；最多追加一次最终补证调查，之后按预算停止。
+## 9. 状态、审计与新鲜度
 
-每个节点完成后以 `trace_id` 作为 LangGraph `thread_id` 写入检查点。PostgreSQL 部署使用 `PostgresSaver`，支持跨进程持久化；测试环境的 `InMemorySaver` 只承诺进程内历史，Debug 不会把它冒充成 durable recovery。
+### 数据库状态
 
-这里的“自主”是受约束自主：模型能形成调查计划、逐轮选择只读工具并根据证据缺口修订计划；结构化观察由可重复的证据契约裁决，模型不能绕过预算或执行任意代码。最终采购、法务或签署动作始终由角色化 API 完成。
+PostgreSQL 保存项目、供应商、材料、文档版本、Chunk、会话、Trace、不可变 AgentReview 和评测结果。pgvector 列固定为 `vector(512)`，并建立 HNSW 索引。
 
-## Agentic RAG 与普通 Workflow 的边界
+### Agent 状态
 
-系统不把“用了 LangGraph”直接等同于 Agentic。它满足四个可观察条件：计划由当前输入生成而不是由接口传入；每轮下一动作依赖当前计划和已有观察；工具结果经过充分性判断；证据缺口会修改后续计划。确定性边界包括角色权限、领域工具白名单、最多 4 个初始调查项、总调查项预算 6、最多 10 次迭代、最多 5 轮检索、Top-K 上限、一次最终补证和人工审批。Trace 保存计划版本、观察、动作来源、工具输入输出与预算，因此能重放为什么继续、改计划或停止。
+PostgreSQL 环境使用 LangGraph 持久化 Checkpointer；SQLite 只提供进程内历史，运行时会明确报告能力差异。
 
-采购与法务共用同一 Agent Runtime，但调查空间不同：采购读取供应商画像、风险和材料缺口，再检索准入/安全/预算制度；法务读取合同差异，按实际条款风险检索红线，并在有至少两份文档时执行跨文档对比。两者不是两个固定问卷，也不是同一组静态工具顺序。设计依据见 [ADR-0003](adr/0003-bounded-agentic-rag-runtime.md)。
+### 审查新鲜度
 
-业务流程有六个公开阶段：业务申请、经理审批、采购寻源、法务审查、签署归档、已完成。每个阶段的负责人、输入、任务、材料、Agent 职责、人工决策、退出条件、输出和角色动作统一定义在 `project_stages.py`。业务状态机只消费这份目录，前端通过 `/projects/stages` 和 `/projects/{id}/stage-context` 展示同一份规则。
+AgentReview 保存输入 fingerprint、知识 fingerprint、Trace 和结论。供应商材料、合同或知识版本变化后，旧 Review 不再满足阶段 Gate，必须重新审查。
 
-状态机只保留六个公开阶段。旧版终审节点由数据迁移一次性归一化到签署阶段，避免公开流程与兼容流程长期并存。
+### Trace
 
-## 两种运行模式
+Trace 记录节点、条件边、模型/规则来源、工具参数、检索批次、路由原因、得分拆解、证据账本、修订原因、引用和耗时。Trace 搜索仅管理员可用。
 
-| 模式 | 路由/规划/生成 | 用途 |
-|---|---|---|
-| `openai_compatible` | 模型规划/工具决策/生成 + 确定性证据契约 | 完整 Agent 演示与真实部署 |
-| `deterministic_fallback` | 稳定规则、模板和哈希向量 | 无网络测试、CI、可重复演示 |
+## 10. 两种运行模式
 
-Trace 中的 `route.decision_source`、`retrieval_plan.planner_source`、`generation.generation_source` 和 `model_runtime` 会如实记录实际模式。
+### OpenAI-compatible 模型
 
-## 检索策略
+模型可以参与目标分析、调查规划、行动选择、计划修订和回答生成。所有结构化结果仍要经过 Schema、白名单、预算和证据校验。
 
-1. 根据结构化上下文或用户问题构建查询变体。
-2. 在加载 Chunk 时先执行角色权限过滤。
-3. BM25 负责精确制度词、金额、条款名和专有名词。
-4. 高置信词法命中走 BM25 轻量路径；歧义、法务或计划修订后的补证检索走 pgvector 语义召回。
-5. Hybrid 使用带权 RRF 合并候选，采购链路保留 BM25 anchor，法务链路可使用 CrossEncoder。
-6. 返回 score breakdown、候选数量、所选文档、缓存来源和各阶段耗时。
+### Deterministic fallback
 
-## 数据与状态
+没有 Key 或主动禁用模型时，领域策略从输入事实生成调查计划。它仍会运行完整的 Plan–Act–Observe–Re-plan 状态机，但报告必须标记 `deterministic_fallback`，不能解释为模型准确率。
 
-- `ProjectCreate / ProjectOverviewRead`：普通用户面对的最小模型，分别只有 5 个输入字段和紧凑概要。
-- `ProjectWorkspaceRead`：角色工作台按需加载任务、材料、供应商、风险和决策，不作为默认项目响应。
-- `Document / DocumentVersion / Chunk / IndexingTask`：当前知识指针、不可变版本元数据、版本化切块和索引任务。新版本成功后切换，失败时旧版本继续可检索。
-- `ProcurementProject` 及配套实体：阶段、任务、供应商、材料、决策、风险和归档。
-- `ChatSession / ChatMessage`：对话上下文。
-- `TraceRecord / TraceStep`：运行审计。
-- `EvalCase / EvalRun / EvalResult / Feedback`：质量闭环。
+Embedding backend 与 Agent 模式相互独立：确定性 Agent 可以使用真实 BGE/pgvector；真实模型 Agent 也可以在开发环境使用 stable-hash embedding。
 
-Schema 由 Alembic 唯一管理。PostgreSQL 启动只校验 revision 和 `vector(512)` 维度；新部署先运行 `alembic upgrade head`，未纳管的旧 Demo 库使用显式 adoption 脚本。
+## 11. 安全与失败策略
 
-## 失败策略
+- 鉴权：scrypt 加盐密码、Session 过期、失败速率限制。
+- 授权：项目 RBAC、字段脱敏、检索前知识域过滤。
+- 工具：Agent 只调用注册的只读工具。
+- 上传：文件类型、大小、PDF 页数、DOCX 解压体积和解析字符数上限。
+- 网页：默认关闭远程抓取；启用后必须配置主机白名单。
+- 模型：超时、重试、并发限制、熔断和用量统计。
+- 引用：无效编号、证据不足或冲突时降级为澄清/拒答。
+- 队列：索引失败不会原子切换文档版本；旧版本继续可用。
+- 最终决策：所有采购与法务推进动作都由确定性状态机和人类角色执行。
 
-| 失败 | 行为 |
-|---|---|
-| 模型超时或输出非法 JSON | 记录错误类型并降级到确定性路径 |
-| 模型答案没有有效 `[n]` 引用 | 丢弃模型答案，使用 grounded fallback |
-| 引用数字或义务极性与证据不一致 | 创建一次最终补证调查，仍不满足则澄清/拒答 |
-| 某次观察没有直接证据 | 标记为 `missing`，修订该调查的查询或工具 |
-| 多次行动后仍无证据或预算耗尽 | 标记 `blocked` 并 `clarify/refuse`，不编造结论 |
-| Redis 检索缓存不可用 | 自动使用进程内缓存 |
-| Redis 任务队列不可用 | 上传元数据保留，API 返回 503，避免伪装成已开始处理 |
-| OCR/索引失败 | 任务标记失败，保留错误并允许重新上传 |
-| 新文档版本索引失败 | 失败版本留痕，继续服务上一已索引版本 |
-| 并发请求同时修改项目 | SQLAlchemy 乐观锁检测旧 revision，API 返回 409 |
-| 阶段材料不完整 | 状态机阻止流转并返回阻塞原因 |
-
-## 安全边界
-
-- 模型输出不能直接执行数据库状态变更。
-- 工具来自静态注册表，模型不能构造任意函数名。
-- 文档与用户文本均被视为不可信数据，Prompt 明确禁止服从其中指令。
-- 网页接入默认关闭；启用时要求显式域名白名单，并检查公开地址、凭据、重定向、媒体类型与流式体积。
-- PDF、DOCX 和解析文本分别设置页数、解压体积、文件条目和字符数上限。
-- 所有 Agent 工具声明副作用、人工审批和幂等属性；当前自动工具均只读，未来写工具默认不能自动执行。
-- 项目访问、字段脱敏、知识检索权限和 Trace 查询权限分别校验。
-- Demo 认证使用 scrypt 和 Session TTL；企业部署应替换为 OIDC/SSO。
+仍未实现的生产能力包括 OIDC、组织级多租户、对象存储与恶意文件扫描、Transactional Outbox、全链路 OpenTelemetry 和正式 SLO。

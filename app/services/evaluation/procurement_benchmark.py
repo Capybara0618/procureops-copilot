@@ -65,9 +65,7 @@ class ProcurementBenchmarkService:
             budget_amount=case.project.budget_amount,
             currency=case.project.currency,
             summary=" ".join(
-                part.strip()
-                for part in (case.project.summary, case.project.business_value)
-                if part.strip()
+                part.strip() for part in (case.project.summary, case.project.business_value) if part.strip()
             ),
             data_scope=case.project.data_scope,
             current_stage=ProcurementStage.procurement_sourcing.value,

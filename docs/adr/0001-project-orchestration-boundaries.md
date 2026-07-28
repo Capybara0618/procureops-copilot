@@ -36,7 +36,7 @@ Agent 只通过采购和法务分析入口产生证据、风险与建议。Agent
 
 FastAPI 路由暂时继续依赖 `ProjectService`，避免一次重构同时修改全部接口和测试。Facade 内部显式组合 `commands`、`query` 和 `workflow`，旧公开方法只做委托。
 
-旧项目可能缺少系统默认任务或材料。`ProjectQueryService.get_project_detail` 在生成读模型前仍执行一次确定性的兼容补全并提交；这不是业务决策。新写路径应主动创建完整状态，后续数据迁移完成后可移除此兼容写入。
+旧项目可能缺少系统默认任务或材料。最初过渡方案曾由 `ProjectQueryService.get_project_detail` 在读取前补全；2026-07-28 起，兼容补全已迁入写路径和 Alembic 数据迁移，Query 不再提交任何数据。
 
 ## 结果
 
@@ -48,3 +48,5 @@ FastAPI 路由暂时继续依赖 `ProjectService`，避免一次重构同时修�
 ## 后续
 
 供应商材料 Agent 与法务审查适配已在 ADR-0002 中分别迁入 `ProcurementReviewService` 和 `LegalReviewService`。`ProjectService` 现在仅保留 API 兼容入口与依赖装配；新的确定性流程规则和 Agent 分析实现都不得写回 Facade。
+
+2026-07-28 修订：兼容补全已迁入写路径和 Alembic 数据迁移，`ProjectQueryService` 现在保持只读；上文“查询前补全并提交”仅记录当时的过渡方案，不再是当前实现。

@@ -50,6 +50,7 @@ def test_stage_catalog_is_complete_and_linear():
         expected_next = PUBLIC_STAGE_DEFINITIONS[index + 1].stage if index + 1 < len(PUBLIC_STAGE_DEFINITIONS) else None
         assert definition.next_stage == expected_next
 
+
 def test_stage_permissions_come_from_the_same_catalog():
     assert allowed_actions_for("business_draft", "business") == ["update", "submit", "cancel"]
     assert allowed_actions_for("business_draft", "manager") == []

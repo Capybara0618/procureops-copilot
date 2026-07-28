@@ -1,43 +1,85 @@
-# RAG 评测数据
+# 评测数据索引
 
-本目录保存可版本化、可复现的离线评测集。数据全部基于仓库内 16 份构造制度文档人工编写，不包含真实企业、供应商或合同数据。
+## Canonical sealed sets
 
-## 当前版本
+| 文件 | 用途 | 规模 |
+|---|---|---:|
+| `retrieval_benchmark_v7_sealed.jsonl` | Top-5 检索正式评测 | 60 |
+| `retrieval_benchmark_v7_sealed_manifest.json` | V7 数据、语料、源码与运行协议 | — |
+| `agentic_rag_challenge_v3_sealed.jsonl` | 旧 Agentic 失败发现 | 24 |
+| `agentic_rag_challenge_v3_sealed_manifest.json` | V3 封存协议 | — |
+| `agentic_rag_challenge_v4_sealed.jsonl` | 修复后 Agentic 正式评测 | 24 |
+| `agentic_rag_challenge_v4_sealed_manifest.json` | V4 封存协议 | — |
 
-| 数据集 | 规模 | 领域 | 划分 | 主要用途 |
-|---|---:|---|---|---|
-| `retrieval_benchmark_v5.jsonl` | 180 | 采购 90 / 法务 90 | dev 140 / frozen_test 40 | graded relevance 的 Recall、MRR、nDCG 与延迟评测 |
-| `agentic_rag_benchmark_v4.jsonl` | 90 | 采购 45 / 法务 45 | dev 70 / frozen_test 20 | 动作、工具、证据、重规划与真实模型路径契约 |
+V7 与 V4 是当前唯一的最终结果数据；V3 只作为失败驱动优化的历史证据。
 
-使用 `python scripts/build_rag_datasets.py` 可从人工维护的场景矩阵和上一版回归集确定性生成当前文件。构建脚本会校验总量、领域均衡、冻结集数量、ID/问题唯一性和证据来源。仓库同时保留 v3/v4 的中间数据和失败报告，以展示扩充语料后发现路由缺口、修复并换用新冻结集的过程。
+## Development references
 
-## 字段语义
+以下数据被 sealed Manifest 的 `development_references` 引用，因此继续纳入版本控制，但不作为最终指标：
 
-- `split`：`dev` 用于开发和失败分析；`frozen_test` 仅用于最终验收；
-- `difficulty`：按事实是否完整、是否需要跨文档证据及是否包含复合风险，分为 `easy`、`medium`、`hard`；
-- `source_basis`：编写该样本时依据的制度文档，不等于系统实际检索结果；
-- `relevant_documents`：检索任务的 1–3 级人工相关性；
-- `expectations`：Agent 任务的可执行验收契约，包括允许动作、必需/禁止工具、最低引用和证据文档组。
+- `retrieval_benchmark_v5.jsonl`
+- `retrieval_benchmark_v6_blind.jsonl`
+- `retrieval_benchmark_v6_blind_manifest.json`
+- `agentic_rag_benchmark_v1.jsonl` 至 `v4.jsonl`
+- `adaptive_rag_challenge_v1.jsonl`
+- `adaptive_rag_challenge_v2.jsonl`
 
-## 冻结策略
+`retrieval_benchmark_v2/v3/v4` 与 `retrieval_heldout_v1` 是构建脚本和回归测试仍会读取的 legacy fixtures。
 
-1. 先只运行 `dev`，允许根据失败样本修改检索、规划或提示词；
-2. 代码和配置确定后，再运行 `frozen_test`；
-3. 冻结集结果无论好坏均保存；不依据同版本冻结集失败继续调参后覆盖成绩；
-4. 若必须根据冻结集修改系统，应发布新的数据集版本，并在报告中披露版本变化。
+## Retrieval 字段
 
-示例：
+核心字段：
 
-```powershell
-uv run python scripts/evaluate_rag.py --suite retrieval --split dev ...
-uv run python scripts/evaluate_rag.py --suite retrieval --split frozen_test ...
-uv run python scripts/evaluate_rag.py --suite agentic --split frozen_test --real-model ...
+```text
+case_id
+task_mode
+query
+query_style
+difficulty
+expected_title_groups
+split
+topic_signature
 ```
 
-## 诚实边界
+`expected_title_groups` 中每组至少命中一个文档才算该证据组命中。V7 使用 Top-5 并同时报告 Recall、nDCG 和 reciprocal rank。
 
-- 当前知识库为 30 份构造制度（采购 16 / 法务 14），数据集由项目作者单人编写，未做双人标注一致性；
-- 语料是面向作品集的构造制度，不代表真实企业分布；
-- 冻结集是开发流程上的 held-out，不是第三方盲测；
-- Agent 契约通过率衡量行为约束，不等于回答正确率、业务审批准确率或“零幻觉”；
-- 当前规模适合项目级回归和架构对比，不足以支持生产泛化结论。
+## Agentic 字段
+
+核心字段：
+
+```text
+case_id
+task_mode
+scenario_type
+query
+retrieval_context
+expectations
+rationale
+source_basis
+split
+difficulty
+```
+
+`expectations` 包含：
+
+```text
+accepted_actions
+required_tools
+forbidden_tools
+evidence_title_groups
+minimum_citations
+expect_replan
+control_fixture       # 仅 controlled_recovery case
+```
+
+受控 fixture 属于评测层，不进入生产 Planner 上下文。它只对指定 Investigation 的第一次真实检索返回一次空结果，随后释放；重试仍必须命中真实语料。
+
+## 封存规则
+
+- 正式集只能在第一次运行前生成 Manifest。
+- Manifest 固定 dataset、corpus、evaluation source、lockfile、embedding revision 和 Top-K。
+- sealed run 必须使用空数据库。
+- 正式报告不得被修复后的重复运行覆盖。
+- 作者构造数据必须表述为 author-curated sealed holdout，不称为第三方盲测。
+
+完整结果和限制见 [`docs/evaluation.md`](../../docs/evaluation.md)。

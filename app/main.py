@@ -156,11 +156,21 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
 
         cache_stats = container.retrieval_service.cache_stats()
         embedding_status = container.embedding_service.runtime_info()
+        task_queue_status = container.task_dispatcher.runtime_info()
+        if task_queue_status.get("mode") == "redis_rq" and task_queue_status.get("available") is False:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "status": "not_ready",
+                    "database": database_status,
+                    "task_queue": task_queue_status,
+                },
+            )
         return {
             "status": "ready",
             "database": database_status,
             "retrieval_cache": cache_stats.get("backend", "memory"),
-            "task_queue": container.task_dispatcher.runtime_info(),
+            "task_queue": task_queue_status,
             "llm": container.agent_service.llm_client.runtime_info(),
             "embedding": embedding_status,
         }

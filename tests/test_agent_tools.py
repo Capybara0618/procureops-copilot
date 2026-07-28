@@ -152,6 +152,62 @@ def test_knowledge_search_records_chunk_snapshot_for_selected_investigation():
     ]
 
 
+def test_compare_evidence_keeps_retrieved_policy_hints_ahead_of_document_cap():
+    class StubRetrievalService:
+        selected_document_ids = None
+
+        def fetch_document_sections(self, _db, *, document_ids):
+            self.selected_document_ids = document_ids
+            return {}
+
+        @staticmethod
+        def compare_evidence(_sections):
+            return {"risk_flags": [], "clause_matrix": {}}
+
+    retrieved = [
+        {
+            "chunk_id": f"chunk-{index}",
+            "document_id": f"doc-{index}",
+            "document_title": f"policy-{index}.md",
+        }
+        for index in range(12)
+    ]
+    state = {
+        "retrieved_chunks": retrieved,
+        "investigation_plan": [
+            {
+                "id": "inv-security",
+                "evidence_hints": ["policy-11.md"],
+            }
+        ],
+        "evidence_ledger": [
+            {
+                "investigation_id": "inv-security",
+                "status": "supported",
+                "sources": [{"document_id": f"doc-{index}"} for index in range(3)],
+            }
+        ],
+    }
+    invocation = resolve_tool_invocation(
+        tool_name="compare_evidence",
+        task_mode="legal_contract_review",
+        retrieval_plan={"top_k": 6},
+    )
+    assert invocation is not None
+    service = StubRetrievalService()
+
+    execution = build_tool_registry()["compare_evidence"].execute(
+        invocation=invocation,
+        state=state,  # type: ignore[arg-type]
+        db=None,  # type: ignore[arg-type]
+        retrieval_service=service,  # type: ignore[arg-type]
+    )
+
+    assert service.selected_document_ids[0] == "doc-11"
+    assert len(service.selected_document_ids) == 10
+    assert "policy-11.md" in execution.output["document_titles"]
+
+
 def test_compare_evidence_selects_one_primary_document_per_supported_investigation():
     class StubRetrievalService:
         selected_document_ids = None
@@ -216,3 +272,66 @@ def test_compare_evidence_selects_one_primary_document_per_supported_investigati
         "AI数据与模型条款指引",
         "知识产权与侵权赔偿指引",
     ]
+
+
+def test_compare_evidence_round_robins_priority_across_supported_investigations():
+    class StubRetrievalService:
+        selected_document_ids = None
+
+        def fetch_document_sections(self, _db, *, document_ids):
+            self.selected_document_ids = document_ids
+            return {}
+
+        @staticmethod
+        def compare_evidence(_sections):
+            return {"risk_flags": [], "clause_matrix": {}}
+
+    hinted = [
+        {
+            "chunk_id": f"chunk-{index}",
+            "document_id": f"hint-{index}",
+            "document_title": f"policy-{index}.md",
+        }
+        for index in range(12)
+    ]
+    retrieved = [
+        *hinted,
+        {"chunk_id": "chunk-a", "document_id": "primary-a", "document_title": "Primary A"},
+        {"chunk_id": "chunk-b", "document_id": "primary-b", "document_title": "Primary B"},
+    ]
+    state = {
+        "retrieved_chunks": retrieved,
+        "investigation_plan": [
+            {"id": "inv-a", "evidence_hints": [f"policy-{index}.md" for index in range(6)]},
+            {"id": "inv-b", "evidence_hints": [f"policy-{index}.md" for index in range(6, 12)]},
+        ],
+        "evidence_ledger": [
+            {
+                "investigation_id": "inv-a",
+                "status": "supported",
+                "sources": [{"document_id": "primary-a"}],
+            },
+            {
+                "investigation_id": "inv-b",
+                "status": "supported",
+                "sources": [{"document_id": "primary-b"}],
+            },
+        ],
+    }
+    invocation = resolve_tool_invocation(
+        tool_name="compare_evidence",
+        task_mode="legal_contract_review",
+        retrieval_plan={"top_k": 6},
+    )
+    assert invocation is not None
+    service = StubRetrievalService()
+
+    build_tool_registry()["compare_evidence"].execute(
+        invocation=invocation,
+        state=state,  # type: ignore[arg-type]
+        db=None,  # type: ignore[arg-type]
+        retrieval_service=service,  # type: ignore[arg-type]
+    )
+
+    assert service.selected_document_ids[:4] == ["hint-0", "hint-6", "primary-a", "primary-b"]
+    assert len(service.selected_document_ids) == 10

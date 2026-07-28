@@ -34,9 +34,7 @@ def filter_records_for_task(
 
         if "project_artifact" in tags_lower or "legal_contract" in tags_lower:
             continue
-        if record.document_title.startswith("采购核心-") or (
-            "procurement" in tags_lower and "legal" not in tags_lower
-        ):
+        if record.document_title.startswith("采购核心-") or ("procurement" in tags_lower and "legal" not in tags_lower):
             continue
 
         is_legal_kb = (
@@ -158,9 +156,7 @@ def _select_with_lexical_safety(
     if top_k <= 0 or not ranked_candidates:
         return []
 
-    ranked_by_document = {
-        (chunk.document_id or chunk.document_title): chunk for chunk in ranked_candidates
-    }
+    ranked_by_document = {(chunk.document_id or chunk.document_title): chunk for chunk in ranked_candidates}
     lexical_documents: list[str] = []
     for chunk in bm25_candidates:
         key = chunk.document_id or chunk.document_title
@@ -175,9 +171,7 @@ def _select_with_lexical_safety(
 
     anchored_keys = {chunk.document_id or chunk.document_title for chunk in anchored}
     remaining = [
-        chunk
-        for chunk in ranked_candidates
-        if (chunk.document_id or chunk.document_title) not in anchored_keys
+        chunk for chunk in ranked_candidates if (chunk.document_id or chunk.document_title) not in anchored_keys
     ]
     remaining = ensure_semantic_candidate_quota(
         remaining,

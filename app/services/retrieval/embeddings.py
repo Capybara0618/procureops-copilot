@@ -198,10 +198,7 @@ class EmbeddingService:
         }
 
     def _build_cache_key(self, text: str, *, cache_namespace: str) -> str:
-        raw = (
-            f"{self.model_name}|{self.model_revision}|{self.device}|"
-            f"{cache_namespace}|{text or ''}"
-        )
+        raw = f"{self.model_name}|{self.model_revision}|{self.device}|{cache_namespace}|{text or ''}"
         return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
     def _store_cache(self, cache_key: str, values: list[float]) -> None:

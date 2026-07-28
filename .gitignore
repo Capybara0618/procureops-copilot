@@ -25,6 +25,7 @@ frontend/dist/
 artifacts/evaluation/**/runtime/
 artifacts/evaluation/*.stdout.log
 artifacts/evaluation/*.stderr.log
+artifacts/runtime/
 artifacts/evaluation/agentic_rag_benchmark_v1_real_model_4_optimized/
 artifacts/evaluation/agentic_rag_benchmark_v1_real_model_full/
 artifacts/evaluation/agentic_rag_benchmark_v1_real_model_liability_*/

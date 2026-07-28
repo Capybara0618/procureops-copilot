@@ -11,6 +11,28 @@ def test_readiness_and_request_observability_headers(client):
     assert float(response.headers["X-Process-Time-Ms"]) >= 0
 
 
+def test_readiness_fails_when_configured_redis_queue_is_unavailable(client, monkeypatch):
+    monkeypatch.setattr(
+        client.app.state.container.task_dispatcher,
+        "runtime_info",
+        lambda: {
+            "mode": "redis_rq",
+            "durable": True,
+            "queue": "indexing",
+            "available": False,
+            "queued_jobs": -1,
+            "error": "ConnectionError",
+        },
+    )
+
+    response = client.get("/ready")
+
+    assert response.status_code == 503
+    assert response.json()["status"] == "not_ready"
+    assert response.json()["database"] == "ready"
+    assert response.json()["task_queue"]["available"] is False
+
+
 def test_query_returns_citations_trace_and_debug_summary(client, auth_headers):
     procurement_headers = auth_headers("procurement")
     admin_headers = auth_headers("admin")

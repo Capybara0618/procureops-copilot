@@ -1,52 +1,131 @@
 # 发布验证报告
 
-最新验证日期：2026-07-27（Asia/Shanghai）
+验证日期：2026-07-28
+分支：`codex/true-agentic-rag`
 
-## 代码质量与测试
+## 1. Python 质量门
 
-| 检查 | 结果 |
-| --- | --- |
-| `ruff check app tests scripts` | 通过 |
-| `ruff check app tests scripts migrations` | 通过 |
-| `ruff format --check app tests scripts migrations` | 通过 |
-| 全量 pytest + coverage gate | 168 passed，3 skipped，82.53% coverage（门槛 80%） |
-| 精简字段契约 | OpenAPI 创建模型固定为 5 个字段；概要响应与 Workspace 集合自动化隔离 |
-| 六阶段边界契约 | 公开阶段顺序、负责人、Agent/人工职责、角色动作和遗留阶段隔离均有自动化覆盖 |
-| 状态机架构契约 | 12 条合法跳转逐条覆盖；非法动作、错误目标、错误角色和 Agent→Command 依赖均自动拒绝；Facade 不再继承 Agent 分析 Mixin |
-| Agentic RAG 回归 | 输入驱动规划、主题/工具覆盖、逐步动作切换、领域隔离、blocked 证据互斥计数、跨语言语义证据、越界调查过滤、缺口护栏和预算停止均有自动化覆盖 |
-| 文档版本与并发回归 | 原子版本切换、失败回退、同名上传隔离、项目乐观锁均通过 |
-| SQLite Alembic upgrade → downgrade → upgrade | 通过，当前 revision `20260727_0002` |
-| PostgreSQL/pgvector + Redis/RQ 集成测试 | 本轮全新数据库 3/3 passed，覆盖 vector(512)/HNSW、Redis 检索缓存和独立 RQ Worker |
-| 前端 `tsc --noEmit && vite build` | 通过，Vite 8.1.5 转换 1666 modules |
-| 浏览器布局验收 | 1274px 桌面与 384px 移动端无横向溢出；阶段卡片分别为双列/单列；控制台 0 warning/error |
-| `uv lock --check` | 通过 |
-| `uvx pip-audit` | 通过，未发现已知依赖漏洞 |
-| `git diff --check` | 通过；仅 Windows LF/CRLF 提示 |
-| `docker compose config --quiet` | 通过 |
-| Docker image `procureops-copilot:hardening` | 2026-07-15 基线通过；本轮 Dockerfile 已加入前端多阶段构建，尚未在本机重建 |
-| API Key/非占位 `OPENAI_API_KEY` 扫描 | 0 文件 |
-| 前端第三方 CDN | 已移除，运行时 CSP 收紧为 self-only |
+```text
+uv lock --check                                      PASS
+ruff check app tests scripts                         PASS
+ruff format --check app tests scripts                PASS
+uv run --with pip-audit pip-audit                    PASS
+```
 
-全量 pytest 中的 3 个 skip 是默认不连接外部服务的集成测试；本轮随后显式配置 PostgreSQL 16 + pgvector 与 Redis 7，在全新数据库上单独执行并 3/3 通过。V2 数据迁移也在 SQLite 完成 upgrade → downgrade → upgrade 往返。容器镜像本轮未重建，CI 仍应重跑容器构建。
+Python 依赖审计结果：`No known vulnerabilities found`。
 
-## 业务与模型评测
+## 2. 单元、服务与覆盖率
 
-| 评测 | 结果 |
-| --- | --- |
-| 30 份制度 / 180 条检索资产 | 最终冻结 40 条；采购/法务各 20；报告 bootstrap 95% CI |
-| 40 条最终冻结检索 Top-3 | Hybrid Recall@3 0.6333、nDCG@3 0.7393、MRR 0.8500、平均 136.70ms |
-| Adaptive vs 全量 Hybrid | 平均延迟 136.70ms → 39.06ms（-71.4%）；MRR 0.8500 → 0.8542；Recall@3 下降 2.91pp |
-| 早期 12 条真实 `gpt-4o-mini` Agent 契约 | 历史基线 12/12；65 请求；81,889 tokens；P50/P95 22.86s/46.37s |
-| 20 条最终冻结 `gpt-4o-mini` Agent 契约 | 19/20（Wilson 95% CI 76.39%–99.11%）；采购 10/10、法务 9/10；模型规划/工具决策路径 20/20 |
-| 最终 Agent 成本与延迟 | 120 请求；159,337 tokens；6.00 请求/例；P50/P95 34.81s/43.68s |
-| 最终 Agent 生成来源 | 5 model、4 source-context guardrail、11 deterministic grounding fallback |
-| Agent 生成来源 | 7 model、4 source-context guardrail、1 deterministic grounding fallback |
-| 同一 4 条失败子集优化 | 2/4 → 4/4；请求/例 -68.2%；Token/例 -71.5%；平均延迟 -64.2% |
-| 90 条 Agent 契约资产 | 最终冻结 20 条；采购/法务各 10；动作、工具、证据与模型路径分项检查 |
-| 20 条确定性 Agent 冻结契约 | 18/20；动作/必需工具/禁用工具 20/20；两条为证据标题覆盖失败 |
-| 100 例确定性业务契约回归 | BM25 100/100；Hybrid 100/100 |
-| 本地 HTTP 并发 | 40/40 成功；10.47 RPS；p50 359.87ms；p95 540.71ms；p99 554.20ms |
+```text
+221 passed, 3 skipped
+TOTAL 9236 statements, 1526 missed
+coverage 83.48%
+required 80%
+```
 
-## 结论边界
+3 个 skip 是需要显式 PostgreSQL/Redis URL 的 integration tests，不是被忽略的失败。
 
-验证证明当前代码的 Plan-Act-Observe 条件图、确定性证据契约、版本化索引、并发保护、前端构建、SQLite/PostgreSQL 迁移与覆盖率门槛可运行。最终 20 条真实模型冻结契约通过 19 条；唯一失败保留在公开报告中，不能把 19/20 描述成开放世界准确率。数据为单人编写的作品集规模，不能证明真实企业流量下的容量、SLO 或完整安全合规；P95 43.68s 与每例 6 次模型请求仍是明确的成本和尾延迟优化项。
+正式 V4 后的比较截断修复另有定向回归：
+
+```text
+tests/test_agent_tools.py
+tests/test_agent_workflow.py
+tests/test_agentic_evaluation_protocol.py
+27 passed
+```
+
+## 3. PostgreSQL、pgvector、Redis 与 RQ
+
+使用专用空 PostgreSQL 数据库，测试完成后删除。
+
+结果：
+
+```text
+PostgreSQL/Redis integration tests   3 passed
+pgvector extension                   PASS
+embedding_vector vector(512)         PASS
+HNSW index                           PASS
+Redis retrieval cache               PASS
+RQ job persistence                  PASS
+separate worker consumption          PASS
+```
+
+## 4. Alembic
+
+在同一隔离 PostgreSQL 数据库执行：
+
+```text
+upgrade base → 20260728_0005          PASS
+downgrade 0005 → 20260727_0002       PASS
+upgrade 0002 → 20260728_0005         PASS
+alembic check                         No new upgrade operations detected
+```
+
+数据库发出一条 SQLAlchemy warning：autogenerate 不识别 pgvector 的 `vector` 类型；schema drift 检查仍通过，运行时列类型和 HNSW index 由 integration test 单独验证。
+
+## 5. 前端
+
+```text
+node --check frontend/js/*.js                   10/10 PASS
+TypeScript tsc --noEmit                         PASS
+Vite production build                          PASS
+transformed modules                            1666
+local module imports                           21/21 resolved
+package.json / lockfile                        synchronized
+npm audit --omit=dev                           0 vulnerabilities
+```
+
+## 6. Docker
+
+```text
+docker compose config --quiet                  PASS
+services                                       app, worker, postgres, redis
+ports                                          127.0.0.1 only
+shared app/worker image                        configured
+shared embedding config                       configured
+readiness healthcheck                         configured
+```
+
+本机真实镜像构建未完成。Docker Desktop 配置的三个镜像代理分别返回：
+
+- DaoCloud：401 Unauthorized。
+- 1Panel：403 Forbidden。
+- rat.dev 上游：TLS handshake timeout。
+
+构建已经进入解析 `node:24-alpine` 与 `python:3.12-slim` 阶段，失败发生在基础镜像元数据下载，不是 Dockerfile 语法或应用构建错误。GitHub CI 使用 Docker Buildx 从官方环境执行真实 image build；在 CI 成功前不把本机结果写成“容器构建通过”。
+
+## 7. 密钥与依赖卫生
+
+- 仓库扫描未发现硬编码 `sk-*` 或带值 `OPENAI_API_KEY`。
+- `.env`、上传目录、前端产物、Coverage 与 runtime logs 已忽略。
+- Docker build context 排除 `.env*`、上传目录与全部本地评测产物，保留空值 `.env.example`。
+- `.env.example` 只保留空 Key 和占位数据库密码。
+- Python core、dev、ML 与 OCR 全 extras dependency audit 无已知漏洞。
+- 前端 production dependency audit 0 vulnerability。
+- CodeQL 和 Dependabot 已配置。
+
+## 8. 正式实验
+
+### V7 Retrieval
+
+- Dataset/Manifest/Corpus/Evaluation source validation：PASS。
+- BM25、Hybrid、Adaptive 各自使用独立 PostgreSQL 数据库。
+- 固定 BGE immutable revision。
+- 最终数字见 `docs/evaluation.md`。
+
+### V4 Agentic
+
+- Dataset SHA match：PASS。
+- Protocol validation：PASS。
+- 33 个 evaluation source hashes 在正式运行时全部匹配。
+- 正式结果：23/24 control contract，24/24 evidence complete，8/8 controlled recovery。
+- 邻近实验逻辑快照：commit `6fee827`；运行时逐文件 SHA 由正式报告保存并验证。
+- 正式运行来自当时的未提交工作树，后续提交与换行归一化无法让 fresh checkout
+  逐字节复原全部执行源码；当前报告可复核，但原执行源码不能完整重建。
+- 正式运行后修复比较截断；原报告没有覆盖。
+
+## 9. 结论
+
+当前仓库满足作品集发布所需的代码、测试、迁移、依赖、评测和文档证据。尚未闭环的验证只有本机 Docker 基础镜像下载；应以 GitHub CI 的 container-build Job 作为最终容器证据。
+
+这些结果证明项目是可运行、可测试、可审计的工程作品，不等同于企业生产认证或真实业务准确率。

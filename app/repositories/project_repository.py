@@ -25,9 +25,7 @@ class ProjectRepository:
             raise RuntimeError("Agent review invariant violated: trace_id is required.")
         trace = db.get(TraceRecord, normalized_trace_id)
         if trace is None:
-            raise RuntimeError(
-                "Agent review invariant violated: trace_id must reference a persisted TraceRecord."
-            )
+            raise RuntimeError("Agent review invariant violated: trace_id must reference a persisted TraceRecord.")
         return trace
 
     def create_project(
@@ -340,9 +338,7 @@ class ProjectRepository:
 
     def list_agent_reviews(self, db: Session, project_id: str) -> list[AgentReview]:
         statement = (
-            select(AgentReview)
-            .where(AgentReview.project_id == project_id)
-            .order_by(AgentReview.created_at.desc())
+            select(AgentReview).where(AgentReview.project_id == project_id).order_by(AgentReview.created_at.desc())
         )
         return list(db.scalars(statement))
 

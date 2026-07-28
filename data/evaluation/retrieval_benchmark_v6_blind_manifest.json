@@ -1,0 +1,70 @@
+{
+  "benchmark": "retrieval_benchmark_v6_blind",
+  "sealed_at": "2026-07-28T00:00:00+08:00",
+  "status_before_first_run": "sealed_author_curated_one_shot",
+  "scope_note": "Author-curated sealed holdout; not a third-party blind test.",
+  "dataset": {
+    "path": "data/evaluation/retrieval_benchmark_v6_blind.jsonl",
+    "sha256": "ab9bb7549bd5bf351ab57a9d9f5cc62a91c4578f54ae6c3590f8bae8ce93c5bd",
+    "case_count": 40,
+    "domain_count_each": 20,
+    "scenario_family_count": 20,
+    "query_style_count_each_per_domain": 4,
+    "evidence_bundle_overlap_with_v5": 0
+  },
+  "development_reference": {
+    "path": "data/evaluation/retrieval_benchmark_v5.jsonl",
+    "sha256": "49b8fe60d1eeb6964174caa7e7dd55188c3978e18f6b3b951319875591962413"
+  },
+  "corpus": {
+    "document_count": 30,
+    "manifest_sha256": "700936f7aeb6138efe8c20cf3c90453c924168953162134af9c0d1ba2b3cfa41"
+  },
+  "locked_configuration": {
+    "top_k": 5,
+    "pipelines": [
+      "bm25_only",
+      "hybrid_rrf",
+      "adaptive"
+    ],
+    "pipeline_execution": "independent_process_and_fresh_database",
+    "embedding_backend": "sentence_transformer",
+    "embedding_model": "BAAI/bge-small-zh-v1.5",
+    "embedding_model_revision": "7999e1d3359715c523056ef9478215996d62a620",
+    "embedding_dimensions": 512,
+    "embedding_contract": "query_passage_v2",
+    "fusion_policy": "document_rrf_v2",
+    "rrf_k": 60,
+    "rrf_weights": {
+      "bm25": 1.0,
+      "semantic": 1.0
+    },
+    "semantic_discovery_slots": 1,
+    "reranker_enabled": false,
+    "bootstrap_samples": 2000,
+    "bootstrap_seed": 20260715
+  },
+  "preregistered_reporting": {
+    "primary_metric": "paired adaptive_minus_bm25 Recall@5",
+    "secondary_metrics": [
+      "nDCG@5",
+      "MRR",
+      "average retrieval latency",
+      "P95 retrieval latency",
+      "semantic invocation rate"
+    ],
+    "adaptive_noninferiority_margin_recall_at_5": -0.02,
+    "required_breakdowns": [
+      "overall",
+      "domain",
+      "query_style",
+      "difficulty"
+    ],
+    "no_post_result_retuning": true
+  },
+  "environment_lock": {
+    "git_head_before_run": "a04f127754b4047ca7671288c5c62045c5c238ac",
+    "git_worktree_dirty_before_run": true,
+    "uv_lock_sha256": "64eeb07750e59c32827be2867ba12dee0fe44a3bd4577f1f73f39e8da9c21fe7"
+  }
+}
