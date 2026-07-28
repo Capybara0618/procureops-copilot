@@ -36,6 +36,7 @@ jobs:
         with:
           version: "0.10.8"
           enable-cache: true
+          cache-suffix: quality-${{ matrix.python-version }}
           prune-cache: true
       - name: Install Python
         run: uv python install ${{ matrix.python-version }}
@@ -64,6 +65,7 @@ jobs:
         with:
           version: "0.10.8"
           enable-cache: true
+          cache-suffix: audit-3.12
           prune-cache: true
       - name: Install Python and all locked extras
         run: |
@@ -126,6 +128,7 @@ jobs:
         with:
           version: "0.10.8"
           enable-cache: true
+          cache-suffix: integration-3.12
           prune-cache: true
       - name: Install Python and locked dependencies
         run: |
